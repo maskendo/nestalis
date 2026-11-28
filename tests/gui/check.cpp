@@ -48,6 +48,7 @@
 #include "ToggleSwitch.hpp"
 #include "QuoteDialog.hpp"
 #include <QSettings>
+#include <QScrollBar>
 #include <QCryptographicHash>
 #include <QScrollArea>
 #include <QTimer>
@@ -1346,6 +1347,51 @@ static void improvements (MainWindow &w)
    }
 }
 
+// ---- the window on common screens: everything in view, the right column without a scroll bar
+static void screens (MainWindow &w)
+{
+   auto nest = [&] {
+      bool done = false;
+      auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+      w.setOptimiseSeconds (0);
+      w.startNesting ();
+      for (int k = 0; k < 1200 && !done; ++k) pump (50);
+      QObject::disconnect (conn);
+      return done;
+   };
+   QScrollArea *right = nullptr;
+   for (auto *a : w.findChildren<QScrollArea *> ("settingsScroll")) right = a;
+   CHECK (right != nullptr);
+   auto fits = [&] { return right && !right->verticalScrollBar ()->isVisible (); };
+   CHECK (w.newProject (true));
+   w.resize (1440, 900);
+   pump (200);
+   w.grab ().save ("ui_60_empty.png");
+   w.loadDemo (1);
+   CHECK (nest ());
+   pump (300);
+   for (const auto &[size, name] : std::vector<std::pair<QSize, const char *>> {
+           {QSize (1440, 900), "ui_61_1440x900.png"}, {QSize (1920, 1040), "ui_62_1920x1040.png"}, {QSize (1366, 720), "ui_63_1366x720.png"}}) {
+      w.resize (size);
+      pump (300);
+      w.grab ().save (name);
+      const bool ok = fits ();
+      std::printf ("screen %dx%d: right column %s (%d px over)\n", size.width (), size.height (), ok ? "fits" : "scrolls", right ? right->verticalScrollBar ()->maximum () : -1);
+      if (size.height () >= 900) CHECK (ok);
+   }
+   w.resize (1440, 900);
+   w.setTheme (Theme::Mode::Light);
+   pump (200);
+   w.grab ().save ("ui_64_light.png");
+   w.setTheme (Theme::Mode::Dark);
+   w.setManualMode (true);
+   pump (200);
+   w.grab ().save ("ui_65_manual.png");
+   CHECK (fits ());
+   w.setManualMode (false);
+   pump (100);
+}
+
 // ---- bend lines from the DXF: kept on their part, drawn, engraved before cutting, saved
 static void bendLines (MainWindow &w)
 {
@@ -1750,6 +1796,11 @@ int main (int argc, char **argv)
    }
    if (qEnvironmentVariableIsSet ("CHECK_LANGUAGE")) {
       translation (w, qEnvironmentVariable ("CHECK_LANGUAGE"));
+      std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+      return fails ? 1 : 0;
+   }
+   if (qEnvironmentVariableIsSet ("SCREENS_ONLY")) {
+      screens (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -2788,10 +2839,9 @@ int main (int argc, char **argv)
       std::printf ("sheet change: %.0f s -> %.0f s (%d sheets)\n", before, w.jobSeconds (), loaded);
       CHECK (std::abs (w.jobSeconds () - before - 120.0 * loaded) < 1e-6);
       bool listed = false, finish = false;
-      for (auto *l : w.findChildren<QLabel *> ("detail")) {
-         listed |= l->text ().contains ("cambios de chapa");
-         finish |= l->text ().contains ("terminaría") && l->isVisible ();
-      }
+      for (auto *l : w.findChildren<QLabel *> ("detail")) listed |= l->text ().contains ("cambios de chapa");
+      // The finish time, a figure of the bar under the view.
+      for (auto *l : w.findChildren<QLabel *> ("kpiValue")) finish |= QRegularExpression ("\\d\\d:\\d\\d").match (l->text ()).hasMatch () && l->isVisible ();
       CHECK (listed && finish);
       const Quote q = Quoting::compute (L, w.cutPlan (), [&] {
          std::vector<std::vector<int>> items;
@@ -2852,8 +2902,8 @@ int main (int argc, char **argv)
 
    // ---- cutting options in the Corte block, in step with the actions
    {
-      ToggleSwitch *remnant = nullptr;
-      for (auto *t : w.findChildren<ToggleSwitch *> ()) if (t->text () == QString::fromUtf8 ("Línea de retal")) remnant = t;
+      QToolButton *remnant = nullptr; // the chip of the option in the Corte block
+      for (auto *t : w.findChildren<QToolButton *> ("chip")) if (t->text () == QString::fromUtf8 ("Línea de retal")) remnant = t;
       CHECK (remnant != nullptr);
       if (remnant) {
          const bool before = w.remnantCut ();
@@ -2912,6 +2962,7 @@ int main (int argc, char **argv)
       }
    }
 
+   screens (w);
    bendLines (w);
    sheetFormats (w);
    fillers (w);

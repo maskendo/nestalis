@@ -23,6 +23,7 @@
 #include "CommandPalette.hpp"
 #include "ShapeImport.hpp"
 #include "TimeChart.hpp"
+#include "FlowLayout.hpp"
 #include "Labels.hpp"
 #include "SheetCompare.hpp"
 #include "PartLabel.hpp"
@@ -284,24 +285,55 @@ QPushButton *iconButton (const QString &text, const char *icon, const QString &t
    return button;
 }
 
-/// A rounded card whose caption carries the step number of the workflow ("1 PARTS").
-QFrame *makeCard (int step, const QString &title, QVBoxLayout *&layout, QHBoxLayout **titleRow = nullptr)
+/// A rounded card whose caption carries the step number of the workflow ("1 PARTS"). What is
+/// added to @p layout goes in its body; a collapsible card folds its body away with a click on
+/// the caption (remembered), for small screens.
+QFrame *makeCard (int step, const QString &title, QVBoxLayout *&layout, QHBoxLayout **titleRow = nullptr, bool collapsible = false)
 {
    auto *card = new QFrame;
    card->setObjectName (QStringLiteral ("card"));
-   layout = new QVBoxLayout (card);
-   layout->setContentsMargins (12, 10, 12, 12);
-   layout->setSpacing (8);
+   auto *outer = new QVBoxLayout (card);
+   outer->setContentsMargins (12, 9, 12, 10);
+   outer->setSpacing (7);
    auto *row = new QHBoxLayout;
    row->setSpacing (8);
    auto *badge = new QLabel (QString::number (step));
    badge->setObjectName (QStringLiteral ("step"));
-   auto *caption = new QLabel (title.toUpper ());
-   caption->setObjectName (QStringLiteral ("cardTitle"));
    row->addWidget (badge);
-   row->addWidget (caption);
+   auto *body = new QWidget;
+   layout = new QVBoxLayout (body);
+   layout->setContentsMargins (0, 0, 0, 0);
+   layout->setSpacing (7);
+   if (collapsible) {
+      auto *caption = new QToolButton;
+      caption->setObjectName (QStringLiteral ("cardHeader"));
+      caption->setText (title.toUpper ());
+      caption->setToolButtonStyle (Qt::ToolButtonTextBesideIcon);
+      caption->setLayoutDirection (Qt::RightToLeft); // the chevron after the words
+      caption->setIconSize (QSize (12, 12));
+      caption->setCursor (Qt::PointingHandCursor);
+      caption->setToolTip (I18n::text ("Fold or unfold this block"));
+      const QString key = QStringLiteral ("panel/plegado/%1").arg (step);
+      const auto apply = [card, body, caption] (bool folded) {
+         body->setVisible (!folded);
+         Theme::setIcon (caption, folded ? QStringLiteral ("chevron-right") : QStringLiteral ("chevron"));
+         card->setSizePolicy (QSizePolicy::Preferred, folded ? QSizePolicy::Maximum : QSizePolicy::Preferred);
+      };
+      apply (QSettings ().value (key, false).toBool ());
+      QObject::connect (caption, &QToolButton::clicked, card, [body, key, apply] {
+         const bool folded = body->isVisible ();
+         QSettings ().setValue (key, folded);
+         apply (folded);
+      });
+      row->addWidget (caption);
+   } else {
+      auto *caption = new QLabel (title.toUpper ());
+      caption->setObjectName (QStringLiteral ("cardTitle"));
+      row->addWidget (caption);
+   }
    row->addStretch (1);
-   layout->addLayout (row);
+   outer->addLayout (row);
+   outer->addWidget (body, 1);
    if (titleRow) {
       *titleRow = row;
    }
@@ -380,6 +412,44 @@ MainWindow::MainWindow (QWidget *parent)
    view_->setMachineKind (static_cast<int> (machine_.kind));
    ribbon_ = buildRibbon ();
    centralLayout->insertWidget (0, ribbon_);
+   // The brand at the left of the menu bar, and the search of functions at its right.
+   {
+      auto *brand = new QWidget;
+      brand->setObjectName (QStringLiteral ("brand"));
+      auto *bh = new QHBoxLayout (brand);
+      bh->setContentsMargins (8, 0, 6, 0);
+      bh->setSpacing (7);
+      auto *logo = new QLabel;
+      logo->setPixmap (QPixmap (QStringLiteral (":/theme/logo.png")).scaled (40, 40, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+      logo->setScaledContents (true);
+      logo->setFixedSize (20, 20);
+      auto *name = new QLabel (T ("Nestalis"));
+      name->setObjectName (QStringLiteral ("brandName"));
+      bh->addWidget (logo);
+      bh->addWidget (name);
+      menuBar ()->setCornerWidget (brand, Qt::TopLeftCorner);
+      auto *finder = new QPushButton (T ("Find a function…"));
+      finder->setObjectName (QStringLiteral ("commandCenter"));
+      Theme::setIcon (finder, QStringLiteral ("search"));
+      finder->setCursor (Qt::PointingHandCursor);
+      finder->setToolTip (T ("Type a few letters of what you want to do (Ctrl+K)"));
+      auto *fh = new QHBoxLayout (finder);
+      fh->setContentsMargins (0, 0, 8, 0);
+      fh->addStretch (1);
+      auto *keys = new QLabel (QKeySequence (QStringLiteral ("Ctrl+K")).toString (QKeySequence::NativeText));
+      keys->setObjectName (QStringLiteral ("keyHint"));
+      fh->addWidget (keys);
+      connect (finder, &QPushButton::clicked, this, [this] {
+         if (paletteAction_) {
+            paletteAction_->trigger ();
+         }
+      });
+      auto *corner = new QWidget;
+      auto *ch = new QHBoxLayout (corner);
+      ch->setContentsMargins (0, 3, 8, 3);
+      ch->addWidget (finder);
+      menuBar ()->setCornerWidget (corner, Qt::TopRightCorner);
+   }
    // The window is never narrower than its three columns need: below that they would overlap.
    setMinimumWidth (std::max (minimumWidth (), splitter->minimumSizeHint ().width () + 2));
 
@@ -433,6 +503,7 @@ MainWindow::MainWindow (QWidget *parent)
    layout_.reset ({}, currentBin (), toInternal (spacing_->value ()), toInternal (margin_->value ()), nullptr);
    view_->setLayout (&layout_);
    view_->setCollision (collision_->isChecked ());
+   view_->setFocus (); // not the search box of the list
 
    connect (Theme::notifier (), &Theme::Notifier::changed, this, &MainWindow::onThemeChanged);
    onThemeChanged ();
@@ -463,35 +534,29 @@ QWidget *MainWindow::buildPartsPanel ()
    auto *panel = new QWidget;
    panel->setObjectName (QStringLiteral ("sidebar"));
    panel->setAttribute (Qt::WA_StyledBackground, true);
-   panel->setMinimumWidth (320);
+   panel->setMinimumWidth (300);
    auto *v = new QVBoxLayout (panel);
-   v->setContentsMargins (14, 14, 14, 14);
-   v->setSpacing (12);
+   v->setContentsMargins (10, 10, 10, 10);
+   v->setSpacing (10);
 
-   // ---- application header
-   auto *header = new QHBoxLayout;
-   header->setSpacing (10);
-   auto *logo = new QLabel;
-   logo->setPixmap (QPixmap (QStringLiteral (":/theme/logo.png")).scaled (72, 72, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-   logo->setScaledContents (true);
-   logo->setFixedSize (36, 36);
-   auto *titles = new QVBoxLayout;
-   titles->setSpacing (0);
-   auto *appName = new QLabel (T ("Nestalis"));
-   appName->setObjectName (QStringLiteral ("appName"));
-   auto *tagline = new QLabel (T ("Nesting of parts on sheets"));
-   tagline->setObjectName (QStringLiteral ("appTagline"));
-   titles->addWidget (appName);
-   titles->addWidget (tagline);
-   // The theme is changed from the ribbon (Tema) or Ver › Tema claro / oscuro.
-   header->addWidget (logo);
-   header->addLayout (titles, 1);
-   v->addLayout (header);
-
-   // ---- step 1: parts
+   // ---- step 1: parts. The brand lives in the menu bar; the panel is all list.
    QVBoxLayout *card = nullptr;
    QHBoxLayout *titleRow = nullptr;
    auto *partsCard = makeCard (1, T ("Parts"), card, &titleRow);
+
+
+   // Every way of adding parts behind one button: files, library, drawing, text, image, list.
+   addButton_ = new QToolButton;
+   addButton_->setObjectName (QStringLiteral ("addParts"));
+   addButton_->setText (T ("Add"));
+   addButton_->setToolButtonStyle (Qt::ToolButtonTextBesideIcon);
+   addButton_->setPopupMode (QToolButton::InstantPopup);
+   addButton_->setCursor (Qt::PointingHandCursor);
+   addButton_->setToolTip (T ("Add parts: from SVG or DXF files, the library, a drawing, a text, an image or a part list"));
+   Theme::setIcon (addButton_, QStringLiteral ("plus"), true);
+   addMenu_ = new QMenu (addButton_);
+   addButton_->setMenu (addMenu_);
+   titleRow->addWidget (addButton_);
 
    partsMore_ = new QToolButton;
    partsMore_->setObjectName (QStringLiteral ("more"));
@@ -504,6 +569,7 @@ QWidget *MainWindow::buildPartsPanel ()
    QAction *saveListAction = moreMenu->addAction (T ("Save part list…"));
    QAction *importListAction = moreMenu->addAction (T ("Import part list (CSV)…"));
    importListAction->setToolTip (T ("A list with the file of each part and its quantity, as the ERP or the CAD gives it"));
+   importListAction_ = importListAction;
    QAction *multiplyAction = moreMenu->addAction (T ("Multiply the quantities…"));
    multiplyAction->setToolTip (T ("To make several identical assemblies: every quantity times the same number"));
    moreMenu->addSeparator ();
@@ -514,16 +580,6 @@ QWidget *MainWindow::buildPartsPanel ()
    partsSummary_ = new QLabel;
    partsSummary_->setObjectName (QStringLiteral ("cardSubtitle"));
    card->addWidget (partsSummary_);
-
-   auto *addRow = new QHBoxLayout;
-   addRow->setSpacing (6);
-   openButton_ = iconButton (T ("Open…"), "open",
-                             T ("Imports parts from SVG or DXF files (you can also drag them onto the window).\nIn a "
-                                "DXF, a text inside a part gives it its name; “bracket x4” asks for 4 units."));
-   drawButton_ = iconButton (T ("Draw…"), "draw", T ("Draw a new part, or make a random one"));
-   addRow->addWidget (openButton_, 1);
-   addRow->addWidget (drawButton_, 1);
-   card->addLayout (addRow);
 
    // List, or a friendly empty state when there is nothing yet.
    partsStack_ = new QStackedWidget;
@@ -550,6 +606,17 @@ QWidget *MainWindow::buildPartsPanel ()
    ev->addWidget (emptyIcon_);
    ev->addWidget (emptyTitle);
    ev->addWidget (emptyText);
+   ev->addSpacing (6);
+   // The three ways in, big and plain, while the list is empty.
+   openButton_ = iconButton (T ("Open…"), "open",
+                             T ("Imports parts from SVG or DXF files (you can also drag them onto the window).\nIn a "
+                                "DXF, a text inside a part gives it its name; “bracket x4” asks for 4 units."));
+   libraryButton_ = iconButton (T ("Library…"), "library", T ("Parametric parts: flanges, brackets, gears… (Ctrl+B)"));
+   drawButton_ = iconButton (T ("Draw…"), "draw", T ("Draw a new part, or make a random one"));
+   for (QPushButton *b : {openButton_, libraryButton_, drawButton_}) {
+      b->setObjectName (QStringLiteral ("emptyAction"));
+      ev->addWidget (b);
+   }
    ev->addStretch (2);
    partsStack_->addWidget (empty);
 
@@ -600,15 +667,21 @@ QWidget *MainWindow::buildPartsPanel ()
    editButton_ = iconButton (T ("Edit"), "edit", T ("Opens the selected part in the editor (also with a double click)"));
    removeButton_ = iconButton (T ("Remove"), "remove", T ("Removes the selected part from the list"));
    placeButton_ = iconButton (T ("Place"), "target", T ("Places one unit of the selected part in the first free space"));
-   rowActions->addWidget (editButton_, 1);
-   rowActions->addWidget (removeButton_, 1);
-   rowActions->addWidget (placeButton_, 1);
+   for (QPushButton *b : {editButton_, removeButton_, placeButton_}) {
+      b->setObjectName (QStringLiteral ("compact"));
+      rowActions->addWidget (b, 1);
+   }
    card->addLayout (rowActions);
    v->addWidget (partsCard, 1);
 
    // ---- connections
    connect (openButton_, &QPushButton::clicked, this, &MainWindow::onOpenSvg);
    connect (drawButton_, &QPushButton::clicked, this, &MainWindow::onDrawPart);
+   connect (libraryButton_, &QPushButton::clicked, this, [this] {
+      if (libraryAction_) {
+         libraryAction_->trigger ();
+      }
+   });
    connect (saveListAction, &QAction::triggered, this, &MainWindow::onSaveParts);
    connect (importListAction, &QAction::triggered, this, [this] {
       if (job_) {
@@ -851,6 +924,48 @@ QWidget *MainWindow::buildWorkspace ()
    simBar_->hide ();
    v->addWidget (simBar_);
 
+   // The figures of the job at a glance, under the view: nesting on the left, cutting on the right.
+   auto *kpi = new QWidget;
+   kpi->setObjectName (QStringLiteral ("kpibar"));
+   kpi->setAttribute (Qt::WA_StyledBackground, true);
+   auto *kh = new QHBoxLayout (kpi);
+   kh->setContentsMargins (16, 7, 16, 8);
+   kh->setSpacing (0);
+   const auto metric = [kh] (const QString &caption, QLabel *&value, const QString &tip) {
+      auto *box = new QWidget;
+      auto *bv = new QVBoxLayout (box);
+      bv->setContentsMargins (0, 0, 12, 0);
+      bv->setSpacing (0);
+      value = new FitLabel (QStringLiteral ("—"));
+      value->setObjectName (QStringLiteral ("kpiValue"));
+      value->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
+      auto *label = new FitLabel (caption);
+      label->setObjectName (QStringLiteral ("kpiCaption"));
+      label->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
+      bv->addWidget (value);
+      bv->addWidget (label);
+      box->setToolTip (tip);
+      kh->addWidget (box, 1);
+   };
+   const auto divider = [kh] {
+      auto *d = new QFrame;
+      d->setObjectName (QStringLiteral ("vsep"));
+      d->setFixedSize (1, 30);
+      kh->addWidget (d);
+      kh->addSpacing (14);
+   };
+   metric (T ("Parts"), statPlaced_, T ("Parts placed (of those asked for, when some are missing)"));
+   metric (T ("Sheets"), statSheets_, T ("Sheets used"));
+   metric (T ("Density"), statDensity_, T ("Area of the parts divided by the area really used\n(the full sheets plus the used "
+                                           "stretch of the last one)."));
+   divider ();
+   metric (T ("Time"), statCutTime_, T ("Estimated machine time: cutting, travel moves and pierces"));
+   metric (T ("Cost"), statCutCost_, T ("Estimated time times the machine’s cost per hour"));
+   metric (T ("Pierces"), statPierces_, T ("Pierces: one per contour (each part and each hole)"));
+   divider ();
+   metric (T ("Finishes"), finishLabel_, T ("If the machine started now and did not stop (sheet changes included)"));
+   v->addWidget (kpi);
+
    // Settings of the simulation, floating over the top right corner of the view.
    simPanel_ = new QFrame (view_);
    simPanel_->setObjectName (QStringLiteral ("card"));
@@ -1001,36 +1116,67 @@ QWidget *MainWindow::buildSettingsPanel ()
    auto *outer = new QWidget;
    outer->setObjectName (QStringLiteral ("settings"));
    outer->setAttribute (Qt::WA_StyledBackground, true);
-   outer->setMinimumWidth (330);
+   outer->setMinimumWidth (320);
    auto *ov = new QVBoxLayout (outer);
    ov->setContentsMargins (0, 0, 0, 0);
 
+   // Everything fits on a normal screen; the scroll bar only appears on very small ones.
    auto *scroll = new QScrollArea;
    scroll->setObjectName (QStringLiteral ("settingsScroll"));
    scroll->setWidgetResizable (true);
    scroll->setFrameShape (QFrame::NoFrame);
    scroll->setHorizontalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
    ov->addWidget (scroll);
+   settingsScroll_ = scroll;
 
    auto *content = new QWidget;
    auto *v = new QVBoxLayout (content);
-   v->setContentsMargins (14, 14, 14, 14);
-   v->setSpacing (12);
+   v->setContentsMargins (10, 10, 10, 10);
+   v->setSpacing (8);
    scroll->setWidget (content);
+
+   // A muted caption on the left of a property row.
+   const auto rowLabel = [] (const QString &text) {
+      auto *l = new QLabel (text);
+      l->setObjectName (QStringLiteral ("fieldLabel"));
+      return l;
+   };
+   // A small icon button in the title row of a card.
+   const auto cardTool = [] (const char *icon, const QString &tip) {
+      auto *b = new QToolButton;
+      b->setObjectName (QStringLiteral ("cardTool"));
+      Theme::setIcon (b, QLatin1String (icon));
+      b->setToolTip (tip);
+      b->setCursor (Qt::PointingHandCursor);
+      return b;
+   };
+   const auto propertyGrid = [] {
+      auto *g = new QGridLayout;
+      g->setHorizontalSpacing (8);
+      g->setVerticalSpacing (6);
+      g->setColumnStretch (1, 1);
+      g->setColumnStretch (3, 1);
+      return g;
+   };
 
    // ---- step 2: sheet (used by both modes)
    QVBoxLayout *sheetLayout = nullptr;
-   auto *sheetCard = makeCard (2, T ("Sheet"), sheetLayout);
+   QHBoxLayout *sheetTitle = nullptr;
+   auto *sheetCard = makeCard (2, T ("Sheet"), sheetLayout, &sheetTitle, true);
    sheetCard_ = sheetCard;
    sheetWidth_ = mmSpin (10, 100000, 1000, 0);
    sheetHeight_ = mmSpin (10, 100000, 600, 0);
    margin_ = mmSpin (0, 1000, 5.0);
    spacing_ = mmSpin (0, 1000, 2.0);
+   sheetWidth_->setToolTip (T ("Width of the sheet (X)"));
+   sheetHeight_->setToolTip (T ("Height of the sheet (Y)"));
    margin_->setToolTip (T ("Minimum distance between the parts and the edge of the sheet"));
    spacing_->setToolTip (T ("Minimum distance between two parts"));
    // Standard formats: metal sheets (mm, long side along X) and wood or plastic boards.
    sheetFormat_ = new QComboBox;
    sheetFormat_->setToolTip (T ("Commercial sheet and board sizes; or type the width and height"));
+   sheetFormat_->setSizeAdjustPolicy (QComboBox::AdjustToMinimumContentsLengthWithIcon);
+   sheetFormat_->setMinimumContentsLength (12);
    sheetFormat_->addItem (T ("Custom size"), QSizeF ());
    const struct {
       const char *name;
@@ -1045,34 +1191,35 @@ QWidget *MainWindow::buildSettingsPanel ()
    for (const auto &f : formats) {
       sheetFormat_->addItem (T (f.name), QSizeF (f.w, f.h));
    }
-   auto *sheetGrid = new QGridLayout;
-   sheetGrid->setHorizontalSpacing (10);
-   sheetGrid->setVerticalSpacing (8);
-   {
-      // The format, and the stock of sheets and remnants of the workshop beside it.
-      auto *formatRow = new QWidget;
-      auto *fh = new QHBoxLayout (formatRow);
-      fh->setContentsMargins (0, 0, 0, 0);
-      fh->setSpacing (6);
-      fh->addWidget (sheetFormat_, 1);
-      auto *stockButton = iconButton (T ("Stock…"), "library", T ("Sheets and remnants of the shop: use one for this job, keep the remnant it leaves, "
-                                                                    "take off the sheets used"));
-      fh->addWidget (stockButton);
-      connect (stockButton, &QPushButton::clicked, this, [this] { showStock (); });
-      sheetGrid->addLayout (makeField (T ("Format"), formatRow), 0, 0, 1, 2);
-   }
-   sheetGrid->addLayout (makeField (T ("Width"), sheetWidth_), 1, 0);
-   sheetGrid->addLayout (makeField (T ("Height"), sheetHeight_), 1, 1);
-   sheetGrid->addLayout (makeField (T ("Edge margin"), margin_), 2, 0);
-   sheetGrid->addLayout (makeField (T ("Gap between parts"), spacing_), 2, 1);
-   sheetGrid->setColumnStretch (0, 1);
-   sheetGrid->setColumnStretch (1, 1);
+   // The stock and the comparison of formats, at hand in the title of the card.
+   auto *stockButton = cardTool ("library", T ("Sheet and remnant stock: use one for this job, keep the remnant it leaves, "
+                                               "take off the sheets used (Ctrl+Shift+A)"));
+   auto *formatsButton = cardTool ("formats", T ("Compare sheet formats: this job on every commercial format and on the "
+                                                 "stock, by sheets, utilisation and the cost of the material"));
+   sheetTitle->addWidget (stockButton);
+   sheetTitle->addWidget (formatsButton);
+   connect (stockButton, &QToolButton::clicked, this, [this] { showStock (); });
+   connect (formatsButton, &QToolButton::clicked, this, &MainWindow::compareSheets);
+   auto *sheetGrid = propertyGrid ();
+   sheetGrid->addWidget (rowLabel (T ("Format")), 0, 0);
+   sheetGrid->addWidget (sheetFormat_, 0, 1, 1, 3);
+   sheetGrid->addWidget (rowLabel (T ("Size")), 1, 0);
+   sheetGrid->addWidget (sheetWidth_, 1, 1);
+   auto *times = rowLabel (QStringLiteral ("×"));
+   times->setAlignment (Qt::AlignCenter);
+   sheetGrid->addWidget (times, 1, 2);
+   sheetGrid->addWidget (sheetHeight_, 1, 3);
+   sheetGrid->addWidget (rowLabel (T ("Edge")), 2, 0);
+   sheetGrid->addWidget (margin_, 2, 1);
+   sheetGrid->addWidget (rowLabel (T ("Gap")), 2, 2);
+   sheetGrid->addWidget (spacing_, 2, 3);
    sheetLayout->addLayout (sheetGrid);
    v->addWidget (sheetCard);
 
-   // ---- step 3: placement, automatic or manual
+   // ---- step 3: placement, automatic or manual (the switch sits in the title of the card)
    QVBoxLayout *placeLayout = nullptr;
-   auto *placeCard = makeCard (3, T ("Placement"), placeLayout);
+   QHBoxLayout *placeTitle = nullptr;
+   auto *placeCard = makeCard (3, T ("Placement"), placeLayout, &placeTitle, true);
 
    auto *segmented = new QFrame;
    segmented->setObjectName (QStringLiteral ("segmented"));
@@ -1089,19 +1236,18 @@ QWidget *MainWindow::buildSettingsPanel ()
    for (QToolButton *tab : {autoTab_, manualTab_}) {
       tab->setCheckable (true);
       tab->setCursor (Qt::PointingHandCursor);
-      tab->setSizePolicy (QSizePolicy::Expanding, QSizePolicy::Fixed);
       tabs->addButton (tab);
       seg->addWidget (tab);
    }
    autoTab_->setChecked (true);
-   placeLayout->addWidget (segmented);
+   placeTitle->addWidget (segmented);
 
    modeStack_ = new QStackedWidget;
 
    // Automatic
    auto *autoPage = new QWidget;
    auto *av = new QVBoxLayout (autoPage);
-   av->setContentsMargins (0, 4, 0, 0);
+   av->setContentsMargins (0, 0, 0, 0);
    av->setSpacing (8);
    rotations_ = new QComboBox;
    rotations_->addItem (T ("No rotation"));
@@ -1110,6 +1256,8 @@ QWidget *MainWindow::buildSettingsPanel ()
    rotations_->addItem (T ("Every 45°"));
    rotations_->setCurrentIndex (2);
    rotations_->setToolTip (T ("Rotations the program may apply to each part"));
+   rotations_->setSizeAdjustPolicy (QComboBox::AdjustToMinimumContentsLengthWithIcon);
+   rotations_->setMinimumContentsLength (8);
    optimise_ = new QSpinBox;
    optimise_->setRange (0, 3600);
    optimise_->setValue (20);
@@ -1119,12 +1267,11 @@ QWidget *MainWindow::buildSettingsPanel ()
    optimise_->setToolTip (T ("Time the program keeps trying different orders and rotations to improve the "
                              "result.\nThe best nesting so far is shown; you can stop it whenever you like.\nWith "
                              "0 it does a single quick pass."));
-   auto *autoGrid = new QGridLayout;
-   autoGrid->setHorizontalSpacing (10);
-   autoGrid->addLayout (makeField (T ("Allowed rotations"), rotations_), 0, 0);
-   autoGrid->addLayout (makeField (T ("Optimisation time"), optimise_), 0, 1);
-   autoGrid->setColumnStretch (0, 1);
-   autoGrid->setColumnStretch (1, 1);
+   auto *autoGrid = propertyGrid ();
+   autoGrid->addWidget (rowLabel (T ("Rotations")), 0, 0);
+   autoGrid->addWidget (rotations_, 0, 1, 1, 3);
+   autoGrid->addWidget (rowLabel (T ("Optimise")), 1, 0);
+   autoGrid->addWidget (optimise_, 1, 1, 1, 3);
    av->addLayout (autoGrid);
    nestButton_ = new QPushButton (T ("Nest"));
    nestButton_->setObjectName (QStringLiteral ("primary"));
@@ -1132,7 +1279,6 @@ QWidget *MainWindow::buildSettingsPanel ()
    nestButton_->setIconSize (QSize (16, 16));
    nestButton_->setCursor (Qt::PointingHandCursor);
    nestButton_->setToolTip (T ("Places all the parts of the list automatically (F5)"));
-   av->addSpacing (4);
    av->addWidget (nestButton_);
    progress_ = new QProgressBar;
    progress_->setTextVisible (true);
@@ -1143,17 +1289,16 @@ QWidget *MainWindow::buildSettingsPanel ()
    // Manual
    auto *manualPage = new QWidget;
    auto *mv = new QVBoxLayout (manualPage);
-   mv->setContentsMargins (0, 4, 0, 0);
-   mv->setSpacing (8);
+   mv->setContentsMargins (0, 0, 0, 0);
+   mv->setSpacing (6);
    collision_ = new ToggleSwitch (T ("Collision"));
    collision_->setChecked (true);
    collisionText_ = hintLabel ();
-   mv->addWidget (collision_);
-   mv->addWidget (collisionText_);
-   auto *sheetsRow = new QHBoxLayout;
-   sheetsRow->setSpacing (6);
-   auto *sheetsLabel = new QLabel (T ("Sheets"));
-   sheetsLabel->setObjectName (QStringLiteral ("fieldLabel"));
+   auto *manualRow = new QHBoxLayout;
+   manualRow->setSpacing (6);
+   manualRow->addWidget (collision_);
+   manualRow->addStretch (1);
+   auto *sheetsLabel = rowLabel (T ("Sheets"));
    auto *lessSheets = iconButton (QString (), "sheet-remove", T ("Remove the last sheet (if it is empty)"));
    auto *moreSheets = iconButton (QString (), "sheet-add", T ("Add a sheet"));
    lessSheets->setObjectName (QStringLiteral ("compact"));
@@ -1161,16 +1306,18 @@ QWidget *MainWindow::buildSettingsPanel ()
    sheetCount_ = new QLabel;
    sheetCount_->setObjectName (QStringLiteral ("selectionName"));
    sheetCount_->setAlignment (Qt::AlignCenter);
-   sheetCount_->setMinimumWidth (28);
-   sheetsRow->addWidget (sheetsLabel);
-   sheetsRow->addStretch (1);
-   sheetsRow->addWidget (lessSheets);
-   sheetsRow->addWidget (sheetCount_);
-   sheetsRow->addWidget (moreSheets);
-   mv->addLayout (sheetsRow);
-   mv->addWidget (hintLabel (T ("Drag parts from the list onto the sheet and drag placed ones to move them.\nR turns "
-                                "90° (Shift+R the other way) · the arrows move it 1 mm (Shift: 10 mm; Ctrl+Shift: "
-                                "until it touches) · Del removes · Esc deselects.")));
+   sheetCount_->setMinimumWidth (24);
+   manualRow->addWidget (sheetsLabel);
+   manualRow->addWidget (lessSheets);
+   manualRow->addWidget (sheetCount_);
+   manualRow->addWidget (moreSheets);
+   mv->addLayout (manualRow);
+   mv->addWidget (collisionText_);
+   auto *keys = hintLabel (T ("R turns · arrows move · Del removes"));
+   keys->setToolTip (T ("Drag parts from the list onto the sheet and drag placed ones to move them.\nR turns "
+                        "90° (Shift+R the other way) · the arrows move it 1 mm (Shift: 10 mm; Ctrl+Shift: "
+                        "until it touches) · Del removes · Esc deselects."));
+   mv->addWidget (keys);
    modeStack_->addWidget (manualPage);
    placeLayout->addWidget (modeStack_);
    // A stacked widget is as tall as its tallest page; make it follow the page on show instead.
@@ -1184,81 +1331,19 @@ QWidget *MainWindow::buildSettingsPanel ()
    fitPage (0);
    v->addWidget (placeCard);
 
-   // ---- step 4: result
-   QVBoxLayout *resultLayout = nullptr;
-   auto *resultCard = makeCard (4, T ("Result"), resultLayout);
-   const auto makeStat = [] (const QString &caption, QLabel *&value) {
-      auto *tile = new QFrame;
-      tile->setObjectName (QStringLiteral ("stat"));
-      auto *layout = new QVBoxLayout (tile);
-      layout->setContentsMargins (10, 8, 10, 8);
-      layout->setSpacing (0);
-      value = new FitLabel (QStringLiteral ("—"));
-      value->setObjectName (QStringLiteral ("statValue"));
-      auto *label = new QLabel (caption);
-      label->setObjectName (QStringLiteral ("statCaption"));
-      // The tiles share the width of the panel; their text must not widen it.
-      value->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
-      label->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
-      layout->addWidget (value);
-      layout->addWidget (label);
-      return tile;
-   };
-   auto *stats = new QHBoxLayout;
-   stats->setSpacing (8);
-   QFrame *densityTile = nullptr;
-   stats->addWidget (makeStat (T ("Parts"), statPlaced_), 1);
-   stats->addWidget (makeStat (T ("Sheets"), statSheets_), 1);
-   stats->addWidget (densityTile = makeStat (T ("Density"), statDensity_), 1);
-   densityTile->setToolTip (T ("Area of the parts divided by the area really used\n(the full sheets plus the used "
-                               "stretch of the last one)."));
-   resultLayout->addLayout (stats);
-   summary_ = new QLabel;
-   summary_->setObjectName (QStringLiteral ("detail"));
-   summary_->setWordWrap (true);
-   summary_->setTextFormat (Qt::RichText);
-   resultLayout->addWidget (summary_);
-   exportButton_ = iconButton (T ("Export SVG…"), "export", T ("Saves the sheets with the placed parts, in mm (Ctrl+E)"));
-   dxfButton_ = iconButton (T ("Export DXF…"), "export",
-                            T ("DXF drawing for any CAD program: sheets, parts, holes and names on layers (Ctrl+Shift+E)"));
-   auto *exports = new QHBoxLayout;
-   exports->setSpacing (8);
-   exports->addWidget (exportButton_, 1);
-   exports->addWidget (dxfButton_, 1);
-   resultLayout->addLayout (exports);
-   v->addWidget (resultCard);
-
-   // ---- step 5: cutting
+   // ---- step 4: cutting: the machine, the order and the options, as chips
    QVBoxLayout *cutLayout = nullptr;
-   auto *cutCard = makeCard (5, T ("Cut"), cutLayout);
-   auto *cutStats = new QHBoxLayout;
-   cutStats->setSpacing (8);
-   QFrame *timeTile = nullptr, *costTile = nullptr, *pierceTile = nullptr;
-   cutStats->addWidget (timeTile = makeStat (T ("Time"), statCutTime_), 1);
-   cutStats->addWidget (costTile = makeStat (T ("Cost"), statCutCost_), 1);
-   cutStats->addWidget (pierceTile = makeStat (T ("Pierces"), statPierces_), 1);
-   timeTile->setToolTip (T ("Estimated machine time: cutting, travel moves and pierces"));
-   costTile->setToolTip (T ("Estimated time times the machine’s cost per hour"));
-   pierceTile->setToolTip (T ("Pierces: one per contour (each part and each hole)"));
-   cutLayout->addLayout (cutStats);
-   cutSummary_ = new QLabel;
-   cutSummary_->setObjectName (QStringLiteral ("detail"));
-   cutSummary_->setWordWrap (true);
-   cutSummary_->setTextFormat (Qt::RichText);
-   cutLayout->addWidget (cutSummary_);
-   timeChart_ = new TimeChart;
-   timeChart_->setToolTip (T ("Machine time per sheet"));
-   connect (timeChart_, &TimeChart::sheetClicked, this, [this] (int sheet) { view_->showSheet (sheet); });
-   cutLayout->addWidget (timeChart_);
-   finishLabel_ = new QLabel;
-   finishLabel_->setObjectName (QStringLiteral ("detail"));
-   finishLabel_->setTextFormat (Qt::RichText);
-   finishLabel_->setToolTip (T ("If the machine started now and did not stop (sheet changes included)"));
-   cutLayout->addWidget (finishLabel_);
-   auto *clock = new QTimer (this);
-   clock->setInterval (30 * 1000);
-   connect (clock, &QTimer::timeout, this, &MainWindow::updateFinishTime);
-   clock->start ();
+   QHBoxLayout *cutTitle = nullptr;
+   auto *cutCard = makeCard (4, T ("Cut"), cutLayout, &cutTitle, true);
+   simulateButton_ = iconButton (T ("Simulate"), "play", T ("Plays the cut over the sheets (F6)"));
+   simulateButton_->setObjectName (QStringLiteral ("compact"));
+   cutTitle->addWidget (simulateButton_);
+   machineButton_ = new QPushButton;
+   machineButton_->setObjectName (QStringLiteral ("machineChip"));
+   Theme::setIcon (machineButton_, QStringLiteral ("machine"));
+   machineButton_->setCursor (Qt::PointingHandCursor);
+   machineButton_->setToolTip (T ("Speeds, piercing, lead-in and cost of the cutting machine"));
+   machineButton_->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Fixed);
    cutOrder_ = new QComboBox;
    cutOrder_->addItem (Theme::icon (QStringLiteral ("route")), T ("Shortest (least travel)"));
    cutOrder_->addItem (Theme::icon (QStringLiteral ("route")), T ("By columns, from left to right"));
@@ -1268,43 +1353,97 @@ QWidget *MainWindow::buildSettingsPanel ()
    cutOrder_->setItemData (2, T ("Jumps far from the last cut so that the sheet does not heat up in one area and "
                                  "warp.\nMore travel; the holes of a part still go together, before its contour."),
                           Qt::ToolTipRole);
+   cutOrder_->setToolTip (T ("Cutting order"));
+   cutOrder_->setSizeAdjustPolicy (QComboBox::AdjustToMinimumContentsLengthWithIcon);
+   cutOrder_->setMinimumContentsLength (10);
    cutOrder_->setCurrentIndex (std::clamp (QSettings ().value (QStringLiteral ("corte/orden"), 0).toInt (), 0, 2));
    connect (cutOrder_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, [this] (int i) {
       QSettings ().setValue (QStringLiteral ("corte/orden"), i);
       updateCutPanel ();
       updateWindowTitle ();
    });
-   cutLayout->addLayout (makeField (T ("Cutting order"), cutOrder_));
-   // The cutting options, also here (they are in the Cut menu and the ribbon as well).
-   remnantSwitch_ = new ToggleSwitch (T ("Remnant line"));
-   remnantSwitch_->setToolTip (T ("Separates the reusable leftover of each sheet with a straight cut (Ctrl+Shift+R)"));
-   markSwitch_ = new ToggleSwitch (T ("Engrave each part’s number"));
-   markSwitch_->setToolTip (T ("Before cutting, engrave on each part its number from the shop sheet and the labels "
-                               "(Ctrl+Shift+G)"));
-   commonSwitch_ = new ToggleSwitch (T ("Common-line cutting"));
-   commonSwitch_->setToolTip (T ("Edges shared by two parts are cut only once (Ctrl+Shift+L)"));
-   for (ToggleSwitch *t : {remnantSwitch_, markSwitch_, commonSwitch_}) {
-      cutLayout->addWidget (t);
+   auto *cutGrid = propertyGrid ();
+   cutGrid->addWidget (rowLabel (T ("Machine")), 0, 0);
+   cutGrid->addWidget (machineButton_, 0, 1, 1, 3);
+   cutGrid->addWidget (rowLabel (T ("Order")), 1, 0);
+   cutGrid->addWidget (cutOrder_, 1, 1, 1, 3);
+   cutLayout->addLayout (cutGrid);
+   // The options of the cut as chips: on (coloured) or off. They are the actions of the Cut
+   // menu, joined to them in arrangeMenus ().
+   const auto chip = [] (const char *icon, const QString &text) {
+      auto *c = new QToolButton;
+      c->setObjectName (QStringLiteral ("chip"));
+      c->setCheckable (true);
+      c->setText (text);
+      c->setToolButtonStyle (Qt::ToolButtonTextBesideIcon);
+      c->setSizePolicy (QSizePolicy::Expanding, QSizePolicy::Fixed);
+      c->setCursor (Qt::PointingHandCursor);
+      Theme::setIcon (c, QLatin1String (icon));
+      return c;
+   };
+   routeChip_ = chip ("route", T ("Path"));
+   remnantChip_ = chip ("remnant", T ("Remnant line"));
+   markChip_ = chip ("engrave", T ("Numbers"));
+   bendChip_ = chip ("ruler", T ("Bend lines"));
+   commonChip_ = chip ("common", T ("Common line"));
+   auto *chipBox = new QWidget;
+   auto *chips = new FlowLayout (chipBox, 6);
+   for (QToolButton *c : {routeChip_, remnantChip_, markChip_, bendChip_, commonChip_}) {
+      c->setSizePolicy (QSizePolicy::Preferred, QSizePolicy::Fixed);
+      chips->addWidget (c);
    }
-   showRoute_ = new ToggleSwitch (T ("Show the path on the sheet"));
-   showRoute_->setToolTip (T ("Cutting path, travel moves (dashed) and pierce points (Ctrl+R)"));
-   cutLayout->addWidget (showRoute_);
-   auto *cutButtons = new QHBoxLayout;
-   cutButtons->setSpacing (8);
-   simulateButton_ = iconButton (T ("Simulate"), "play", T ("Plays the cut over the sheets (F6)"));
-   machineButton_ = iconButton (T ("Machine…"), "machine", T ("Speeds, piercing, lead-in and cost of the cutting machine"));
-   cutButtons->addWidget (simulateButton_, 1);
-   cutButtons->addWidget (machineButton_, 1);
-   cutLayout->addLayout (cutButtons);
-   gcodeButton_ = iconButton (T ("G-code…"), "code", T ("Cutting program for the machine (Ctrl+G)"));
-   quoteButton_ = iconButton (T ("Quote…"), "doc", T ("Material and machine cost, price per part and PDF for the customer (Ctrl+P)"));
-   auto *cutExports = new QHBoxLayout;
-   cutExports->setSpacing (8);
-   cutExports->addWidget (gcodeButton_, 1);
-   cutExports->addWidget (quoteButton_, 1);
-   cutLayout->addLayout (cutExports);
+   cutLayout->addWidget (chipBox);
    v->addWidget (cutCard);
-   v->addStretch (1);
+
+   // ---- step 5: result: what the nesting and the cut say, in words (the figures are in the
+   // bar under the view). It takes what is left of the column and scrolls inside if needed.
+   QVBoxLayout *resultLayout = nullptr;
+   QHBoxLayout *resultTitle = nullptr;
+   auto *resultCard = makeCard (5, T ("Result"), resultLayout, &resultTitle, true);
+   exportMenuButton_ = new QToolButton;
+   exportMenuButton_->setObjectName (QStringLiteral ("cardTool"));
+   exportMenuButton_->setPopupMode (QToolButton::InstantPopup);
+   exportMenuButton_->setCursor (Qt::PointingHandCursor);
+   exportMenuButton_->setToolTip (T ("Export: SVG, DXF, G-code, documents and part list"));
+   Theme::setIcon (exportMenuButton_, QStringLiteral ("export"));
+   resultTitle->addWidget (exportMenuButton_);
+   auto *report = new QScrollArea;
+   report->setObjectName (QStringLiteral ("reportScroll"));
+   report->setWidgetResizable (true);
+   report->setFrameShape (QFrame::NoFrame);
+   report->setHorizontalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
+   report->setMinimumHeight (60);
+   auto *reportBody = new QWidget;
+   auto *rv = new QVBoxLayout (reportBody);
+   rv->setContentsMargins (0, 0, 4, 0);
+   rv->setSpacing (8);
+   summary_ = new QLabel;
+   summary_->setObjectName (QStringLiteral ("detail"));
+   summary_->setWordWrap (true);
+   summary_->setTextFormat (Qt::RichText);
+   rv->addWidget (summary_);
+   auto *rule = new QFrame;
+   rule->setObjectName (QStringLiteral ("hsep"));
+   rule->setFixedHeight (1);
+   rv->addWidget (rule);
+   cutSummary_ = new QLabel;
+   cutSummary_->setObjectName (QStringLiteral ("detail"));
+   cutSummary_->setWordWrap (true);
+   cutSummary_->setTextFormat (Qt::RichText);
+   rv->addWidget (cutSummary_);
+   timeChart_ = new TimeChart;
+   timeChart_->setToolTip (T ("Machine time per sheet"));
+   connect (timeChart_, &TimeChart::sheetClicked, this, [this] (int sheet) { view_->showSheet (sheet); });
+   rv->addWidget (timeChart_);
+   rv->addStretch (1);
+   report->setWidget (reportBody);
+   resultLayout->addWidget (report, 1);
+   v->addWidget (resultCard, 1);
+
+   auto *clock = new QTimer (this);
+   clock->setInterval (30 * 1000);
+   connect (clock, &QTimer::timeout, this, &MainWindow::updateFinishTime);
+   clock->start ();
 
    // ---- connections
    connect (sheetWidth_, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] { onSheetChanged (true); });
@@ -1350,16 +1489,11 @@ QWidget *MainWindow::buildSettingsPanel ()
       view_->refresh ();
       onLayoutEdited ();
    });
-   connect (exportButton_, &QPushButton::clicked, this, &MainWindow::onExport);
-   connect (showRoute_, &ToggleSwitch::toggled, this, &MainWindow::setCutPathVisible);
    connect (simulateButton_, &QPushButton::clicked, this, [this] { simBar_->isVisible () ? stopSimulation () : startSimulation (); });
    connect (machineButton_, &QPushButton::clicked, this, &MainWindow::onMachineSettings);
-   connect (gcodeButton_, &QPushButton::clicked, this, &MainWindow::onExportGcode);
-   connect (dxfButton_, &QPushButton::clicked, this, &MainWindow::onExportDxf);
-   connect (quoteButton_, &QPushButton::clicked, this, &MainWindow::onQuote);
    // Never narrower than its content: the view in the middle gives way instead (otherwise the
    // fields were cut off on the right in narrow windows).
-   outer->setMinimumWidth (std::max (330, content->minimumSizeHint ().width () + scroll->verticalScrollBar ()->sizeHint ().width () + 4));
+   outer->setMinimumWidth (std::max (320, content->minimumSizeHint ().width () + scroll->verticalScrollBar ()->sizeHint ().width () + 4));
    return outer;
 }
 
@@ -2680,7 +2814,7 @@ void MainWindow::setBusy (bool busy)
    nestButton_->style ()->polish (nestButton_);
    progress_->setVisible (busy);
    // While nesting, only "Detener" makes sense: everything the result depends on is frozen.
-   for (QWidget *w : std::initializer_list<QWidget *> {openButton_, drawButton_, partsMore_, table_, sheetCard_, autoTab_, manualTab_,
+   for (QWidget *w : std::initializer_list<QWidget *> {openButton_, drawButton_, libraryButton_, addButton_, partsMore_, table_, sheetCard_, autoTab_, manualTab_,
                                                        rotations_, optimise_}) {
       w->setEnabled (!busy);
    }
@@ -3017,7 +3151,6 @@ void MainWindow::updateResultPanel ()
    const Theme::Palette &c = Theme::colors ();
    const Solution sol = layout_.solution ();
    const int placed = static_cast<int> (sol.placements.size ());
-   exportButton_->setEnabled (placed > 0);
    exportAction_->setEnabled (placed > 0);
    if (dxfAction_) {
       dxfAction_->setEnabled (placed > 0);
@@ -3269,6 +3402,10 @@ std::vector<CutSheetPlan> MainWindow::planFor (const CutParams &params, std::vec
 
 void MainWindow::updateCutPanel ()
 {
+   if (machineButton_) {
+      machineButton_->setText (machine_.name);
+      machineButton_->setToolTip (T ("%1\nSpeeds, piercing, lead-in and cost of the cutting machine").arg (machine_.name));
+   }
    const CutParams params = effectiveCutParams ();
    // Recompute only if the layout or the machine changed.
    QByteArray key, layoutKey;
@@ -3329,9 +3466,7 @@ void MainWindow::updateCutPanel ()
    }
 
    const bool any = pierces > 0;
-   for (QWidget *w : std::initializer_list<QWidget *> {simulateButton_, gcodeButton_}) {
-      w->setEnabled (any);
-   }
+   simulateButton_->setEnabled (any);
    if (gcodeAction_) {
       gcodeAction_->setEnabled (any);
       simAction_->setEnabled (any);
@@ -3519,7 +3654,7 @@ void MainWindow::updateFinishTime ()
       return;
    }
    if (jobSeconds_ <= 0.0) {
-      finishLabel_->hide ();
+      finishLabel_->setText (QStringLiteral ("—"));
       return;
    }
    const QDateTime now = QDateTime::currentDateTime ();
@@ -3531,11 +3666,8 @@ void MainWindow::updateFinishTime ()
       when = T ("tomorrow at %1").arg (when);
    } else if (days > 1) {
       when = T ("on %1 at %2").arg (loc.toString (end.date (), QStringLiteral ("d MMM")), when);
-   } else {
-      when = T ("at %1").arg (when);
    }
-   finishLabel_->setText (T ("Starting now, it would finish at <b>%1</b>").arg (when));
-   finishLabel_->show ();
+   finishLabel_->setText (when);
 }
 
 std::vector<MachineResult> MainWindow::compareMachines () const
@@ -3651,8 +3783,8 @@ void MainWindow::onMachineSettings ()
 void MainWindow::setCutPathVisible (bool on)
 {
    view_->setCutPathVisible (on);
-   const QSignalBlocker block (showRoute_);
-   showRoute_->setChecked (on);
+   const QSignalBlocker block (routeChip_);
+   routeChip_->setChecked (on);
    if (routeAction_) {
       routeAction_->setChecked (on);
    }
@@ -4723,20 +4855,45 @@ void MainWindow::arrangeMenus ()
    });
    connect (heatAction_, &QAction::toggled, heatButton_, &QToolButton::setChecked);
 
-   // The switches of the Cut block follow the actions, both ways.
-   const std::pair<ToggleSwitch *, QAction *> pairs[] = {{remnantSwitch_, remnantAction_}, {markSwitch_, markAction_}, {commonSwitch_, commonAction_}};
-   for (const auto &[toggle, action] : pairs) {
-      toggle->setChecked (action->isChecked ());
-      connect (action, &QAction::toggled, toggle, [toggle] (bool on) {
-         const QSignalBlocker block (toggle);
-         toggle->setChecked (on);
+   // The chips of the Cut block follow the actions, both ways.
+   const std::pair<QToolButton *, QAction *> pairs[] = {{routeChip_, routeAction_},     {remnantChip_, remnantAction_}, {markChip_, markAction_},
+                                                        {bendChip_, markBendsAction_}, {commonChip_, commonAction_}};
+   for (const auto &[chip, action] : pairs) {
+      chip->setChecked (action->isChecked ());
+      chip->setToolTip (action->toolTip () + (action->shortcut ().isEmpty () ? QString () : QStringLiteral (" (%1)").arg (action->shortcut ().toString (QKeySequence::NativeText))));
+      connect (action, &QAction::toggled, chip, [chip] (bool on) {
+         const QSignalBlocker block (chip);
+         chip->setChecked (on);
       });
-      connect (toggle, &ToggleSwitch::toggled, action, [action] (bool on) {
+      connect (chip, &QToolButton::toggled, action, [action, chip] (bool on) {
          if (action->isChecked () != on) {
             action->trigger (); // the action's own behaviour (the common-line question, for one)
          }
+         const QSignalBlocker block (chip);
+         chip->setChecked (action->isChecked ()); // the action may have said no
       });
    }
+
+   // "Add" in the parts: every way of bringing parts in.
+   addMenu_->addAction (openAction_);
+   addMenu_->addAction (libraryAction_);
+   addMenu_->addSeparator ();
+   addMenu_->addAction (drawAction_);
+   addMenu_->addAction (textAction_);
+   addMenu_->addAction (imageAction_);
+   addMenu_->addSeparator ();
+   addMenu_->addAction (importListAction_);
+
+   // Export, in the title of the result: the same as the ribbon.
+   auto *exportsMenu = new QMenu (exportMenuButton_);
+   for (QAction *a : {exportAction_, dxfAction_, static_cast<QAction *> (nullptr), gcodeAction_, quoteAction_, workshopAction_, labelsPdfAction_, csvAction_}) {
+      if (a) {
+         exportsMenu->addAction (a);
+      } else {
+         exportsMenu->addSeparator ();
+      }
+   }
+   exportMenuButton_->setMenu (exportsMenu);
 }
 
 QString MainWindow::shortcutsText () const

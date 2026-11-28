@@ -61,18 +61,20 @@ On Fedora: `sudo dnf install gcc-c++ cmake ninja-build qt5-qtbase-devel`. To use
 
 ## The desktop application
 
-The window reads from left to right, in the order of the work. Each block has a number:
+The window reads from left to right, in the order of the work, and fits on one screen (from 1440 × 900 up, nothing scrolls). Each block has a number:
 
 | Area | Block | What is done there |
 |---|---|---|
-| Left | **1 · Parts** | What you want to cut: import, draw, edit, quantities. |
-| Centre | View | The sheets as they are, in both modes. |
-| Right | **2 · Sheet** | Width, height, edge margin and gap between parts. |
-| | **3 · Placement** | **Automatic** (nesting) or **Manual** (by hand), with their options. |
-| | **4 · Result** | Parts placed, sheets, density, warnings, **Export SVG…** |
-| | **5 · Cut** | Machine time and cost, cutting path, simulation and the program. |
+| Left | **1 · Parts** | What you want to cut. **Add** (the blue button) brings parts in every way: files, library, drawing, text, image, part list. |
+| Centre | View | The sheets as they are, in both modes. Under it, the **figures of the job**: parts, sheets, density, machine time, cost, pierces and the time it would finish if started now. |
+| Right | **2 · Sheet** | Format, size, edge and gap; the **stock** and **compare formats** buttons in its title. |
+| | **3 · Placement** | **Automatic** or **Manual** (the switch is in its title), rotations, optimisation time and **Nest**. |
+| | **4 · Cut** | The **machine** (click to set it up), the cutting order and the options as chips: path, remnant line, numbers, bend lines, common line. **Simulate** in its title. |
+| | **5 · Result** | What the nesting and the cut say in words (remnant, warnings, metres, programs) and the time per sheet. **Export** in its title. |
 
-Above it, a **ribbon** holds what is used most, in groups that follow the same order: File, Edit, Parts, Placement, View, Cut, Documents, Help and Theme. Its buttons are the same actions as the menus (File, Edit, Parts, Placement, View, Cut, Help), so text, shortcut and state always match. In a narrow window the small buttons keep only their icon, and then the big ones too, instead of cutting the text.
+The blocks on the right fold with a click on their name (remembered), for small screens. The brand is at the left of the menu bar and **Find a function** (Ctrl+K) at its right.
+
+Above it, a **ribbon** holds what is used most, in groups that follow the same order: File, Edit, Parts, Placement, View, Cut, Documents, Help and Theme. Its buttons are the same actions as the menus (File, Edit, Parts, Placement, View, Cut, Help), so text, shortcut and state always match. In a narrow window the small buttons keep only their icon, and then the big ones too, instead of cutting the text. What the ribbon already has is not repeated in the blocks: exports, documents, G-code and sending are in the ribbon (and in **Export** of the Result block).
 
 - **Keyboard shortcuts** (F1) lists every shortcut, plus the keys of the view and of the simulation.
 - **Find a function** (Ctrl+K): a command palette. Type a few letters of what you want («remnant», «save», «measure») and press Enter. Case and accents do not matter, and letters in order with gaps work too: «spr» finds *Save project*. Functions that cannot be used right now come last, in grey.
@@ -89,7 +91,7 @@ Above it, a **ribbon** holds what is used most, in groups that follow the same o
 
 - **Open…** imports parts from **SVG or DXF** files (or drag them onto the window).
   - **SVG:** each closed outline is a part, inner outlines are holes; quantities (`data-cantidad`) are kept.
-  - **DXF** (from any CAD): lines, arcs, circles, polylines (with bulges), ellipses and splines. Loose pieces are chained into closed outlines; an outline inside another is a hole, and one inside a hole is another part. A text inside a part names it, and «bracket x4», «4x bracket» or «bracket 4 pcs» ask for 4. Identical parts drawn several times become one with its quantity. Units come from the header (`$INSUNITS`). Lines on a layer for bend lines or marking (a name with BEND, FOLD, PLEG, BIEG, KANT, PLIAGE, MARK, ENGRAV, SCRIBE, ETCH…: «BEND_UP», «Plegado», «Biegelinien») are not outlines: they stay on their part as **bend lines**, to be engraved (see 5 · Cut). Open outlines and unexploded blocks are reported and ignored.
+  - **DXF** (from any CAD): lines, arcs, circles, polylines (with bulges), ellipses and splines. Loose pieces are chained into closed outlines; an outline inside another is a hole, and one inside a hole is another part. A text inside a part names it, and «bracket x4», «4x bracket» or «bracket 4 pcs» ask for 4. Identical parts drawn several times become one with its quantity. Units come from the header (`$INSUNITS`). Lines on a layer for bend lines or marking (a name with BEND, FOLD, PLEG, BIEG, KANT, PLIAGE, MARK, ENGRAV, SCRIBE, ETCH…: «BEND_UP», «Plegado», «Biegelinien») are not outlines: they stay on their part as **bend lines**, to be engraved (see 4 · Cut). Open outlines and unexploded blocks are reported and ignored.
 - **Part library…** (Ctrl+B): **40 parametric shapes** of fabrication work. Choose the shape, type the sizes, see the part and add it with its name and quantity. Groups: plates (rectangle, grid of holes, slotted plate, chamfered plate, base plate, frame, perforated sheet, trapezoid, triangle), round (washer, open washer, ellipse, semicircle, eccentric, lightened wheel, ring sector, polygon), flanges and joints (flange, square flange, oval flange, lifting lug, corner plate), profiles and stiffeners (L bracket, slotted bar, gusset, T plate, U and Z parts, cross), mechanical (gear, chain sprocket ISO 606, keyed wheel DIN 6885, rack, link, lever) and decoration (star, arrow, heart, moon, drop). It has a search box; sizes that cannot be (a hole bigger than the part, bolts that touch) are refused with the reason.
   - **My parts:** right click on a part of the list › **Save in my library** keeps it for any other job.
 - **Text to parts…** (Ctrl+Shift+T): each letter as a part (signs, 3D letters), or a plate with the text cut out.
@@ -129,11 +131,7 @@ Above it, a **ribbon** holds what is used most, in groups that follow the same o
 - **Part names** (Ctrl+L), **dimensions** of the selected part (width, height, X/Y position from the machine origin, hole diameters), **measure** (M: two clicks, snapping to corners and edges).
 - Wheel to zoom, drag the background to move, double click (or F) to fit.
 
-### 4 · Result
-
-Parts placed against those asked for, sheets, density, the length used on the last sheet, the usable remnant, identical sheets («Identical sheets: 1 = 2»: one program for all of them) and warnings. **Export DXF…** (Ctrl+Shift+E) writes the sheets side by side for any CAD, in mm, on the layers SHEETS, MARGIN, PARTS, HOLES and LABELS. **Export SVG…** writes what is on screen.
-
-### 5 · Cut
+### 4 · Cut
 
 With parts on the sheet, Nestalis works out how the machine would cut them and keeps it up to date:
 
@@ -150,6 +148,10 @@ With parts on the sheet, Nestalis works out how the machine would cut them and k
 - **Simulate** (F6): the job played over the sheets, from slow motion to ×3000, with the machine drawn on top (fibre and CO₂ laser, plasma, oxy-fuel, waterjet, router, knife, each with its own effect) and a **heat map**.
 - **Machine…**: speeds, pierce time, lead-in, kerf, micro-joints, engraving, sheet change time, holes to drill, overcut, cost per hour, postprocessor and output folder. Thirteen typical machines to start from; your own are saved as **workshop machines**. **Compare machines…** works out this same job on each of them.
 - **Documents:** **quote** in PDF (material and machine cost per part, margin), **shop sheet** in PDF for the operator (each sheet drawn with numbered parts, pierces, remnant, check boxes and the program to load), **labels** with a barcode for each part, and the **part list with costs** in CSV for Excel.
+
+### 5 · Result
+
+The bar under the view: parts placed against those asked for, sheets, density, machine time, cost, pierces and the finish time. The Result block tells the rest in words: the length used on the last sheet, the usable remnant, identical sheets («Identical sheets: 1 = 2»: one program for all of them), warnings, the metres of cut and the programs, with the machine time of each sheet. Its **Export** button (and the ribbon) holds every export. **Export DXF…** (Ctrl+Shift+E) writes the sheets side by side for any CAD, in mm, on the layers SHEETS, MARGIN, PARTS, HOLES and LABELS. **Export SVG…** writes what is on screen.
 
 ### Postprocessors
 

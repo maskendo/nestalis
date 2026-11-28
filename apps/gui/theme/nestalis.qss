@@ -37,7 +37,7 @@ QToolButton:checked { background: @selectionStrong; border-color: @accent; color
 
 QPushButton#primary {
    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 @gradientA, stop:1 @gradientB);
-   border: none; border-radius: 10px; color: white; font-size: 11pt; font-weight: 600; padding: 12px;
+   border: none; border-radius: 10px; color: white; font-size: 11pt; font-weight: 600; padding: 9px;
 }
 QPushButton#primary:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 @gradientAHover, stop:1 @gradientBHover); }
 QPushButton#primary:pressed { background: @accentPressed; }
@@ -204,3 +204,40 @@ QToolButton#simSpeed { color: @muted; background: transparent; border: 1px solid
 QToolButton#simSpeed:hover { background: @hover; color: @text; }
 QToolButton#simSpeed::menu-indicator { image: none; width: 0; }
 QToolButton#simSpeed[realTime="true"] { color: @accent; border-color: @accent; font-weight: 600; }
+
+/* ---- brand and function search in the menu bar */
+QLabel#brandName { font-weight: 700; font-size: 10pt; }
+QPushButton#commandCenter {
+   background: @input; border: 1px solid @border; border-radius: 7px; padding: 3px 10px; color: @muted; min-width: 230px; text-align: left;
+}
+QPushButton#commandCenter:hover { border-color: @borderStrong; color: @text; }
+QLabel#keyHint { color: @muted; font-size: 8pt; border: 1px solid @border; border-radius: 4px; padding: 0 4px; }
+
+/* ---- cards: tools in the title, property rows, chips */
+QToolButton#cardTool { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px; }
+QToolButton#cardTool:hover { background: @buttonHover; border-color: @border; }
+QToolButton#cardTool::menu-indicator { image: none; width: 0; }
+QToolButton#addParts { background: @accent; border: none; color: white; font-weight: 600; border-radius: 7px; padding: 4px 10px 4px 7px; }
+QToolButton#addParts:hover { background: @accentHover; }
+QToolButton#addParts:disabled { background: @primaryDisabled; color: @disabled; }
+QToolButton#addParts::menu-indicator { image: none; width: 0; }
+QPushButton#machineChip { text-align: left; padding: 5px 8px; background: @input; }
+QPushButton#machineChip:hover { border-color: @borderStrong; }
+QToolButton#chip {
+   background: @input; border: 1px solid @border; border-radius: 13px; padding: 4px 10px 4px 8px; color: @muted; text-align: left;
+}
+QToolButton#chip:hover { border-color: @borderStrong; color: @text; }
+QToolButton#chip:checked { background: @selectionStrong; border-color: @accent; color: @checkedText; }
+QFrame#hsep { background: @border; }
+QPushButton#emptyAction { padding: 7px 18px; }
+QScrollArea#reportScroll { background: transparent; border: none; }
+QScrollArea#reportScroll > QWidget > QWidget { background: transparent; }
+
+/* ---- figures of the job, under the view */
+#kpibar { background: @panel; border-top: 1px solid @border; }
+QLabel#kpiValue { font-size: 13pt; font-weight: 600; }
+QLabel#kpiCaption { color: @muted; font-size: 8pt; }
+QToolButton#cardHeader {
+   background: transparent; border: none; padding: 0; color: @muted; font-size: 8pt; font-weight: 600; spacing: 4px;
+}
+QToolButton#cardHeader:hover { color: @text; }

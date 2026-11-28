@@ -1614,3 +1614,27 @@ The bend and marking lines of the parts (from the layers of the DXF) are engrave
 %1 bend or marking lines, to engrave	%1 líneas de plegado o de marcado, para grabar	%1 Biege- oder Markierlinien zum Gravieren	%1 lignes de pliage ou de marquage, à graver	%1 条折弯线或标记线，将被刻划
 %1 bend lines outside any part ignored	%1 líneas de plegado fuera de las piezas, ignoradas	%1 Biegelinien außerhalb der Teile ignoriert	%1 lignes de pliage hors des pièces ignorées	%1 条位于零件外的折弯线已忽略
 \nBend or marking lines to engrave: %1	\nLíneas de plegado o de marcado para grabar: %1	\nZu gravierende Biege- oder Markierlinien: %1	\nLignes de pliage ou de marquage à graver : %1	\n需刻划的折弯线或标记线：%1
+%1\nSpeeds, piercing, lead-in and cost of the cutting machine	%1\nVelocidades, perforación, entrada y coste de la máquina de corte	%1\nGeschwindigkeiten, Einstechen, Anfahrt und Kosten der Schneidmaschine	%1\nVitesses, perçage, amorce et coût de la machine de découpe	%1\n切割机的速度、穿孔、引入线和成本
+Add	Añadir	Hinzufügen	Ajouter	添加
+Add parts: from SVG or DXF files, the library, a drawing, a text, an image or a part list	Añadir piezas: de archivos SVG o DXF, de la biblioteca, dibujándolas, de un texto, de una imagen o de una lista de piezas	Teile hinzufügen: aus SVG- oder DXF-Dateien, der Bibliothek, einer Zeichnung, einem Text, einem Bild oder einer Teileliste	Ajouter des pièces : depuis des fichiers SVG ou DXF, la bibliothèque, un dessin, un texte, une image ou une liste de pièces	添加零件：来自 SVG 或 DXF 文件、零件库、绘图、文字、图像或零件清单
+Bend lines	Plegado	Biegelinien	Pliage	折弯线
+Compare sheet formats: this job on every commercial format and on the stock, by sheets, utilisation and the cost of the material	Comparar formatos de chapa: este trabajo en cada formato comercial y en el almacén, por chapas, aprovechamiento y coste del material	Blechformate vergleichen: dieser Auftrag auf jedem handelsüblichen Format und auf dem Lager, nach Blechen, Ausnutzung und Materialkosten	Comparer les formats de tôle : ce travail sur chaque format du commerce et sur le stock, par tôles, utilisation et coût de la matière	比较板材规格：此作业在每种商用规格和库存板材上的板数、利用率和材料成本
+Export: SVG, DXF, G-code, documents and part list	Exportar: SVG, DXF, G-code, documentos y lista de piezas	Exportieren: SVG, DXF, G-Code, Dokumente und Teileliste	Exporter : SVG, DXF, G-code, documents et liste de pièces	导出：SVG、DXF、G 代码、文档和零件清单
+Find a function…	Buscar una función…	Funktion suchen…	Rechercher une fonction…	查找功能…
+Finishes	Termina	Fertig um	Fin	完成时间
+Fold or unfold this block	Plegar o desplegar este bloque	Diesen Block ein- oder ausklappen	Replier ou déplier ce bloc	折叠或展开此区块
+Gap	Separación	Abstand	Écart	间距
+Height of the sheet (Y)	Alto de la chapa (Y)	Höhe des Blechs (Y)	Hauteur de la tôle (Y)	板材高度（Y）
+Library…	Biblioteca…	Bibliothek…	Bibliothèque…	零件库…
+Numbers	Números	Nummern	Numéros	编号
+Optimise	Optimizar	Optimieren	Optimiser	优化
+Order	Orden	Reihenfolge	Ordre	顺序
+Parametric parts: flanges, brackets, gears… (Ctrl+B)	Piezas paramétricas: bridas, escuadras, engranajes… (Ctrl+B)	Parametrische Teile: Flansche, Winkel, Zahnräder… (Strg+B)	Pièces paramétriques : brides, équerres, engrenages… (Ctrl+B)	参数化零件：法兰、支架、齿轮…（Ctrl+B）
+Parts placed (of those asked for, when some are missing)	Piezas colocadas (de las pedidas, cuando faltan)	Platzierte Teile (von den angeforderten, wenn welche fehlen)	Pièces placées (sur celles demandées, s’il en manque)	已排放零件（有缺少时显示占所需数量）
+R turns · arrows move · Del removes	R gira · flechas mueven · Supr quita	R dreht · Pfeile verschieben · Entf entfernt	R tourne · flèches déplacent · Suppr retire	R 旋转 · 方向键移动 · Del 删除
+Rotations	Giros	Drehungen	Rotations	旋转
+Sheet and remnant stock: use one for this job, keep the remnant it leaves, take off the sheets used (Ctrl+Shift+A)	Almacén de chapas y retales: usar una en este trabajo, guardar el retal que deja, descontar las chapas usadas (Ctrl+Mayús+A)	Blech- und Restlager: eines für diesen Auftrag verwenden, das Reststück aufbewahren, verbrauchte Bleche abbuchen (Strg+Umschalt+A)	Stock de tôles et de chutes : en utiliser une pour ce travail, garder la chute, déduire les tôles utilisées (Ctrl+Maj+A)	板材与余料库存：为此作业选用、保存余料、扣除已用板材（Ctrl+Shift+A）
+Sheets used	Chapas usadas	Verwendete Bleche	Tôles utilisées	已用板材
+Type a few letters of what you want to do (Ctrl+K)	Escribe unas letras de lo que quieres hacer (Ctrl+K)	Ein paar Buchstaben dessen eingeben, was du tun willst (Strg+K)	Tapez quelques lettres de ce que vous voulez faire (Ctrl+K)	输入想做之事的几个字母（Ctrl+K）
+Width of the sheet (X)	Ancho de la chapa (X)	Breite des Blechs (X)	Largeur de la tôle (X)	板材宽度（X）
+Edge	Borde	Rand	Bord	边距

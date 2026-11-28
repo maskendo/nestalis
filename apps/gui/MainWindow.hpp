@@ -33,6 +33,8 @@ class QStackedWidget;
 class QTableWidget;
 class QTimer;
 class QToolButton;
+class QScrollArea;
+class QMenu;
 class ToggleSwitch;
 
 /**
@@ -407,6 +409,18 @@ private:
    QToolButton *partsMore_ {nullptr};
    QPushButton *openButton_ {nullptr};
    QPushButton *drawButton_ {nullptr};
+   QPushButton *libraryButton_ {nullptr};
+   QToolButton *addButton_ {nullptr}; ///< "Add" in the title of the parts: every way of adding parts
+   QMenu *addMenu_ {nullptr};
+   QAction *importListAction_ {nullptr};
+   QScrollArea *settingsScroll_ {nullptr};
+   QToolButton *exportMenuButton_ {nullptr};
+   /// The options of the cut as chips (step 4), joined to their actions.
+   QToolButton *routeChip_ {nullptr};
+   QToolButton *remnantChip_ {nullptr};
+   QToolButton *markChip_ {nullptr};
+   QToolButton *bendChip_ {nullptr};
+   QToolButton *commonChip_ {nullptr};
    QStackedWidget *partsStack_ {nullptr};
    QLineEdit *partsFilter_ {nullptr}; ///< finds a part in a long list
    void applyPartsFilter ();
@@ -446,15 +460,12 @@ private:
    QLabel *statSheets_ {nullptr};
    QLabel *statDensity_ {nullptr};
    QLabel *summary_ {nullptr};
-   QPushButton *exportButton_ {nullptr};
    QLabel *statCutTime_ {nullptr};
    QLabel *statCutCost_ {nullptr};
    QLabel *statPierces_ {nullptr};
    QLabel *cutSummary_ {nullptr};
-   ToggleSwitch *showRoute_ {nullptr};
    QPushButton *simulateButton_ {nullptr};
    QPushButton *machineButton_ {nullptr};
-   QPushButton *gcodeButton_ {nullptr};
 
    // ---- cutting
    MachineProfile machine_;
@@ -541,9 +552,6 @@ private:
    QAction *quitAction_ {nullptr};
    QAction *shortcutsAction_ {nullptr};
    QAction *aboutAction_ {nullptr};
-   ToggleSwitch *remnantSwitch_ {nullptr};
-   ToggleSwitch *markSwitch_ {nullptr};
-   ToggleSwitch *commonSwitch_ {nullptr};
    /// The menus in their final order, once every action exists (the simulation bar's too).
    void arrangeMenus ();
    QLabel *finishLabel_ {nullptr};
@@ -558,8 +566,6 @@ private:
    /// The bend and marking lines of the parts on a sheet, in sheet mm.
    std::vector<std::vector<nestalis::CutPoint>> bendStrokes (int sheet) const;
    QPushButton *labelsButton_ {nullptr};
-   QPushButton *dxfButton_ {nullptr};
-   QPushButton *quoteButton_ {nullptr};
    QTimer *simTimer_ {nullptr};
    QElapsedTimer simFrame_;
    double simNow_ {0.0};

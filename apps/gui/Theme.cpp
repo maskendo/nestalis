@@ -470,6 +470,13 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       if (name == QLatin1String ("sheet-add")) {
          line (12, 8.5, 12, 15.5);
       }
+   } else if (name == QLatin1String ("plus")) {
+      line (12, 5, 12, 19);
+      line (5, 12, 19, 12);
+   } else if (name == QLatin1String ("chevron-right")) {
+      poly ({{10, 7}, {15, 12}, {10, 17}});
+   } else if (name == QLatin1String ("chevron")) {
+      poly ({{7, 10}, {12, 15}, {17, 10}});
    } else if (name == QLatin1String ("formats")) {
       // Three sheets of different sizes, one behind the other: which format suits the job.
       poly ({{3.5, 9.5}, {13, 9.5}, {13, 20.5}, {3.5, 20.5}, {3.5, 9.5}});

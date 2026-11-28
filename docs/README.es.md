@@ -102,16 +102,18 @@ Doxygen e ImageMagick son opcionales.
 
 ## Aplicación de escritorio
 
-La ventana se lee de izquierda a derecha y sigue el orden del trabajo. Cada bloque lleva un número:
+La ventana se lee de izquierda a derecha, sigue el orden del trabajo y cabe en una pantalla (desde 1440 × 900 no hay que hacer scroll). Cada bloque lleva un número:
 
 | Zona | Bloque | Qué se hace |
 |---|---|---|
-| Izquierda | **1 · Piezas** | Lo que quieres cortar: importar, dibujar, editar, cantidades. |
-| Centro | Vista | Las chapas tal como quedan. Es lo mismo en los dos modos. |
-| Derecha | **2 · Chapa** | Ancho, alto, margen al borde y separación entre piezas. |
-| | **3 · Colocación** | **Automática** (anidado) o **Manual** (mecanizado), con sus opciones. |
-| | **4 · Resultado** | Piezas colocadas, chapas, densidad, avisos y **Exportar SVG…** |
-| | **5 · Corte** | Tiempo y coste de máquina, ruta de corte, simulación y **Exportar G-code…** |
+| Izquierda | **1 · Piezas** | Lo que quieres cortar. **Añadir** (el botón azul) trae piezas de todas las formas: archivos, biblioteca, dibujo, texto, imagen, lista de piezas. |
+| Centro | Vista | Las chapas tal como quedan, en los dos modos. Debajo, las **cifras del trabajo**: piezas, chapas, densidad, tiempo de máquina, coste, entradas y a qué hora terminaría empezando ahora. |
+| Derecha | **2 · Chapa** | Formato, medida, borde y separación; los botones de **almacén** y **comparar formatos** en su título. |
+| | **3 · Colocación** | **Automática** o **Manual** (el interruptor está en su título), giros, tiempo de optimización y **Anidar**. |
+| | **4 · Corte** | La **máquina** (un clic para ajustarla), el orden de corte y las opciones como fichas: ruta, línea de retal, números, plegado, línea común. **Simular** en su título. |
+| | **5 · Resultado** | Lo que dicen el anidado y el corte con palabras (retal, avisos, metros, programas) y el tiempo por chapa. **Exportar** en su título. |
+
+Los bloques de la derecha se pliegan con un clic en su nombre (se recuerda), para pantallas pequeñas. La marca está a la izquierda de la barra de menús y **Buscar una función** (Ctrl+K) a su derecha. Lo que ya está en el ribbon no se repite en los bloques: las exportaciones, los documentos, el G-code y el envío están en el ribbon (y en **Exportar** del bloque Resultado).
 
 Entre los menús y la ventana hay una **barra de herramientas (ribbon)** con lo más usado, en grupos que siguen el mismo orden de trabajo:
 
@@ -168,7 +170,7 @@ Al abrirlo (**Abrir**, Ctrl+O, o arrastrándolo a la ventana) todo queda como es
 
 - **Abrir…** importa las piezas de archivos **SVG o DXF**. También se pueden arrastrar los archivos a la ventana.
   - **SVG:** cada contorno cerrado es una pieza y los contornos interiores son agujeros. Si el archivo trae cantidades (`data-cantidad`), se respetan.
-  - **DXF** (lo que sale de cualquier CAD): se leen líneas, arcos, círculos, polilíneas (con arcos de bulge), elipses y splines. Las piezas sueltas se encadenan en contornos cerrados. Un contorno dentro de otro es un agujero, y uno dentro de un agujero es otra pieza. Un texto dentro de una pieza le da nombre, y «soporte x4», «4x soporte» o «soporte 4 uds» piden 4 unidades. Las piezas idénticas dibujadas varias veces se juntan en una con su cantidad. Las unidades salen de la cabecera (`$INSUNITS`: pulgadas, cm, m…). Las líneas en una capa de plegado o de marcado (un nombre con BEND, FOLD, PLEG, DOBL, BIEG, KANT, PLIAGE, MARK, GRAB, ENGRAV…: «PLEGADO», «Doblez», «BEND_UP») no son contornos: se quedan en su pieza como **líneas de plegado**, para grabarlas (ver 5 · Corte). Se avisa de los contornos abiertos y de los bloques sin descomponer, que se ignoran.
+  - **DXF** (lo que sale de cualquier CAD): se leen líneas, arcos, círculos, polilíneas (con arcos de bulge), elipses y splines. Las piezas sueltas se encadenan en contornos cerrados. Un contorno dentro de otro es un agujero, y uno dentro de un agujero es otra pieza. Un texto dentro de una pieza le da nombre, y «soporte x4», «4x soporte» o «soporte 4 uds» piden 4 unidades. Las piezas idénticas dibujadas varias veces se juntan en una con su cantidad. Las unidades salen de la cabecera (`$INSUNITS`: pulgadas, cm, m…). Las líneas en una capa de plegado o de marcado (un nombre con BEND, FOLD, PLEG, DOBL, BIEG, KANT, PLIAGE, MARK, GRAB, ENGRAV…: «PLEGADO», «Doblez», «BEND_UP») no son contornos: se quedan en su pieza como **líneas de plegado**, para grabarlas (ver 4 · Corte). Se avisa de los contornos abiertos y de los bloques sin descomponer, que se ignoran.
 - **Biblioteca de piezas…** (Ctrl+B, o el botón Biblioteca). Piezas típicas de calderería a medida: eliges la forma, escribes las medidas, ves la pieza y la añades a la lista con su nombre y cantidad.
   - Hay **40 formas**, en grupos y con buscador (escribe «brida», «agujeros», «rueda»…; no importan los acentos ni las mayúsculas, y con varias palabras busca las que tengan todas):
 
@@ -269,13 +271,7 @@ Encima de cada chapa va «Chapa 3 · 77 % · 49 pzs»; si la chapa sale estrecha
 
 Rueda para el zoom, arrastrar el fondo para mover la vista, y doble clic (o F) para ajustarla a la ventana. Las chapas se colocan en una cuadrícula que aprovecha el tamaño de la ventana. Cada una lleva su número, su ocupación y cuántas piezas tiene. Al pasar el ratón por una pieza se ven su giro y su posición.
 
-### 4 · Resultado
-
-Muestra las piezas colocadas frente a las pedidas, las chapas usadas y la densidad. Debajo aparecen la longitud ocupada en la última chapa, el tiempo de cálculo y los avisos: piezas que no caben, solapes, anidado desactualizado. **Exportar DXF…** (Ctrl+Mayús+E) guarda las chapas, una al lado de otra, para cualquier programa de CAD. Va en mm, con Y hacia arriba, y en capas: SHEETS, MARGIN, PARTS, HOLES y LABELS (los nombres de las piezas). **Exportar SVG…** guarda lo que se ve en pantalla, sea del anidado o de la colocación manual, en mm.
-
-Las unidades del SVG se tratan como milímetros. La lógica de la colocación en pantalla está en `apps/gui/ManualLayout.*`, y la del hueco libre más cercano en `Placement::nearestFreePosition` del motor, con tests en `tests/test_manual_placement.cpp`.
-
-### 5 · Corte
+### 4 · Corte
 
 Con piezas en la chapa (del anidado o colocadas a mano), el programa calcula cómo las cortaría la máquina y lo mantiene al día con cada cambio:
 
@@ -343,6 +339,12 @@ Con piezas en la chapa (del anidado o colocadas a mano), el programa calcula có
 - **Exportar G-code…** (Ctrl+G). Escribe el programa con el **postprocesador** de la máquina (ver abajo). Con el de serie, «Genérico ISO», es un programa RS-274 en mm y coordenadas absolutas, con el origen en la esquina inferior izquierda de la chapa. Usa M3/M5 para encender y apagar, G4 para esperar la perforación y M0 para cambiar de chapa. No usa G41/G42: si hay ancho de corte, el recorrido ya va compensado. Si hay piezas que se solapan, avisa antes. La extensión del fichero es la del postprocesador (.nc, .gcode, .ngc, .tap, .mpf, .plt…).
 
 - **Presupuesto…** (Ctrl+P). La tabla separa en cada pieza su parte de material y de corte. Si algún dato se sale de lo normal, un aviso lo señala: más de 30 €/kg, una densidad mayor que la de cualquier metal, un coste de máquina desorbitado… Así un error al teclear no pasa desapercibido. Diálogo con el trabajo y el material: hay siete materiales típicos con su densidad, espesor y precio por kg orientativos. Se elige si se cobran las chapas enteras o solo lo ocupado (el retal se guarda) y el margen comercial. Muestra al momento el peso y coste del material, el tiempo y coste de corte, el total y una tabla con el precio de cada pieza. El material se reparte entre las piezas por superficie, y el corte por el tiempo que la máquina dedica a cada una. **Exportar PDF…** genera un presupuesto A4: resumen, desglose, tabla de piezas y un dibujo de cada chapa con las piezas numeradas como en la tabla. Los ajustes se recuerdan.
+
+### 5 · Resultado
+
+La barra bajo la vista muestra las piezas colocadas frente a las pedidas, las chapas usadas, la densidad, el tiempo y el coste de máquina, las entradas y la hora de fin. El bloque Resultado cuenta el resto con palabras: la longitud ocupada en la última chapa, el retal, el tiempo de cálculo, los avisos (piezas que no caben, solapes, anidado desactualizado), los metros de corte y los programas, con el tiempo de máquina de cada chapa. Su botón **Exportar** (y el ribbon) tiene todas las exportaciones. **Exportar DXF…** (Ctrl+Mayús+E) guarda las chapas, una al lado de otra, para cualquier programa de CAD. Va en mm, con Y hacia arriba, y en capas: SHEETS, MARGIN, PARTS, HOLES y LABELS (los nombres de las piezas). **Exportar SVG…** guarda lo que se ve en pantalla, sea del anidado o de la colocación manual, en mm.
+
+Las unidades del SVG se tratan como milímetros. La lógica de la colocación en pantalla está en `apps/gui/ManualLayout.*`, y la del hueco libre más cercano en `Placement::nearestFreePosition` del motor, con tests en `tests/test_manual_placement.cpp`.
 
 ### Postprocesadores
 

@@ -2,6 +2,8 @@
 
 ## 0.2.0 · English base
 
+- **A new window**: it fits on one screen (nothing scrolls from 1440 × 900 up). The figures of the job (parts, sheets, density, machine time, cost, pierces, finish time) are a bar under the view; the right column keeps Sheet, Placement (with the Automatic / Manual switch in its title), Cut (the machine, the order and the options as chips) and Result (the notes, with Export). **Add** gathers every way of bringing parts in. The brand and **Find a function** (Ctrl+K) are in the menu bar. The blocks fold with a click on their name. What the ribbon already has is not repeated. The previous window is kept in git as the tag `v0.2.0-before-redesign`.
+
 - The program, its engine, the examples, the documentation and the tooling are now written in **English**; Spanish, German, French and Chinese are translations (`apps/gui/i18n/translations.tsv`, columns `en es de fr zh`). The first start uses the system's language if it is one of those five, otherwise English.
 - Names saved by earlier versions in Spanish (typical machines, materials, postprocessors) are still recognised and shown in the language of the interface. Project files, the job log and the stock open as before.
 - Example files renamed: `01 Assorted parts.svg`, `02 Complete nested job.nestalis`, `03 Parts from a CAD drawing.dxf`, `04 CNC program for the viewer.nc` (in `apps/gui/examples/`).
