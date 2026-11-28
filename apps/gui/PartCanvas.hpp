@@ -3,6 +3,8 @@
 
 #include <QWidget>
 
+#include <functional>
+
 /**
  * Drawing surface of the part editor.
  *
@@ -19,7 +21,8 @@ public:
       Edit, ///< Move vertices and contours, insert and delete vertices.
       Polygon, ///< Click point by point.
       Rectangle, ///< Drag from corner to corner.
-      Circle ///< Drag from the centre outwards.
+      Circle, ///< Drag from the centre outwards.
+      Bend ///< Drag a bend (or marking) line: engraved, not cut.
    };
 
    explicit PartCanvas (QWidget *parent = nullptr);
@@ -41,6 +44,37 @@ public:
 
    bool canUndo () const { return !undo_.isEmpty (); }
 
+   // ---- changes to the whole part, or to the hole selected with "Edit points"
+
+   /// The hole selected with "Edit points" (what the transformations change), or -1: the part.
+   int selectedHole () const;
+   /// Centre of the outline's box (mm), or of the empty drawing area.
+   QPointF partCentre () const;
+   /// Mirror image, about the vertical axis (@p leftRight) or the horizontal one, through the centre.
+   void mirror (bool leftRight);
+   /// Turns about the centre, @p degrees anticlockwise (negative: clockwise).
+   void rotate (double degrees);
+   /// Stretches the whole part to this size (mm); its top left corner stays put.
+   bool scaleTo (double width, double height);
+   /// Rounds or chamfers the corners of the outline (and of the holes), or of the selected hole.
+   /// Returns how many corners were changed (0: nothing changed).
+   int roundCorners (double radius, bool chamfer, bool holesToo);
+   /// Adds the holes that fit (inside the outline, clear of the others). Returns how many.
+   int addHoles (const QVector<QPolygonF> &holes);
+   /// Adds a shape typed with its sizes: the outline or a hole, as the drawing tools do.
+   void addShape (const QPolygonF &ring) { commitRing (ring); }
+   /// Adds a bend line.
+   void addMark (const QPolygonF &line);
+
+   void setShowDimensions (bool on);
+   bool showDimensions () const { return showDims_; }
+
+   /// Where a point of the drawing (mm) is on the canvas (pixels).
+   QPointF screenPoint (const QPointF &mm) const { return toScreen (mm); }
+
+   /// What has been typed while drawing a polygon (a length, or X;Y), not yet applied.
+   QString typedInput () const { return typed_; }
+
 public slots:
    void undo ();
    void clear ();
@@ -59,6 +93,9 @@ signals:
    /// The outline was just created: the natural next step is to add holes.
    void outlineFinished ();
 
+   /// What the transformations act on changed (the whole part or a selected hole).
+   void selectionChanged ();
+
 protected:
    void paintEvent (QPaintEvent *event) override;
    void mousePressEvent (QMouseEvent *event) override;
@@ -73,6 +110,17 @@ private:
    QPointF toWorld (const QPointF &screen) const;
    QPointF toScreen (const QPointF &world) const;
    QPointF snapped (const QPointF &world) const;
+   /// Where a click at @p screen lands: an existing point, the middle of a side or the centre of
+   /// a round hole when the cursor is near one, else the grid. @p kind: 0 grid, 1 point, 2 middle, 3 centre.
+   QPointF pick (const QPointF &screen, int *kind = nullptr) const;
+   /// With Shift: @p to on a line from @p from at a multiple of 15°.
+   QPointF constrained (const QPointF &from, const QPointF &to) const;
+   /// Applies what was typed while drawing a polygon. Returns false if it could not be read.
+   bool applyTyped ();
+   /// The ring or line to change, transformed point by point; @p flips reverses the rings.
+   void transformWith (const std::function<QPointF (const QPointF &)> &f, bool flips, const QString &partDone, const QString &holeDone);
+   /// Bend line within a few pixels of the cursor, or -1.
+   int markAt (const QPointF &screen) const;
 
    void pushUndo ();
    void commitRing (const QPolygonF &ring);
@@ -108,6 +156,10 @@ private:
    QPoint panLast_;
    int selRing_ {-1};
    int selVertex_ {-1};
+   int selMark_ {-1};
+   int snapKind_ {0}; ///< what the cursor is snapped to, for the marker
+   QString typed_; ///< a length or X;Y being typed while drawing a polygon
+   bool showDims_ {false};
    bool moved_ {false}; ///< the current edit drag already changed something (undo pushed)
    QPointF moveLast_;
 };

@@ -1687,3 +1687,85 @@ Details and how many fit…	Detalles y cuántas caben…	Details und wie viele p
 Enter on the sides, never at a corner	Entrar por los lados, nunca por una esquina	An den Seiten einstechen, nie an einer Ecke	Entrer sur les côtés, jamais dans un coin	从边中间切入，不从拐角切入
 Each contour is pierced and entered in the middle of one of its straight sides, never at a corner,\nso the corners come out sharp, with no burn or nib. Round contours are entered as usual.	Cada contorno se perfora y se entra por el centro de uno de sus lados rectos, nunca por una esquina,\npara que las esquinas salgan vivas, sin quemaduras ni rebabas. Los contornos redondos se entran como siempre.	Jede Kontur wird in der Mitte einer ihrer geraden Seiten eingestochen, nie an einer Ecke,\ndamit die Ecken scharf bleiben, ohne Brandstellen oder Nasen. Runde Konturen wie üblich.	Chaque contour est percé et attaqué au milieu d’un de ses côtés droits, jamais dans un coin,\npour que les angles restent vifs, sans brûlure ni téton. Les contours ronds sont attaqués comme d’habitude.	每个轮廓都在其某条直边的中点穿孔切入，绝不在拐角，\n使拐角锐利，无烧伤或残留。圆形轮廓照常切入。
 %1 mm, in the middle of a side	%1 mm, por el centro de un lado	%1 mm, in der Mitte einer Seite	%1 mm, au milieu d’un côté	%1 mm，在边的中点
+Exact shape…	Forma exacta…	Exakte Form…	Forme exacte…	精确形状…
+A rectangle, circle, slot, polygon or bolt circle typed with its sizes and position (S)	Un rectángulo, círculo, colisa, polígono o círculo de agujeros con sus medidas y su posición (S)	Ein Rechteck, Kreis, Langloch, Vieleck oder Lochkreis mit Maßen und Lage eingeben (S)	Un rectangle, cercle, oblong, polygone ou cercle de perçage saisi avec ses cotes et sa position (S)	按尺寸和位置输入矩形、圆、腰形孔、多边形或螺栓孔圆 (S)
+Mirror left to right (H)	Simetría izquierda-derecha (H)	Links-rechts spiegeln (H)	Symétrie gauche-droite (H)	左右镜像 (H)
+Mirror top to bottom (V)	Simetría arriba-abajo (V)	Oben-unten spiegeln (V)	Symétrie haut-bas (V)	上下镜像 (V)
+Turn anticlockwise by the angle (Ctrl+←)	Girar a la izquierda el ángulo indicado (Ctrl+←)	Um den Winkel gegen den Uhrzeigersinn drehen (Strg+←)	Tourner de l’angle dans le sens antihoraire (Ctrl+←)	按该角度逆时针旋转 (Ctrl+←)
+Angle of each turn, in degrees (any value can be typed)	Ángulo de cada giro, en grados (se puede escribir cualquier valor)	Winkel jeder Drehung in Grad (jeder Wert kann eingegeben werden)	Angle de chaque rotation, en degrés (toute valeur peut être saisie)	每次旋转的角度（度），可输入任意值
+Turn clockwise by the angle (Ctrl+→)	Girar a la derecha el ángulo indicado (Ctrl+→)	Um den Winkel im Uhrzeigersinn drehen (Strg+→)	Tourner de l’angle dans le sens horaire (Ctrl+→)	按该角度顺时针旋转 (Ctrl+→)
+Size…	Tamaño…	Größe…	Taille…	尺寸…
+Width and height of the whole part, with or without keeping its proportions	Ancho y alto de toda la pieza, manteniendo o no sus proporciones	Breite und Höhe des ganzen Teils, mit oder ohne Seitenverhältnis	Largeur et hauteur de toute la pièce, en gardant ou non ses proportions	整个零件的宽度和高度，可保持或不保持比例
+Corners…	Esquinas…	Ecken…	Coins…	拐角…
+Round or chamfer the corners of the outline (and of the holes)	Redondear o achaflanar las esquinas del contorno (y de los agujeros)	Ecken der Kontur (und der Löcher) runden oder fasen	Arrondir ou chanfreiner les coins du contour (et des trous)	对外轮廓（及孔）的拐角倒圆或倒角
+Pattern…	Repetir…	Muster…	Répétition…	阵列…
+Copies of a hole round a centre or in rows and columns	Copias de un agujero alrededor de un centro o en filas y columnas	Kopien eines Lochs um einen Mittelpunkt oder in Reihen und Spalten	Copies d’un trou autour d’un centre ou en lignes et colonnes	将孔绕中心或按行列复制
+Show the width and height of the part and the diameter of round holes (D)	Muestra el ancho y el alto de la pieza y el diámetro de los agujeros redondos (D)	Zeigt Breite und Höhe des Teils und den Durchmesser runder Löcher (D)	Affiche la largeur et la hauteur de la pièce et le diamètre des trous ronds (D)	显示零件的宽度、高度以及圆孔直径 (D)
+Changes apply to the selected hole	Los cambios se aplican al agujero seleccionado	Änderungen gelten für das gewählte Loch	Les modifications s’appliquent au trou sélectionné	更改作用于所选的孔
+Changes apply to the whole part	Los cambios se aplican a toda la pieza	Änderungen gelten für das ganze Teil	Les modifications s’appliquent à toute la pièce	更改作用于整个零件
+Exact shape	Forma exacta	Exakte Form	Forme exacte	精确形状
+Slot (oblong hole)	Colisa (agujero oblongo)	Langloch	Oblong (trou oblong)	腰形孔
+Holes on a circle (bolt circle)	Agujeros en círculo (círculo de tornillos)	Löcher auf einem Kreis (Lochkreis)	Trous sur un cercle (cercle de perçage)	圆周孔（螺栓孔圆）
+Sharp	Viva	Scharf	Vive	尖角
+Shape	Forma	Form	Forme	形状
+Hole diameter	Diámetro del agujero	Lochdurchmesser	Diamètre du trou	孔直径
+Holes	Agujeros	Löcher	Trous	孔数
+Centre X	Centro X	Mitte X	Centre X	中心 X
+Centre Y	Centro Y	Mitte Y	Centre Y	中心 Y
+Add as	Añadir como	Hinzufügen als	Ajouter comme	添加为
+Positions in mm, X to the right and Y down. The centre of the part is %1 · %2.	Posiciones en mm, X hacia la derecha e Y hacia abajo. El centro de la pieza es %1 · %2.	Positionen in mm, X nach rechts und Y nach unten. Die Mitte des Teils ist %1 · %2.	Positions en mm, X vers la droite et Y vers le bas. Le centre de la pièce est %1 · %2.	位置单位为 mm，X 向右，Y 向下。零件中心为 %1 · %2。
+Diameter	Diámetro	Durchmesser	Diamètre	直径
+Diameter across corners	Diámetro entre esquinas	Eckmaß (Durchmesser)	Diamètre sur les angles	外接圆直径
+Circle diameter	Diámetro del círculo	Lochkreisdurchmesser	Diamètre du cercle	圆周直径
+%1 holes added on the circle.	%1 agujeros añadidos en el círculo.	%1 Löcher auf dem Kreis hinzugefügt.	%1 trous ajoutés sur le cercle.	已在圆周上添加 %1 个孔。
+%1 of %2 holes added: the rest would not fit in the part.	%1 de %2 agujeros añadidos: el resto no cabría en la pieza.	%1 von %2 Löchern hinzugefügt: die übrigen passen nicht ins Teil.	%1 trous sur %2 ajoutés : les autres ne tiendraient pas dans la pièce.	已添加 %1/%2 个孔：其余的放不进零件。
+Draw the outer contour first.	Dibuja primero el contorno exterior.	Zeichnen Sie zuerst die Außenkontur.	Dessinez d’abord le contour extérieur.	请先绘制外轮廓。
+Size of the part	Tamaño de la pieza	Größe des Teils	Taille de la pièce	零件尺寸
+Keep the proportions	Mantener las proporciones	Seitenverhältnis beibehalten	Garder les proportions	保持比例
+Now %1 × %2 mm. The holes and bend lines are stretched with the part.	Ahora %1 × %2 mm. Los agujeros y las líneas de plegado se estiran con la pieza.	Jetzt %1 × %2 mm. Löcher und Biegelinien werden mit dem Teil gestreckt.	Actuellement %1 × %2 mm. Les trous et les lignes de pliage sont étirés avec la pièce.	当前 %1 × %2 mm。孔和折弯线随零件一起缩放。
+Apply	Aplicar	Anwenden	Appliquer	应用
+Corners	Esquinas	Ecken	Coins	拐角
+The holes too	También los agujeros	Auch die Löcher	Les trous aussi	孔也一样
+Radius	Radio	Radius	Rayon	半径
+Distance	Distancia	Abstand	Distance	距离
+Only the corners of the selected hole.	Solo las esquinas del agujero seleccionado.	Nur die Ecken des gewählten Lochs.	Seulement les coins du trou sélectionné.	仅所选孔的拐角。
+Every corner of the outline, inside and outside. Where a side is too short, the radius is made smaller.	Todas las esquinas del contorno, hacia dentro y hacia fuera. Donde un lado es demasiado corto, el radio se reduce.	Alle Ecken der Kontur, innen und außen. Wo eine Seite zu kurz ist, wird der Radius kleiner.	Tous les coins du contour, rentrants et saillants. Là où un côté est trop court, le rayon est réduit.	外轮廓的所有内外拐角。边太短时会减小半径。
+Draw a hole first (or select one with “Edit points”): the pattern copies it.	Dibuja primero un agujero (o selecciona uno con «Editar puntos»): la repetición lo copia.	Zeichnen Sie zuerst ein Loch (oder wählen Sie eines mit „Punkte bearbeiten“): das Muster kopiert es.	Dessinez d’abord un trou (ou sélectionnez-en un avec « Modifier les points ») : la répétition le copie.	请先画一个孔（或用“编辑点”选择一个）：阵列会复制它。
+Pattern	Repetir	Muster	Répétition	阵列
+Round a centre	Alrededor de un centro	Um einen Mittelpunkt	Autour d’un centre	绕中心
+In rows and columns	En filas y columnas	In Reihen und Spalten	En lignes et colonnes	按行列
+Copies	Copias	Kopien	Copies	副本
+How many, with the original	Cuántos, con el original	Anzahl, mit dem Original	Combien, original compris	数量（含原件）
+Spread over	Repartidos en	Verteilt über	Répartis sur	分布角度
+Columns	Columnas	Spalten	Colonnes	列数
+Rows	Filas	Reihen	Lignes	行数
+Distance in X	Distancia en X	Abstand in X	Distance en X	X 方向间距
+Distance in Y	Distancia en Y	Abstand in Y	Distance en Y	Y 方向间距
+Copies of the selected hole (or of the last one drawn). Copies that would leave the part or touch another hole are left out.	Copias del agujero seleccionado (o del último dibujado). Las copias que saldrían de la pieza o tocarían otro agujero no se añaden.	Kopien des gewählten Lochs (oder des zuletzt gezeichneten). Kopien, die aus dem Teil ragen oder ein anderes Loch berühren, entfallen.	Copies du trou sélectionné (ou du dernier dessiné). Les copies qui sortiraient de la pièce ou toucheraient un autre trou sont omises.	复制所选的孔（或最后画的孔）。超出零件或碰到其他孔的副本会被略去。
+%1 copies added.	%1 copias añadidas.	%1 Kopien hinzugefügt.	%1 copies ajoutées.	已添加 %1 个副本。
+%1 of %2 copies added: the rest would leave the part or touch another hole.	%1 de %2 copias añadidas: el resto saldría de la pieza o tocaría otro agujero.	%1 von %2 Kopien hinzugefügt: die übrigen ragen aus dem Teil oder berühren ein anderes Loch.	%1 copies sur %2 ajoutées : les autres sortiraient de la pièce ou toucheraient un autre trou.	已添加 %1/%2 个副本：其余的会超出零件或碰到其他孔。
+The hole would not fit there: nothing changed.	El agujero no cabría ahí: no se ha cambiado nada.	Das Loch passt dort nicht: nichts geändert.	Le trou ne tiendrait pas là : rien n’a changé.	孔放不下：未做更改。
+Part mirrored left to right.	Pieza reflejada de izquierda a derecha.	Teil links-rechts gespiegelt.	Pièce symétrisée de gauche à droite.	零件已左右镜像。
+Part mirrored top to bottom.	Pieza reflejada de arriba abajo.	Teil oben-unten gespiegelt.	Pièce symétrisée de haut en bas.	零件已上下镜像。
+Hole mirrored.	Agujero reflejado.	Loch gespiegelt.	Trou symétrisé.	孔已镜像。
+%1° anticlockwise	%1° a la izquierda	%1° gegen den Uhrzeigersinn	%1° sens antihoraire	逆时针 %1°
+%1° clockwise	%1° a la derecha	%1° im Uhrzeigersinn	%1° sens horaire	顺时针 %1°
+Part turned %1.	Pieza girada %1.	Teil gedreht: %1.	Pièce tournée de %1.	零件已旋转 %1。
+Hole turned %1.	Agujero girado %1.	Loch gedreht: %1.	Trou tourné de %1.	孔已旋转 %1。
+Part resized to %1 × %2 mm.	Pieza ajustada a %1 × %2 mm.	Teil auf %1 × %2 mm gebracht.	Pièce redimensionnée à %1 × %2 mm.	零件尺寸已改为 %1 × %2 mm。
+There is no corner to round there.	Ahí no hay ninguna esquina que redondear.	Dort gibt es keine Ecke zum Runden.	Il n’y a aucun coin à arrondir là.	那里没有可倒圆的拐角。
+With that radius the holes would touch: nothing changed.	Con ese radio los agujeros se tocarían: no se ha cambiado nada.	Mit diesem Radius würden sich die Löcher berühren: nichts geändert.	Avec ce rayon les trous se toucheraient : rien n’a changé.	该半径会使孔相互接触：未做更改。
+%1 corners chamfered.	%1 esquinas achaflanadas.	%1 Ecken gefast.	%1 coins chanfreinés.	已倒角 %1 个拐角。
+%1 corners rounded.	%1 esquinas redondeadas.	%1 Ecken gerundet.	%1 coins arrondis.	已倒圆 %1 个拐角。
+Bend line added: it is engraved before cutting, not cut.	Línea de plegado añadida: se graba antes de cortar, no se corta.	Biegelinie hinzugefügt: sie wird vor dem Schneiden graviert, nicht geschnitten.	Ligne de pliage ajoutée : elle est gravée avant la découpe, pas coupée.	已添加折弯线：切割前雕刻，不切割。
+Type a length, or X;Y (the first point), or dX;dY from the last point.	Escribe una longitud, o X;Y (el primer punto), o dX;dY desde el último punto.	Geben Sie eine Länge ein, oder X;Y (erster Punkt), oder dX;dY vom letzten Punkt.	Saisissez une longueur, ou X;Y (le premier point), ou dX;dY depuis le dernier point.	输入长度，或 X;Y（第一点），或相对上一点的 dX;dY。
+Type the first point as X;Y (for example 0;0) and press Enter.	Escribe el primer punto como X;Y (por ejemplo 0;0) y pulsa Intro.	Geben Sie den ersten Punkt als X;Y ein (zum Beispiel 0;0) und drücken Sie Enter.	Saisissez le premier point sous la forme X;Y (par exemple 0;0) et appuyez sur Entrée.	以 X;Y 形式输入第一点（例如 0;0）并按回车。
+Bend line removed.	Línea de plegado quitada.	Biegelinie entfernt.	Ligne de pliage supprimée.	已删除折弯线。
+Click to mark points; Shift keeps the sides at 15° steps. Or type a length (or X;Y, then dX;dY) and press Enter. To close: double click, Enter or click on the first point.	Haz clic para marcar puntos; con Mayús los lados van de 15 en 15°. O escribe una longitud (o X;Y, y luego dX;dY) y pulsa Intro. Para cerrar: doble clic, Intro o clic en el primer punto.	Klicken Sie, um Punkte zu setzen; Umschalt hält die Seiten in 15°-Schritten. Oder geben Sie eine Länge (oder X;Y, dann dX;dY) ein und drücken Sie Enter. Schließen: Doppelklick, Enter oder Klick auf den ersten Punkt.	Cliquez pour poser les points ; Maj garde les côtés par pas de 15°. Ou saisissez une longueur (ou X;Y, puis dX;dY) et appuyez sur Entrée. Pour fermer : double-clic, Entrée ou clic sur le premier point.	单击放置点；按住 Shift 使边以 15° 为步长。也可输入长度（或 X;Y，之后 dX;dY）并按回车。闭合：双击、回车或单击第一个点。
+Drag a point, an outline or a bend line; the arrows move the selection. Double click on a side adds a point; right click removes it; Del deletes the selection. A selected hole is what turns, mirrors and gets its corners rounded.	Arrastra un punto, un contorno o una línea de plegado; las flechas mueven la selección. Doble clic en un lado añade un punto; clic derecho lo quita; Supr borra la selección. Un agujero seleccionado es lo que se gira, se refleja y se redondea.	Ziehen Sie einen Punkt, eine Kontur oder eine Biegelinie; die Pfeiltasten verschieben die Auswahl. Doppelklick auf eine Seite fügt einen Punkt hinzu; Rechtsklick entfernt ihn; Entf löscht die Auswahl. Ein gewähltes Loch ist das, was gedreht, gespiegelt und gerundet wird.	Faites glisser un point, un contour ou une ligne de pliage ; les flèches déplacent la sélection. Un double-clic sur un côté ajoute un point ; clic droit le supprime ; Suppr efface la sélection. Un trou sélectionné est ce qui tourne, se symétrise et s’arrondit.	拖动点、轮廓或折弯线；方向键移动所选对象。双击边可添加点；右键删除；Del 删除所选。选中的孔即旋转、镜像和倒圆的对象。
+Drag a bend or marking line (Shift: at 15° steps). It is engraved before cutting, for the press brake, and turns and moves with the part.	Arrastra una línea de plegado o de marcado (Mayús: de 15 en 15°). Se graba antes de cortar, para la plegadora, y gira y se mueve con la pieza.	Ziehen Sie eine Biege- oder Markierungslinie (Umschalt: in 15°-Schritten). Sie wird vor dem Schneiden für die Abkantpresse graviert und dreht und bewegt sich mit dem Teil.	Tracez une ligne de pliage ou de marquage (Maj : par pas de 15°). Elle est gravée avant la découpe, pour la presse plieuse, et tourne et se déplace avec la pièce.	拖出折弯线或标记线（Shift：以 15° 为步长）。切割前为折弯机雕刻，并随零件旋转和移动。
+Bend line	Línea de plegado	Biegelinie	Ligne de pliage	折弯线
+Bend or marking line, engraved before cutting (B)	Línea de plegado o de marcado, grabada antes de cortar (B)	Biege- oder Markierungslinie, vor dem Schneiden graviert (B)	Ligne de pliage ou de marquage, gravée avant la découpe (B)	折弯线或标记线，切割前雕刻 (B)
+Rounded	Redondeadas	Gerundet	Arrondis	倒圆
+Chamfered	Achaflanadas	Gefast	Chanfreinés	倒角
+Save…	Guardar…	Speichern…	Enregistrer…	保存…

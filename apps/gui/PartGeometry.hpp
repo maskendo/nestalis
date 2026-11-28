@@ -13,6 +13,8 @@ class QRandomGenerator;
  */
 struct Drawing {
    QVector<QPolygonF> rings;
+   /// Bend and marking lines (nestalis::Part::marks): open polylines, engraved, not cut.
+   QVector<QPolygonF> marks;
 
    bool isEmpty () const { return rings.isEmpty () || rings[0].size () < 3; }
 };
@@ -36,8 +38,28 @@ double area (const Drawing &drawing);
 
 Drawing fromPart (const nestalis::Part &part);
 
-/// Fills `part.shape` from the drawing (id and copies are left untouched).
+/// Fills `part.shape` and `part.marks` from the drawing (id and copies are left untouched).
 void toPart (const Drawing &drawing, nestalis::Part &part);
+
+// ---- exact shapes, centred on @p centre, in mm. Arcs within 0.02 mm of the true curve.
+
+QPolygonF circle (const QPointF &centre, double diameter);
+/// A rectangle with its corners rounded to @p radius (0: sharp).
+QPolygonF rectangle (const QPointF &centre, double width, double height, double radius = 0.0);
+/// An oblong hole: two half circles joined by straight sides; @p angle in degrees, anticlockwise.
+QPolygonF slot (const QPointF &centre, double length, double width, double angle = 0.0);
+/// A regular polygon with @p sides, inscribed in a circle of @p diameter (across the corners).
+QPolygonF regularPolygon (const QPointF &centre, double diameter, int sides, double angle = 0.0);
+
+/**
+ * @brief Rounds (or chamfers) every corner of @p ring. The radius shrinks where a side is too
+ *        short for it; nearly straight corners (arcs already) are left alone.
+ * @param corners If not null, receives how many corners were changed.
+ */
+QPolygonF roundCorners (const QPolygonF &ring, double radius, bool chamfer, int *corners = nullptr);
+
+/// A ring as a circle: its centre and diameter, if all its points are on one (8 points or more).
+bool isCircle (const QPolygonF &ring, QPointF *centre = nullptr, double *diameter = nullptr);
 
 /**
  * @brief A random, always valid part: plates with holes, profiles, polygons, stars, gears,

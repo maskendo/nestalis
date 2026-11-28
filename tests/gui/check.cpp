@@ -27,6 +27,10 @@
 #include "Stock.hpp"
 #include "SheetCompare.hpp"
 #include "PartInfo.hpp"
+#include "PartEditor.hpp"
+#include <QRadioButton>
+#include "PartCanvas.hpp"
+#include "PartGeometry.hpp"
 #include <QCheckBox>
 #include "PartIo.hpp"
 #include "MachineCompare.hpp"
@@ -1446,13 +1450,193 @@ static void partDetails (MainWindow &w)
    {
       MachineDialog dlg (w.machine (), &w);
       bool box = false;
-      for (auto *c : dlg.findChildren<QCheckBox *> ()) box |= c->isChecked () && c->text ().contains (QString::fromUtf8 ("esquina"));
+      for (auto *c : dlg.findChildren<QCheckBox *> ()) box |= c->isChecked () && c->text () == I18n::text ("Enter on the sides, never at a corner");
       CHECK (box);
       CHECK (dlg.profile ().params.entryOnEdges);
    }
    m.params.entryOnEdges = was;
    w.setMachine (m);
    pump (100);
+}
+
+// ---- the part editor: exact shapes, turns, mirror images, size, corners, patterns, bend lines
+static void drawPro (MainWindow &w)
+{
+   auto boxOf = [] (const Drawing &d) { return d.rings.isEmpty () ? QRectF () : d.rings[0].boundingRect (); };
+   auto near = [] (double a, double b, double tol) { return std::abs (a - b) <= tol; };
+   // Exact shapes.
+   CHECK (near (std::abs (PartGeometry::area (Drawing {{PartGeometry::slot (QPointF (0, 0), 40, 10)}, {}})), 30 * 10 + M_PI * 25, 1.0));
+   CHECK (near (PartGeometry::area (Drawing {{PartGeometry::circle (QPointF (0, 0), 20)}, {}}), M_PI * 100, 1.0));
+   CHECK (near (PartGeometry::area (Drawing {{PartGeometry::rectangle (QPointF (0, 0), 100, 50, 10)}, {}}), 5000 - (4 - M_PI) * 100, 1.0));
+   CHECK (PartGeometry::regularPolygon (QPointF (0, 0), 30, 6).size () == 6);
+   CHECK (PartGeometry::isCircle (PartGeometry::circle (QPointF (5, 5), 12)) && !PartGeometry::isCircle (PartGeometry::rectangle (QPointF (0, 0), 10, 10)));
+   {
+      int corners = 0;
+      const QPolygonF square = PartGeometry::rectangle (QPointF (50, 25), 100, 50);
+      const QPolygonF round = PartGeometry::roundCorners (square, 10, false, &corners);
+      CHECK (corners == 4 && near (PartGeometry::area (Drawing {{round}, {}}), 5000 - (4 - M_PI) * 100, 1.0));
+      const QPolygonF chamfer = PartGeometry::roundCorners (square, 10, true, &corners);
+      CHECK (corners == 4 && chamfer.size () == 8 && near (PartGeometry::area (Drawing {{chamfer}, {}}), 5000 - 4 * 50, 1e-6));
+      // an inside corner (an L) is rounded too, adding material
+      const QPolygonF ell = QPolygonF () << QPointF (0, 0) << QPointF (60, 0) << QPointF (60, 20) << QPointF (20, 20) << QPointF (20, 60) << QPointF (0, 60);
+      const double before = PartGeometry::area (Drawing {{ell}, {}});
+      const QPolygonF ellRound = PartGeometry::roundCorners (ell, 5, false, &corners);
+      CHECK (corners == 6 && !PartGeometry::selfIntersects (ellRound));
+      std::printf ("draw: L %.1f -> %.1f mm2 with r5\n", before, PartGeometry::area (Drawing {{ellRound}, {}}));
+   }
+
+   PartEditor ed (&w);
+   ed.resize (1200, 780);
+   ed.show ();
+   pump (100);
+   std::printf ("draw: editor %d x %d (smallest %d)\n", ed.width (), ed.height (), ed.minimumSizeHint ().width ());
+   CHECK (ed.minimumSizeHint ().width () <= 1280);
+   PartCanvas *c = ed.canvas ();
+   Drawing plate;
+   plate.rings << PartGeometry::rectangle (QPointF (100, 50), 200, 100);
+   plate.rings << PartGeometry::circle (QPointF (40, 50), 20);
+   c->setDrawing (plate, true);
+   pump (50);
+   // Turning 90°: width and height swap, the area stays.
+   const double area0 = PartGeometry::area (c->drawing ());
+   c->rotate (90);
+   QRectF b = boxOf (c->drawing ());
+   CHECK (near (b.width (), 100, 1e-6) && near (b.height (), 200, 1e-6) && near (PartGeometry::area (c->drawing ()), area0, 1e-6));
+   // anticlockwise: the hole that was on the left is now at the bottom (Y down)
+   QPointF hc;
+   CHECK (PartGeometry::isCircle (c->drawing ().rings[1], &hc) && near (hc.x (), 100, 1e-6) && near (hc.y (), 110, 1e-6));
+   c->rotate (-90);
+   CHECK (PartGeometry::isCircle (c->drawing ().rings[1], &hc) && near (hc.x (), 40, 1e-6) && near (hc.y (), 50, 1e-6));
+   // 15° steps: four of them make 60°.
+   ed.findChild<QComboBox *> ("turnAngle")->setCurrentText (QStringLiteral ("15°"));
+   CHECK (near (ed.turnAngle (), 15, 1e-9));
+   for (int k = 0; k < 4; ++k) c->rotate (ed.turnAngle ());
+   for (int k = 0; k < 4; ++k) c->rotate (-ed.turnAngle ());
+   CHECK (PartGeometry::isCircle (c->drawing ().rings[1], &hc) && near (hc.x (), 40, 1e-6));
+   // Mirror left to right: the hole goes to the other end.
+   c->mirror (true);
+   CHECK (PartGeometry::isCircle (c->drawing ().rings[1], &hc) && near (hc.x (), 160, 1e-6) && near (hc.y (), 50, 1e-6));
+   c->mirror (true);
+   c->mirror (false);
+   CHECK (PartGeometry::isCircle (c->drawing ().rings[1], &hc) && near (hc.y (), 50, 1e-6) && PartGeometry::validate (c->drawing ()).isEmpty ());
+   c->mirror (false);
+   // Size: twice as big, holes too.
+   CHECK (c->scaleTo (400, 200));
+   b = boxOf (c->drawing ());
+   CHECK (near (b.width (), 400, 1e-6) && near (b.height (), 200, 1e-6) && near (PartGeometry::area (c->drawing ()), 4 * area0, 1e-3));
+   CHECK (c->scaleTo (200, 100));
+   // Corners: only the outline.
+   CHECK (c->roundCorners (10, false, false) == 4);
+   CHECK (near (PartGeometry::area (c->drawing ()), area0 - (4 - M_PI) * 100, 1.0));
+   c->undo ();
+   CHECK (near (PartGeometry::area (c->drawing ()), area0, 1e-6));
+   // Bolt circle, pattern round a centre and in a grid.
+   CHECK (ed.boltCircle (QPointF (130, 50), 60, 8, 6, 0) == 6);
+   CHECK (c->drawing ().rings.size () == 8);
+   CHECK (ed.boltCircle (QPointF (130, 50), 300, 8, 6, 0) == 0); // all of them outside the part
+   const int before = c->drawing ().rings.size ();
+   Drawing withSlot = c->drawing ();
+   withSlot.rings << PartGeometry::slot (QPointF (15, 15), 16, 6);
+   c->setDrawing (withSlot, true);
+   CHECK (ed.patternGrid (c->drawing ().rings.size () - 1, 1, 3, 0, 35) == 2);
+   CHECK (c->drawing ().rings.size () == before + 3);
+   CHECK (ed.patternAround (1, 4, QPointF (100, 50), 360) == 0); // the copies would land on other holes or outside
+   // Bend lines: drawn, kept in the part, turned with it.
+   c->addMark (QPolygonF () << QPointF (190, 0) << QPointF (190, 100));
+   nestalis::Part p = ed.part ();
+   CHECK (p.marks.size () == 1 && p.marks[0].size () == 2);
+   c->rotate (90);
+   p = ed.part ();
+   CHECK (p.marks.size () == 1 && std::llabs (p.marks[0][0].y - p.marks[0][1].y) < Config::SCALE / 1000); // horizontal now
+   c->rotate (-90);
+   // A hole selected with "Edit points" turns alone.
+   {
+      c->setTool (PartCanvas::Tool::Edit);
+      const QPointF at = c->screenPoint (c->drawing ().rings.last ().boundingRect ().center ());
+      QMouseEvent press (QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent (c, &press);
+      QMouseEvent release (QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent (c, &release);
+      CHECK (c->selectedHole () == c->drawing ().rings.size () - 1);
+      const QRectF slotBox = c->drawing ().rings.last ().boundingRect ();
+      const QRectF outline = boxOf (c->drawing ());
+      c->rotate (90);
+      const QRectF turnedBox = c->drawing ().rings.last ().boundingRect ();
+      CHECK (near (turnedBox.width (), slotBox.height (), 1e-6) && near (turnedBox.height (), slotBox.width (), 1e-6));
+      CHECK (boxOf (c->drawing ()) == outline);
+      c->setTool (PartCanvas::Tool::Polygon);
+   }
+   // Typed lengths: 0;0, 100 to the right, 0;50 down, -100;0 back, then Enter closes.
+   {
+      c->setDrawing (Drawing {}, true);
+      ed.findChildren<QRadioButton *> ().first ()->setChecked (true); // outer contour
+      c->setFocus ();
+      auto type = [&] (const QString &text) {
+         for (const QChar ch : text) {
+            QKeyEvent e (QEvent::KeyPress, 0, Qt::NoModifier, QString (ch));
+            QApplication::sendEvent (c, &e);
+         }
+         QKeyEvent enter (QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+         QApplication::sendEvent (c, &enter);
+      };
+      type ("0;0");
+      type ("100"); // the cursor has not moved: a length goes to the right
+      type ("0;50");
+      type ("-100;0");
+      QKeyEvent enter (QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+      QApplication::sendEvent (c, &enter);
+      pump (50);
+      const QRectF r = boxOf (c->drawing ());
+      std::printf ("draw: typed outline %.1f x %.1f at %.1f, %.1f\n", r.width (), r.height (), r.x (), r.y ());
+      CHECK (!c->drawing ().isEmpty () && near (r.width (), 100, 1e-6) && near (r.height (), 50, 1e-6) && near (r.x (), 0, 1e-6));
+   }
+   // A flange for the screenshot: rounded plate, a bore, a bolt circle, two slots, two bend lines.
+   {
+      Drawing flange;
+      flange.rings << PartGeometry::rectangle (QPointF (100, 60), 200, 120, 12);
+      flange.rings << PartGeometry::circle (QPointF (100, 60), 50);
+      c->setDrawing (flange, true);
+      CHECK (ed.boltCircle (QPointF (100, 60), 86, 9, 6, 90) == 6);
+      Drawing more = c->drawing ();
+      more.rings << PartGeometry::slot (QPointF (175, 60), 40, 10, 90);
+      c->setDrawing (more, true);
+      CHECK (ed.patternAround (c->drawing ().rings.size () - 1, 2, QPointF (100, 60), 360) == 1); // its twin on the left
+      c->addMark (QPolygonF () << QPointF (155, 0) << QPointF (155, 120));
+      c->addMark (QPolygonF () << QPointF (45, 0) << QPointF (45, 120));
+      CHECK (PartGeometry::validate (c->drawing ()).isEmpty () && c->drawing ().rings.size () == 10 && c->drawing ().marks.size () == 2);
+      c->setShowDimensions (true);
+      c->fitView ();
+      pump (100);
+      ed.grab ().save ("ui_72_draw_pro.png");
+      // what the main window keeps: the bend lines come from the editor
+      const nestalis::Part flangePart = ed.part ();
+      CHECK (flangePart.marks.size () == 2 && flangePart.shape.holes.size () == 9);
+   }
+   // The dialogs open and close (screenshots of two).
+   {
+      QTimer::singleShot (300, [] {
+         if (QWidget *d = QApplication::activeModalWidget ()) {
+            d->grab ().save ("ui_73_exact_shape.png");
+            static_cast<QDialog *> (d)->reject ();
+         }
+      });
+      QMetaObject::invokeMethod (&ed, "onExactShape", Qt::DirectConnection);
+      QTimer::singleShot (300, [] {
+         if (QWidget *d = QApplication::activeModalWidget ()) {
+            d->grab ().save ("ui_74_pattern.png");
+            static_cast<QDialog *> (d)->reject ();
+         }
+      });
+      QMetaObject::invokeMethod (&ed, "onPattern", Qt::DirectConnection);
+      for (const char *slot : {"onSize", "onCorners"}) {
+         QTimer::singleShot (300, [] {
+            if (QWidget *d = QApplication::activeModalWidget ()) static_cast<QDialog *> (d)->reject ();
+         });
+         QMetaObject::invokeMethod (&ed, slot, Qt::DirectConnection);
+      }
+      CHECK (c->drawing ().rings.size () == 10); // cancelled: nothing changed
+   }
+   ed.close ();
 }
 
 static void skeletonAndRotations (MainWindow &w)
@@ -2023,13 +2207,14 @@ int main (int argc, char **argv)
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
-   if (qEnvironmentVariableIsSet ("CHECK_LANGUAGE")) {
-      translation (w, qEnvironmentVariable ("CHECK_LANGUAGE"));
+   if (qEnvironmentVariableIsSet ("FEATURES_ONLY")) { // the newest features alone, for a quick check
+      partDetails (w);
+      drawPro (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
-   if (qEnvironmentVariableIsSet ("FEATURES_ONLY")) { // the newest features alone, for a quick check
-      partDetails (w);
+   if (qEnvironmentVariableIsSet ("CHECK_LANGUAGE")) {
+      translation (w, qEnvironmentVariable ("CHECK_LANGUAGE"));
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -2058,6 +2243,7 @@ int main (int argc, char **argv)
       damagedFiles (w);
       skeletonAndRotations (w);
       partDetails (w);
+      drawPro (w);
       bendLines (w);
       sheetFormats (w);
       fillers (w);
@@ -3201,6 +3387,7 @@ int main (int argc, char **argv)
    screens (w);
    skeletonAndRotations (w);
    partDetails (w);
+   drawPro (w);
    bendLines (w);
    sheetFormats (w);
    fillers (w);

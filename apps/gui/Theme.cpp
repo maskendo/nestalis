@@ -452,6 +452,66 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       for (double y = 2.5; y < 22; y += 4.0) {
          line (12, y, 12, y + 2);
       }
+   } else if (name == QLatin1String ("mirror-v")) {
+      // The same, about a horizontal axis.
+      poly ({{5, 10}, {19, 10}, {19, 3.5}}, true);
+      poly ({{5, 14}, {19, 14}, {19, 20.5}}, true);
+      for (double x = 2.5; x < 22; x += 4.0) {
+         line (x, 12, x + 2, 12);
+      }
+   } else if (name == QLatin1String ("bend")) {
+      // A plate folded along a dashed line.
+      poly ({{3.5, 8}, {12, 8}, {20.5, 3.5}});
+      poly ({{3.5, 16}, {12, 16}, {20.5, 11.5}});
+      line (3.5, 8, 3.5, 16);
+      line (20.5, 3.5, 20.5, 11.5);
+      QPen dash = p.pen ();
+      dash.setDashPattern ({1.4, 1.4});
+      p.save ();
+      p.setPen (dash);
+      line (12, 8, 12, 16);
+      p.restore ();
+      line (12, 18.5, 12, 21);
+      line (12, 2.5, 12, 5);
+   } else if (name == QLatin1String ("shape")) {
+      // A rectangle and a circle with a size typed in.
+      p.drawRoundedRect (QRectF (3.5, 5.5, 10, 9), 1.5, 1.5);
+      p.drawEllipse (QPointF (16, 15), 4.5, 4.5);
+      line (3.5, 19.5, 9.5, 19.5);
+      line (3.5, 18, 3.5, 21);
+      line (9.5, 18, 9.5, 21);
+   } else if (name == QLatin1String ("resize")) {
+      // A box and the arrow that stretches it.
+      p.drawRect (QRectF (3.5, 10.5, 10, 10));
+      poly ({{11, 13}, {20.5, 3.5}});
+      poly ({{14.5, 3.5}, {20.5, 3.5}, {20.5, 9.5}});
+   } else if (name == QLatin1String ("fillet")) {
+      // A corner, rounded.
+      QPainterPath path;
+      path.moveTo (4, 20.5);
+      path.lineTo (4, 12);
+      path.arcTo (QRectF (4, 4, 16, 16), 180, -90);
+      path.lineTo (20.5, 4);
+      p.drawPath (path);
+      QPen dash = p.pen ();
+      dash.setDashPattern ({1.3, 1.6});
+      p.save ();
+      p.setPen (dash);
+      line (4, 12, 4, 4);
+      line (4, 4, 12, 4);
+      p.restore ();
+   } else if (name == QLatin1String ("pattern")) {
+      // Holes on a bolt circle.
+      QPen thin = p.pen ();
+      thin.setDashPattern ({1.3, 1.6});
+      p.save ();
+      p.setPen (thin);
+      p.drawEllipse (QPointF (12, 12), 7, 7);
+      p.restore ();
+      for (int k = 0; k < 6; ++k) {
+         const double a = qDegreesToRadians (90.0 + 60.0 * k);
+         p.drawEllipse (QPointF (12 + 7 * std::cos (a), 12 - 7 * std::sin (a)), 2.1, 2.1);
+      }
    } else if (name == QLatin1String ("drill")) {
       // A hole marked with a cross on its centre.
       p.drawEllipse (QPointF (12, 12), 7.5, 7.5);

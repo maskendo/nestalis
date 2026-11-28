@@ -520,6 +520,14 @@ El texto chino usa la fuente del sistema (Microsoft YaHei en Windows; en Linux, 
 - **Pieza aleatoria** genera una pieza válida al azar entre 16 clases (placas, marcos, perfiles en L/T/U/Z, polígonos, estrellas, engranajes, arandelas, bielas, piezas irregulares…) de unos 20 a 300 mm.
 - **Abrir pieza…** y **Guardar pieza…** leen y escriben una pieza suelta en SVG.
 - Rejilla con ajuste (1 a 50 mm), zoom con la rueda, desplazamiento con el botón central o Ctrl + arrastrar, Ctrl+Z para deshacer.
+- **Imán y medidas tecleadas**: el cursor se pega a los puntos del dibujo, al centro de un lado y al centro de un agujero redondo (una marca pequeña dice a cuál). Al dibujar un polígono, **Mayús** deja los lados de 15 en 15° y junto al cursor salen la longitud y el ángulo del lado; o se **teclea** una longitud e Intro (en la dirección del cursor), `X;Y` para el primer punto y `dX;dY` para los siguientes.
+- **Forma exacta…** (S): un rectángulo (con las esquinas redondeadas), un círculo, una colisa, un polígono regular o un **círculo de agujeros** (para tornillos) con sus medidas, su ángulo y su centro, como contorno o como agujero, con vista previa.
+- **Simetría** izquierda-derecha (H) o arriba-abajo (V); **girar** a la izquierda o a la derecha (Ctrl+← / Ctrl+→) cualquier ángulo: 1, 5, 15, 22,5, 30, 45, 60, 90, 120, 180° o el que se escriba. Actúan sobre toda la pieza, o sobre el agujero seleccionado con *Editar puntos* (la barra dice cuál).
+- **Tamaño…**: ancho y alto de toda la pieza, manteniendo o no sus proporciones (con los agujeros y las líneas de plegado).
+- **Esquinas…**: redondea o achaflana todas las esquinas del contorno (hacia dentro y hacia fuera), también las de los agujeros o solo las del agujero seleccionado; el radio se reduce donde un lado es demasiado corto.
+- **Repetir…**: copias de un agujero alrededor de un centro (cuántas y en cuántos grados) o en filas y columnas; la vista previa pinta en rojo las copias que no caben, que no se añaden.
+- **Línea de plegado** (B): se arrastran las líneas de plegado o de marcado de la pieza. Se graban antes de cortar, giran y se reflejan con la pieza y se conservan al volver a editarla. Clic derecho quita una.
+- **Cotas** (D): el ancho y el alto de la pieza y el diámetro de cada agujero redondo, sobre el dibujo. Las **flechas** mueven lo seleccionado un paso de rejilla (diez con Mayús).
 
 Una pieza se guarda como un `<path>`: el primer subtrazado es el contorno y los demás los agujeros; `id` es el nombre y `data-cantidad` la cantidad. Unidades en mm.
 

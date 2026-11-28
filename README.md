@@ -233,6 +233,14 @@ Everything visual is in `apps/gui/Theme.*` and `apps/gui/theme/nestalis.qss`: Qt
 - **Edit points:** drag a point or a whole outline, double click on a side to add a point, right click to remove it.
 - **Random part** makes a valid part at random (for trying the program); **Open part…** and **Save part…** read and write a single part in SVG.
 - Grid with snapping, zoom with the wheel, Ctrl+Z to undo.
+- **Snaps and exact input:** the cursor snaps to the points of the drawing, the middle of a side and the centre of a round hole (a small marker shows which). While drawing a polygon, **Shift** keeps the sides at 15° steps and the length and angle of the side show by the cursor; or **type** a length and Enter (along the line to the cursor), `X;Y` for the first point and `dX;dY` for the next ones.
+- **Exact shape…** (S): a rectangle (with rounded corners), circle, slot, regular polygon or a **bolt circle** (holes on a circle) typed with its sizes, angle and centre, as outline or hole, with a preview.
+- **Mirror** left to right (H) or top to bottom (V); **turn** anticlockwise or clockwise (Ctrl+← / Ctrl+→) by any angle: 1, 5, 15, 22.5, 30, 45, 60, 90, 120, 180° or the one you type. They act on the whole part, or on the hole selected with *Edit points* (the bar says which).
+- **Size…**: width and height of the whole part, with or without keeping its proportions (holes and bend lines too).
+- **Corners…**: rounds or chamfers every corner of the outline (inside and outside), the holes' too or only the selected hole's; the radius shrinks where a side is too short.
+- **Pattern…**: copies of a hole round a centre (how many, over how many degrees) or in rows and columns; the preview shows in red the copies that would not fit, which are left out.
+- **Bend line** (B): drag the bend or marking lines of the part. They are engraved before cutting, turn and mirror with the part and are kept when it is edited again. Right click removes one.
+- **Dimensions** (D): the width and height of the part and the diameter of every round hole, on the drawing. **Arrows** move the selection one grid step (ten with Shift).
 
 ## How the engine works
 

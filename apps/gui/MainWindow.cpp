@@ -2455,22 +2455,12 @@ void MainWindow::editPart (int row)
    if (editor.exec () != QDialog::Accepted) {
       return;
    }
-   // The editor draws the outline and the holes; what it does not show stays: the turning
-   // rule, the filler mark and the bend lines (moved with the outline if it moved).
+   // The editor draws the outline, the holes and the bend lines (turned and mirrored with the
+   // part); what it does not show stays: the turning rule and the filler mark.
    const Part old = parts_[static_cast<size_t> (row)];
    Part edited = editor.part ();
    edited.rotations = old.rotations;
    edited.filler = old.filler;
-   if (!old.marks.empty () && !old.shape.outer.empty () && !edited.shape.outer.empty ()) {
-      const Box before = Geometry::boundingBox (old.shape.outer), after = Geometry::boundingBox (edited.shape.outer);
-      edited.marks = old.marks;
-      for (Ring &m : edited.marks) {
-         for (Point &p : m) {
-            p.x += after.min_x - before.min_x;
-            p.y += after.min_y - before.min_y;
-         }
-      }
-   }
    parts_[static_cast<size_t> (row)] = std::move (edited);
    refreshParts ();
    table_->selectRow (row);

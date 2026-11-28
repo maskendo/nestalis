@@ -4,10 +4,12 @@
 #include "nestalis/Config.hpp"
 
 #include <QRandomGenerator>
+#include <QLineF>
 #include <QtMath>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -224,6 +226,15 @@ Drawing fromPart (const nestalis::Part &part)
          drawing.rings << convert (hole);
       }
    }
+   for (const auto &m : part.marks) {
+      QPolygonF line;
+      for (const auto &p : m) {
+         line << QPointF (p.x / kScale, p.y / kScale); // a closed one keeps its repeated point
+      }
+      if (line.size () >= 2) {
+         drawing.marks << line;
+      }
+   }
    return drawing;
 }
 
@@ -242,8 +253,16 @@ void toPart (const Drawing &drawing, nestalis::Part &part)
       return out;
    };
    part.shape = nestalis::Polygon {};
+   part.marks.clear ();
    if (drawing.isEmpty ()) {
       return;
+   }
+   for (const QPolygonF &line : drawing.marks) {
+      if (line.size () >= 2) {
+         nestalis::Ring m = convert (line);
+         m.pop_back (); // open: the first point is not repeated
+         part.marks.push_back (std::move (m));
+      }
    }
    part.shape.outer = convert (drawing.rings[0]);
    for (int i = 1; i < drawing.rings.size (); ++i) {
@@ -438,4 +457,208 @@ Drawing randomDrawing (QRandomGenerator &rng, QString *name)
    return square;
 }
 
+
+// ---------------------------------------------------------------- exact shapes
+
+namespace
+{
+/// Points on an arc of @p radius so that no chord strays more than 0.02 mm from it.
+int arcSegments (double radius, double sweep)
+{
+   if (radius <= 0.0) {
+      return 1;
+   }
+   const double tol = std::min (0.02, radius * 0.5);
+   const double step = 2.0 * std::acos (1.0 - tol / radius);
+   return qBound (1, static_cast<int> (std::ceil (std::fabs (sweep) / std::max (step, 1e-3))), 256);
+}
+
+QPointF turned (const QPointF &p, const QPointF &centre, double degrees)
+{
+   // Anticlockwise as seen on the screen, where Y points down.
+   const double a = qDegreesToRadians (degrees), c = std::cos (a), s = std::sin (a);
+   const QPointF d = p - centre;
+   return centre + QPointF (d.x () * c + d.y () * s, -d.x () * s + d.y () * c);
+}
+} // namespace
+
+QPolygonF circle (const QPointF &centre, double diameter)
+{
+   const double r = diameter / 2.0;
+   const int n = qMax (24, arcSegments (r, 2.0 * M_PI));
+   QPolygonF ring;
+   for (int i = 0; i < n; ++i) {
+      const double a = 2.0 * M_PI * i / n;
+      ring << centre + QPointF (r * std::cos (a), r * std::sin (a));
+   }
+   return ring;
+}
+
+QPolygonF rectangle (const QPointF &centre, double width, double height, double radius)
+{
+   const double w = width / 2.0, h = height / 2.0;
+   const double r = qBound (0.0, radius, std::min (w, h));
+   QPolygonF ring;
+   if (r <= 1e-6) {
+      ring << centre + QPointF (-w, -h) << centre + QPointF (w, -h) << centre + QPointF (w, h) << centre + QPointF (-w, h);
+      return ring;
+   }
+   const int n = qMax (4, arcSegments (r, M_PI / 2.0));
+   // Corner centres, each with the angle where its quarter starts (Y down: 270 is up).
+   const QPointF corners[4] = {QPointF (w - r, -h + r), QPointF (w - r, h - r), QPointF (-w + r, h - r), QPointF (-w + r, -h + r)};
+   const double start[4] = {-90.0, 0.0, 90.0, 180.0};
+   for (int c = 0; c < 4; ++c) {
+      for (int i = 0; i <= n; ++i) {
+         const double a = qDegreesToRadians (start[c] + 90.0 * i / n);
+         const QPointF p = centre + corners[c] + QPointF (r * std::cos (a), r * std::sin (a));
+         if (ring.isEmpty () || QLineF (ring.last (), p).length () > 1e-9) {
+            ring << p;
+         }
+      }
+   }
+   if (ring.size () > 1 && QLineF (ring.first (), ring.last ()).length () < 1e-9) {
+      ring.removeLast ();
+   }
+   return ring;
+}
+
+QPolygonF slot (const QPointF &centre, double length, double width, double angle)
+{
+   const double r = width / 2.0, half = std::max (0.0, length / 2.0 - r);
+   if (half <= 1e-6) {
+      return circle (centre, width);
+   }
+   const int n = qMax (8, arcSegments (r, M_PI));
+   QPolygonF ring;
+   for (int i = 0; i <= n; ++i) { // right end, from the top down
+      const double a = -M_PI / 2.0 + M_PI * i / n;
+      ring << centre + QPointF (half + r * std::cos (a), r * std::sin (a));
+   }
+   for (int i = 0; i <= n; ++i) { // left end, from the bottom up
+      const double a = M_PI / 2.0 + M_PI * i / n;
+      ring << centre + QPointF (-half + r * std::cos (a), r * std::sin (a));
+   }
+   for (QPointF &p : ring) {
+      p = turned (p, centre, angle);
+   }
+   return ring;
+}
+
+QPolygonF regularPolygon (const QPointF &centre, double diameter, int sides, double angle)
+{
+   sides = qBound (3, sides, 200);
+   const double r = diameter / 2.0;
+   QPolygonF ring;
+   for (int i = 0; i < sides; ++i) {
+      // A flat side at the bottom, as a nut is usually drawn.
+      const double a = M_PI / 2.0 + M_PI / sides + 2.0 * M_PI * i / sides;
+      ring << turned (centre + QPointF (r * std::cos (a), r * std::sin (a)), centre, angle);
+   }
+   return ring;
+}
+
+QPolygonF roundCorners (const QPolygonF &ring, double radius, bool chamfer, int *corners)
+{
+   const int n = ring.size ();
+   int changed = 0;
+   if (n < 3 || radius <= 0.0) {
+      if (corners) {
+         *corners = 0;
+      }
+      return ring;
+   }
+   // How far along each side a corner may reach: half the side, so two corners never meet.
+   QVector<double> side (n);
+   for (int i = 0; i < n; ++i) {
+      side[i] = QLineF (ring[i], ring[(i + 1) % n]).length ();
+   }
+   QPolygonF out;
+   for (int i = 0; i < n; ++i) {
+      const QPointF p = ring[i], a = ring[(i + n - 1) % n], b = ring[(i + 1) % n];
+      const double la = side[(i + n - 1) % n], lb = side[i];
+      if (la < 1e-9 || lb < 1e-9) {
+         out << p;
+         continue;
+      }
+      const QPointF u = (a - p) / la, v = (b - p) / lb;
+      const double cosTheta = qBound (-1.0, QPointF::dotProduct (u, v), 1.0);
+      const double theta = std::acos (cosTheta); // the angle between the two sides at p
+      if (theta > qDegreesToRadians (165.0) || theta < qDegreesToRadians (1.0)) {
+         out << p; // nearly straight (an arc already) or a spike
+         continue;
+      }
+      double t = chamfer ? radius : radius / std::tan (theta / 2.0);
+      t = std::min (t, 0.5 * std::min (la, lb));
+      if (t < 1e-4) {
+         out << p;
+         continue;
+      }
+      const QPointF t1 = p + u * t, t2 = p + v * t;
+      ++changed;
+      if (chamfer) {
+         out << t1 << t2;
+         continue;
+      }
+      const double r = t * std::tan (theta / 2.0);
+      QPointF w = u + v;
+      w /= std::hypot (w.x (), w.y ());
+      const QPointF c = p + w * (r / std::sin (theta / 2.0));
+      double a1 = std::atan2 (t1.y () - c.y (), t1.x () - c.x ());
+      double a2 = std::atan2 (t2.y () - c.y (), t2.x () - c.x ());
+      double sweep = a2 - a1;
+      while (sweep > M_PI) {
+         sweep -= 2.0 * M_PI;
+      }
+      while (sweep < -M_PI) {
+         sweep += 2.0 * M_PI;
+      }
+      const int k = qMax (2, arcSegments (r, sweep));
+      for (int j = 0; j <= k; ++j) {
+         const double ang = a1 + sweep * j / k;
+         out << c + QPointF (r * std::cos (ang), r * std::sin (ang));
+      }
+   }
+   // Two corners that meet half way share a point: keep it once.
+   QPolygonF clean;
+   for (const QPointF &q : out) {
+      if (clean.isEmpty () || QLineF (clean.last (), q).length () > 1e-6) {
+         clean << q;
+      }
+   }
+   if (clean.size () > 1 && QLineF (clean.first (), clean.last ()).length () < 1e-6) {
+      clean.removeLast ();
+   }
+   if (corners) {
+      *corners = changed;
+   }
+   return clean;
+}
+
+bool isCircle (const QPolygonF &ring, QPointF *centre, double *diameter)
+{
+   if (ring.size () < 8) {
+      return false;
+   }
+   QPointF c;
+   for (const QPointF &p : ring) {
+      c += p;
+   }
+   c /= ring.size ();
+   double lo = std::numeric_limits<double>::max (), hi = 0.0;
+   for (const QPointF &p : ring) {
+      const double d = QLineF (c, p).length ();
+      lo = std::min (lo, d);
+      hi = std::max (hi, d);
+   }
+   if (hi <= 0.0 || (hi - lo) > 0.02 * hi) {
+      return false;
+   }
+   if (centre) {
+      *centre = c;
+   }
+   if (diameter) {
+      *diameter = lo + hi; // the mean radius, twice
+   }
+   return true;
+}
 } // namespace PartGeometry
