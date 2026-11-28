@@ -1655,3 +1655,35 @@ Result report	Informe del resultado	Ergebnisbericht	Rapport du résultat	结果�
 Something needs a look	Hay algo que mirar	Etwas sollte geprüft werden	Quelque chose demande votre attention	有需要查看的内容
 Remnant, metres, programs and time per sheet	Retal, metros, programas y tiempo por chapa	Reststück, Meter, Programme und Zeit pro Blech	Chute, mètres, programmes et temps par tôle	余料、米数、程序和每张板的时间
 skeleton cut	troceado del esqueleto	Skelettschnitt	decoupe du squelette	skeleton cut
+Part details	Detalles de la pieza	Teiledetails	Détails de la pièce	零件详情
+Area	Superficie	Fläche	Surface	面积
+Of the material, holes taken off	Del material, descontados los agujeros	Des Materials, ohne die Löcher	De la matière, trous déduits	材料面积，已扣除孔
+Cut length	Longitud de corte	Schnittlänge	Longueur de coupe	切割长度
+The outline and every hole	El contorno y todos los agujeros	Die Außenkontur und alle Löcher	Le contour et tous les trous	外轮廓和所有孔
+One for the outline and one for every hole	Una para el contorno y una por cada agujero	Einer für die Außenkontur und einer je Loch	Un pour le contour et un par trou	外轮廓一个，每个孔一个
+Weight	Peso	Gewicht	Poids	重量
+Its weight at %1 €/kg (as in the quote)	Su peso a %1 €/kg (como en el presupuesto)	Sein Gewicht zu %1 €/kg (wie im Angebot)	Son poids à %1 €/kg (comme dans le devis)	按 %1 €/kg 计算其重量（与报价相同）
+Cutting speed and pierces of the machine, at its cost per hour (travel not counted)	Velocidad de corte y perforaciones de la máquina, a su coste por hora (sin contar los desplazamientos)	Schnittgeschwindigkeit und Einstiche der Maschine, zu ihren Stundenkosten (ohne Leerfahrten)	Vitesse de coupe et perçages de la machine, à son coût horaire (déplacements non comptés)	按机器的切割速度和穿孔计算，以其每小时成本计（不含空程）
+Filler part	Pieza de relleno	Füllteil	Pièce de remplissage	填充零件
+Not rotated	Sin girar	Nicht gedreht	Sans rotation	不旋转
+Only 0° and 180°	Solo 0° y 180°	Nur 0° und 180°	Seulement 0° et 180°	仅 0° 和 180°
+%1 bend lines	%1 líneas de plegado	%1 Biegelinien	%1 lignes de pliage	%1 条折弯线
+Notes	Notas	Hinweise	Remarques	备注
+ON ONE SHEET OF %1	EN UNA CHAPA DE %1	AUF EINER TAFEL VON %1	SUR UNE TÔLE DE %1	在一张 %1 的板材上
+How many fit?	¿Cuántas caben?	Wie viele passen?	Combien en tient-il ?	能放几个？
+Fills an empty sheet of the job with copies of this part (same gap, margin and rotations)	Llena una chapa vacía del trabajo con copias de esta pieza (misma separación, borde y giros)	Füllt eine leere Tafel des Auftrags mit Kopien dieses Teils (gleicher Abstand, Rand und Drehungen)	Remplit une tôle vide du travail avec des copies de cette pièce (même écart, bord et rotations)	用该零件的副本填满一张空板材（间距、边距和旋转相同）
+Fill a sheet to know how many copies it takes.	Llena una chapa para saber cuántas copias admite.	Füllen Sie eine Tafel, um zu sehen, wie viele Kopien sie aufnimmt.	Remplissez une tôle pour savoir combien de copies elle accepte.	填满一张板材以了解能放多少个副本。
+How many full sheets of this part	Cuántas chapas completas de esta pieza	Wie viele volle Tafeln dieses Teils	Combien de tôles complètes de cette pièce	该零件需要多少张满板
+Set the quantity to %1	Poner la cantidad a %1	Menge auf %1 setzen	Mettre la quantité à %1	将数量设为 %1
+Set the quantity	Poner la cantidad	Menge setzen	Mettre la quantité	设置数量
+<b>%1</b> per sheet · %2 % of the sheet · %3 € of material per part if the sheet is charged whole	<b>%1</b> por chapa · %2 % de la chapa · %3 € de material por pieza si se cobra la chapa entera	<b>%1</b> pro Tafel · %2 % der Tafel · %3 € Material pro Teil, wenn die ganze Tafel berechnet wird	<b>%1</b> par tôle · %2 % de la tôle · %3 € de matière par pièce si la tôle est facturée entière	每张 <b>%1</b> 个 · 占板材 %2 % · 若整张板材计价，每个零件材料 %3 €
+It does not fit on this sheet.	No cabe en esta chapa.	Passt nicht auf diese Tafel.	Elle ne tient pas sur cette tôle.	此板材放不下。
+Part &details…	&Detalles de la pieza…	Teile&details…	&Détails de la pièce…	零件详情(&D)…
+Size, area, cut length, weight and cost of the selected part, and how many fit on one sheet	Tamaño, superficie, longitud de corte, peso y coste de la pieza seleccionada, y cuántas caben en una chapa	Größe, Fläche, Schnittlänge, Gewicht und Kosten des gewählten Teils und wie viele auf eine Tafel passen	Taille, surface, longueur de coupe, poids et coût de la pièce sélectionnée, et combien tiennent sur une tôle	所选零件的尺寸、面积、切割长度、重量和成本，以及一张板材能放几个
+Details	Detalles	Details	Détails	详情
+Select a part in the list	Selecciona una pieza en la lista	Wählen Sie ein Teil in der Liste	Sélectionnez une pièce dans la liste	请在列表中选择一个零件
+“%1”: %2 copies	«%1»: %2 copias	„%1“: %2 Stück	« %1 » : %2 copies	“%1”：%2 个
+Details and how many fit…	Detalles y cuántas caben…	Details und wie viele passen…	Détails et combien en tient…	详情及能放几个…
+Enter on the sides, never at a corner	Entrar por los lados, nunca por una esquina	An den Seiten einstechen, nie an einer Ecke	Entrer sur les côtés, jamais dans un coin	从边中间切入，不从拐角切入
+Each contour is pierced and entered in the middle of one of its straight sides, never at a corner,\nso the corners come out sharp, with no burn or nib. Round contours are entered as usual.	Cada contorno se perfora y se entra por el centro de uno de sus lados rectos, nunca por una esquina,\npara que las esquinas salgan vivas, sin quemaduras ni rebabas. Los contornos redondos se entran como siempre.	Jede Kontur wird in der Mitte einer ihrer geraden Seiten eingestochen, nie an einer Ecke,\ndamit die Ecken scharf bleiben, ohne Brandstellen oder Nasen. Runde Konturen wie üblich.	Chaque contour est percé et attaqué au milieu d’un de ses côtés droits, jamais dans un coin,\npour que les angles restent vifs, sans brûlure ni téton. Les contours ronds sont attaqués comme d’habitude.	每个轮廓都在其某条直边的中点穿孔切入，绝不在拐角，\n使拐角锐利，无烧伤或残留。圆形轮廓照常切入。
+%1 mm, in the middle of a side	%1 mm, por el centro de un lado	%1 mm, in der Mitte einer Seite	%1 mm, au milieu d’un côté	%1 mm，在边的中点

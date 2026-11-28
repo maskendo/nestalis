@@ -138,6 +138,9 @@ public:
    void useSheetCandidate (const struct SheetCandidate &candidate);
    /// Opens Compare sheet formats.
    void compareSheets ();
+   /// The card of a part of the list: its figures and how many fit on one sheet.
+   void showPartInfo (int row);
+   struct PartInfoInput partInfoInput (int row) const;
 
    /// Adds parts to the list (merging with the ones already there), as an import does.
    void addParts (std::vector<nestalis::Part> parts, const QString &sourceName);
@@ -525,6 +528,7 @@ private:
    QAction *fillAction_ {nullptr};
    QAction *clearSheetsAction_ {nullptr};
    QAction *compareSheetsAction_ {nullptr};
+   QAction *partInfoAction_ {nullptr};
    QPushButton *clearSheetsButton_ {nullptr};
    QAction *workshopAction_ {nullptr};
    QAction *labelsPdfAction_ {nullptr};

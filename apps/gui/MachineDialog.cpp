@@ -96,7 +96,7 @@ bool sameParams (const nestalis::CutParams &p, const nestalis::CutParams &q)
 {
    return p.feed == q.feed && p.rapid == q.rapid && p.pierceSeconds == q.pierceSeconds && p.leadIn == q.leadIn && p.costPerHour == q.costPerHour
           && p.kerf == q.kerf && p.tabs == q.tabs && p.tabWidth == q.tabWidth && p.tabMinSize == q.tabMinSize
-          && p.markHolesBelow == q.markHolesBelow && p.overcut == q.overcut;
+          && p.markHolesBelow == q.markHolesBelow && p.overcut == q.overcut && p.entryOnEdges == q.entryOnEdges;
 }
 } // namespace
 
@@ -179,6 +179,7 @@ MachineProfile MachineDialog::load ()
    m.params.sheetChange = get ("sheetChange", m.params.sheetChange);
    m.params.markHolesBelow = get ("markHolesBelow", m.params.markHolesBelow);
    m.params.overcut = get ("overcut", m.params.overcut);
+   m.params.entryOnEdges = s.value (QStringLiteral ("entryOnEdges"), m.params.entryOnEdges).toBool ();
    m.post = s.value (QStringLiteral ("post"), m.post).toString ();
    m.folder = s.value (QStringLiteral ("folder"), m.folder).toString ();
    m.names = s.value (QStringLiteral ("names"), m.names).toString ();
@@ -208,6 +209,7 @@ void MachineDialog::save (const MachineProfile &m)
    s.setValue (QStringLiteral ("sheetChange"), m.params.sheetChange);
    s.setValue (QStringLiteral ("markHolesBelow"), m.params.markHolesBelow);
    s.setValue (QStringLiteral ("overcut"), m.params.overcut);
+   s.setValue (QStringLiteral ("entryOnEdges"), m.params.entryOnEdges);
    s.setValue (QStringLiteral ("post"), m.post);
    s.setValue (QStringLiteral ("folder"), m.folder);
    s.setValue (QStringLiteral ("names"), m.names);
@@ -235,6 +237,7 @@ QJsonObject MachineDialog::toJson (const MachineProfile &m)
    machine[QStringLiteral ("velocidadGrabado")] = p.markFeed;
    machine[QStringLiteral ("marcarAgujerosMenores")] = p.markHolesBelow;
    machine[QStringLiteral ("sobrecorte")] = p.overcut;
+   machine[QStringLiteral ("entrarPorArista")] = p.entryOnEdges;
    machine[QStringLiteral ("cambioChapa")] = p.sheetChange;
    machine[QStringLiteral ("postprocesador")] = m.post;
    QJsonObject out;
@@ -266,6 +269,7 @@ MachineProfile MachineDialog::fromJson (const QJsonObject &machine, const Machin
    p.markFeed = machine.value (QStringLiteral ("velocidadGrabado")).toDouble (p.markFeed);
    p.markHolesBelow = machine.value (QStringLiteral ("marcarAgujerosMenores")).toDouble (p.markHolesBelow);
    p.overcut = machine.value (QStringLiteral ("sobrecorte")).toDouble (p.overcut);
+   p.entryOnEdges = machine.value (QStringLiteral ("entrarPorArista")).toBool (p.entryOnEdges);
    p.sheetChange = machine.value (QStringLiteral ("cambioChapa")).toDouble (p.sheetChange);
    m.post = machine.value (QStringLiteral ("postprocesador")).toString (QStringLiteral ("iso"));
    const QJsonObject out = machine.value (QStringLiteral ("salida")).toObject ();
@@ -434,6 +438,10 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    drill_->setSpecialValueText (T ("Cut them all"));
    overcut_ = spin (0, 20, 1, 0.5, T (" mm"));
    overcut_->setSpecialValueText (T ("No overcut"));
+   entryOnEdges_ = new QCheckBox (T ("Enter on the sides, never at a corner"));
+   entryOnEdges_->setToolTip (T ("Each contour is pierced and entered in the middle of one of its straight sides, "
+                                 "never at a corner,\nso the corners come out sharp, with no burn or nib. "
+                                 "Round contours are entered as usual."));
 
    auto *grid = new QGridLayout;
    grid->setHorizontalSpacing (12);
@@ -474,6 +482,7 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
                            T ("When each contour closes, the cut goes on this distance past the entry point,\nso "
                               "the part comes completely free and leaves no nib. Usual with plasma and thick sheet.")),
                     6, 1);
+   grid->addWidget (entryOnEdges_, 7, 0, 1, 2);
    grid->setColumnStretch (0, 1);
    grid->setColumnStretch (1, 1);
    v->addLayout (grid);
@@ -585,12 +594,14 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
          p.params.sheetChange = sheetChange_->value () * 60.0;
          p.params.markHolesBelow = drill_->value ();
          p.params.overcut = overcut_->value ();
+         p.params.entryOnEdges = entryOnEdges_->isChecked ();
          p.post = Posts::suggestedFor (p.kind); // the usual control of that kind of machine
          fill (p);
       }
    });
    connect (kind_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, &MachineDialog::onEdited);
    connect (markPower_, QOverload<int>::of (&QSpinBox::valueChanged), this, &MachineDialog::onEdited);
+   connect (entryOnEdges_, &QCheckBox::toggled, this, &MachineDialog::onEdited);
    for (QDoubleSpinBox *s : {feed_, rapid_, pierce_, leadIn_, kerf_, cost_, tabWidth_, tabMin_, markFeed_, sheetChange_, drill_, overcut_}) {
       connect (s, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, &MachineDialog::onEdited);
    }
@@ -622,6 +633,7 @@ void MachineDialog::fill (const MachineProfile &m)
    sheetChange_->setValue (p.sheetChange / 60.0);
    drill_->setValue (p.markHolesBelow);
    overcut_->setValue (p.overcut);
+   entryOnEdges_->setChecked (p.entryOnEdges);
    post_->setCurrentIndex (std::max (0, post_->findData (m.post)));
    folder_->setText (m.folder);
    // The usual pattern, with the field named in the language of the interface.
@@ -716,6 +728,7 @@ void MachineDialog::onEdited ()
       p.params.sheetChange = now.params.sheetChange;
       p.params.markHolesBelow = now.params.markHolesBelow;
       p.params.overcut = now.params.overcut;
+      p.params.entryOnEdges = now.params.entryOnEdges;
       if (p.kind == now.kind && sameParams (p.params, now.params)) {
          filling_ = true;
          preset_->setCurrentIndex (preset_->findData (QStringLiteral ("preset:%1").arg (i)));
@@ -747,6 +760,7 @@ MachineProfile MachineDialog::profile () const
    m.params.sheetChange = sheetChange_->value () * 60.0;
    m.params.markHolesBelow = drill_->value ();
    m.params.overcut = overcut_->value ();
+   m.params.entryOnEdges = entryOnEdges_->isChecked ();
    m.post = post_->currentData ().toString ();
    m.folder = folder_->text ().trimmed ();
    m.names = names_->text ().trimmed ().isEmpty () || names_->text ().trimmed () == T ("{job}") ? QStringLiteral ("{job}") : names_->text ().trimmed ();

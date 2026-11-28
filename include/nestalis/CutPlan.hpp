@@ -50,6 +50,10 @@ struct NESTALIS_API CutParams {
    /// Overcut: the cut goes on this far past the point where it entered the contour, so the
    /// contour closes for sure and no nib is left (plasma, thick sheet). 0 = it stops there.
    double overcut {0.0};
+   /// Enter every contour in the middle of a straight edge, never at a corner: a pierce or a
+   /// lead-in on a corner leaves it burnt or rounded (plasma, oxy-fuel, thick sheet). Contours
+   /// with no straight edge long enough (circles) are entered as usual, nearest the head.
+   bool entryOnEdges {false};
 };
 
 /// A point in mm, in sheet coordinates (Y down, as the layout).

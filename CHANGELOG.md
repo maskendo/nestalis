@@ -17,6 +17,8 @@
 - **Filler parts**: marked in the list (or with a `Filler` column in the CSV part list), they go only into the space the other parts leave, as many as fit, and never open a sheet. Engine: `Part::filler`, `Solution::fillersLeft`.
 - **Compare sheet formats**: the job nested on every commercial format and on the stock's sheets and remnants of its material, compared by sheets, utilisation and the cost of the material; "Use this sheet".
 - **Bend lines**: lines on a bend or marking layer of the DXF stay on their part (`Part::marks`) and are engraved before cutting; drawn in the view and on the shop sheet, exported on the layer BEND, kept in projects and part lists. The DXF example has one.
+- **Part details** (Alt+Enter, or right click › *Details and how many fit…*): size, area, cut length, pierces, weight, material and cutting cost of one part, and **how many fit on one sheet**, with a picture of the full sheet and "Set the quantity to N".
+- **Enter on the sides, never at a corner** (machine dialog): every contour is pierced in the middle of a straight side, so corners stay sharp. Engine: `CutParams::entryOnEdges`.
 - Editing a part in the editor keeps its turning rule (it used to be lost).
 - **Clear the sheets (un-nest)** (Placement menu, a button over the view, Ctrl+Shift+Del): every part off the sheets in one step, the part list untouched; Ctrl+Z puts them back.
 

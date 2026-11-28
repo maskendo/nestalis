@@ -23,7 +23,30 @@ namespace
       std::vector<CutPoint> ring; ///< Without the closing point.
       double minX, minY, maxX, maxY;
       double area; ///< Absolute.
+      std::vector<char> entry {}; ///< The vertices where it may be entered (empty: any).
    };
+
+   /// The middle of every straight edge at least @p shortest mm long, as a vertex of its own
+   /// and the only places to enter. A loop without such an edge stays as it was.
+   void entriesOnEdges (Loop &l, double shortest)
+   {
+      std::vector<CutPoint> ring;
+      std::vector<char> entry;
+      const size_t n = l.ring.size ();
+      for (size_t k = 0; k < n; ++k) {
+         const CutPoint &a = l.ring[k], &b = l.ring[(k + 1) % n];
+         ring.push_back (a);
+         entry.push_back (0);
+         if (std::hypot (b.x - a.x, b.y - a.y) >= shortest) {
+            ring.push_back (CutPoint {(a.x + b.x) / 2.0, (a.y + b.y) / 2.0});
+            entry.push_back (1);
+         }
+      }
+      if (std::find (entry.begin (), entry.end (), 1) != entry.end ()) {
+         l.ring = std::move (ring);
+         l.entry = std::move (entry);
+      }
+   }
 
    double signedArea (const std::vector<CutPoint> &r)
    {
@@ -201,6 +224,13 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
       loops.push_back (makeLoop (parts[i].outer, static_cast<int> (i), -1, params.kerf));
    }
    loops.erase (std::remove_if (loops.begin (), loops.end (), [] (const Loop &l) { return l.ring.empty (); }), loops.end ());
+   if (params.entryOnEdges) {
+      // Long enough for the lead-in to meet it square, and never a tiny facet of an arc.
+      const double shortest = std::max (5.0, 2.0 * params.leadIn);
+      for (Loop &l : loops) {
+         entriesOnEdges (l, shortest);
+      }
+   }
    const size_t n = loops.size ();
 
    // Which loops must wait: blocked[j] = number of loops inside j that are still to cut.
@@ -311,6 +341,9 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
          }
          if (best < n) {
             for (size_t k = 0; k < loops[best].ring.size (); ++k) {
+               if (!loops[best].entry.empty () && !loops[best].entry[k]) {
+                  continue;
+               }
                const double d = dist (head, loops[best].ring[k]);
                if (d < bestDist) {
                   bestDist = d;
@@ -324,6 +357,9 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
                continue;
             }
             for (size_t k = 0; k < loops[i].ring.size (); ++k) {
+               if (!loops[i].entry.empty () && !loops[i].entry[k]) {
+                  continue;
+               }
                const double d = dist (head, loops[i].ring[k]);
                if (d < bestDist) {
                   bestDist = d;

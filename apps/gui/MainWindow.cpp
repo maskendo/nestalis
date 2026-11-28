@@ -26,6 +26,7 @@
 #include "FlowLayout.hpp"
 #include "Labels.hpp"
 #include "SheetCompare.hpp"
+#include "PartInfo.hpp"
 #include "PartLabel.hpp"
 #include "nestalis/io/DxfImport.hpp"
 #include "Theme.hpp"
@@ -339,18 +340,6 @@ QFrame *makeCard (int step, const QString &title, QVBoxLayout *&layout, QHBoxLay
       *titleRow = row;
    }
    return card;
-}
-
-/// Small label above its input.
-QVBoxLayout *makeField (const QString &label, QWidget *input)
-{
-   auto *box = new QVBoxLayout;
-   box->setSpacing (3);
-   auto *caption = new QLabel (label);
-   caption->setObjectName (QStringLiteral ("fieldLabel"));
-   box->addWidget (caption);
-   box->addWidget (input);
-   return box;
 }
 
 QLabel *hintLabel (const QString &text = QString ())
@@ -1698,6 +1687,11 @@ void MainWindow::buildMenus ()
       }
    });
    imageAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+I")));
+   partInfoAction_ = parts->addAction (T ("Part &details…"), this, [this] { showPartInfo (selectedRow ()); });
+   partInfoAction_->setShortcut (QKeySequence (QStringLiteral ("Alt+Return")));
+   partInfoAction_->setToolTip (T ("Size, area, cut length, weight and cost of the selected part, and how many fit on one sheet"));
+   Ribbon::setIcon (partInfoAction_, QStringLiteral ("dims"));
+   partInfoAction_->setIconText (T ("Details"));
    editAction_ = parts->addAction (T ("&Edit selected part…"), this, [this] { editPart (selectedRow ()); });
    removeAction_ = parts->addAction (T ("&Remove selected part"), this, &MainWindow::onRemoveSelected);
    mirrorAction_ = parts->addAction (T ("Add the &mirror image"), this, [this] { addMirroredPart (selectedRow ()); });
@@ -1950,7 +1944,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->addLarge (drawAction_);
    r->addLarge (libraryAction_);
    r->addSmall ({textAction_, imageAction_});
-   r->addSmall ({clearAction_});
+   r->addSmall ({partInfoAction_, clearAction_});
 
    r->beginGroup (T ("Placement"));
    r->addAccent (nestAction_);
@@ -2645,6 +2639,39 @@ void MainWindow::setPartFiller (int row, bool filler)
                               6000);
 }
 
+PartInfoInput MainWindow::partInfoInput (int row) const
+{
+   PartInfoInput in;
+   in.part = parts_[static_cast<size_t> (row)];
+   in.color = NestView::partColor (row);
+   in.material = Quoting::loadSettings ().material;
+   in.cut = effectiveCutParams ();
+   in.bin = currentBin ();
+   in.spacing = toInternal (spacing_->value ());
+   in.margin = toInternal (margin_->value ());
+   in.rotations = allowedRotations ();
+   in.sheetName = T ("%1 × %2 mm").arg (mm (sheetWidth_->value ()), mm (sheetHeight_->value ()));
+   return in;
+}
+
+void MainWindow::showPartInfo (int row)
+{
+   if (job_ || row < 0 || row >= static_cast<int> (parts_.size ())) {
+      if (row < 0) {
+         statusBar ()->showMessage (T ("Select a part in the list"), 4000);
+      }
+      return;
+   }
+   PartInfoDialog dialog (partInfoInput (row), this);
+   if (dialog.exec () == QDialog::Accepted && dialog.chosenQuantity () > 0) {
+      parts_[static_cast<size_t> (row)].copies = std::clamp (dialog.chosenQuantity (), 1, 9999);
+      refreshParts ();
+      table_->selectRow (row);
+      updateResultPanel ();
+      statusBar ()->showMessage (T ("“%1”: %2 copies").arg (QString::fromStdString (parts_[static_cast<size_t> (row)].id)).arg (parts_[static_cast<size_t> (row)].copies), 5000);
+   }
+}
+
 void MainWindow::showPartsMenu (const QPoint &pos)
 {
    const int row = table_->rowAt (pos.y ());
@@ -2653,6 +2680,7 @@ void MainWindow::showPartsMenu (const QPoint &pos)
    }
    table_->selectRow (row);
    QMenu menu (this);
+   menu.addAction (Theme::icon (QStringLiteral ("dims")), T ("Details and how many fit…"), this, [this, row] { showPartInfo (row); });
    menu.addAction (Theme::icon (QStringLiteral ("edit")), T ("Edit…"), this, [this, row] { editPart (row); });
    if (manualMode_) {
       menu.addAction (Theme::icon (QStringLiteral ("target")), T ("Place on the sheet"), this, &MainWindow::onPlaceSelected);
@@ -2752,6 +2780,7 @@ void MainWindow::updatePartButtons ()
    editAction_->setEnabled (idle && selected);
    removeAction_->setEnabled (idle && selected);
    mirrorAction_->setEnabled (idle && selected);
+   partInfoAction_->setEnabled (idle && selected);
    if (fillAction_) {
       fillAction_->setEnabled (idle && selected);
    }
@@ -3530,7 +3559,7 @@ void MainWindow::updateCutPanel ()
       out << params.feed << params.rapid << params.pierceSeconds << params.leadIn << params.costPerHour << params.kerf << params.tabs
           << params.tabWidth << params.tabMinSize << static_cast<int> (machine_.kind) << remnant_ << spacing_->value () << mark_ << markBends_ << skeleton_ << skeletonStep_
           << params.markFeed << params.markPower << static_cast<int> (params.order) << params.commonLine << params.sheetChange
-          << params.markHolesBelow << params.overcut
+          << params.markHolesBelow << params.overcut << params.entryOnEdges
           << machine_.name << machine_.post; // both are named in the summary
    }
    const std::vector<double> remnants = remnant_ ? remnantCuts () : std::vector<double> ();
@@ -3823,6 +3852,7 @@ std::vector<MachineResult> MainWindow::compareMachines () const
       p.commonLine = job.commonLine;
       p.markHolesBelow = r.current ? p.markHolesBelow : job.markHolesBelow;
       p.overcut = r.current ? p.overcut : job.overcut;
+      p.entryOnEdges = r.current ? p.entryOnEdges : job.entryOnEdges;
       p.leadIn = std::max (0.0, std::min (p.leadIn, spacing_->value ()));
       r.machine.params = p;
       // Changing sheets takes the same whatever the machine: the job's own value for all.
@@ -4898,7 +4928,7 @@ void MainWindow::arrangeMenus ()
    add (edit, {undoAction_, redoAction_});
 
    QMenu *parts = bar->addMenu (T ("&Parts"));
-   add (parts, {drawAction_, libraryAction_, textAction_, imageAction_, nullptr, editAction_, mirrorAction_, removeAction_, nullptr, clearAction_});
+   add (parts, {drawAction_, libraryAction_, textAction_, imageAction_, nullptr, partInfoAction_, editAction_, mirrorAction_, removeAction_, nullptr, clearAction_});
 
    QMenu *place = bar->addMenu (T ("&Placement"));
    stockAction_ = new QAction (T ("Sheet and remnant &stock…"), this);

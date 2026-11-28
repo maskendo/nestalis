@@ -413,6 +413,33 @@ TEST (CutPlanner, OvercutGoesPastTheEntryPoint)
    EXPECT_NEAR (CutPlanner::plan ({square (10, 10, 50)}, params).contours[0].length, a.length + 50.0, 1e-9);
 }
 
+TEST (CutPlanner, EntryOnEdgesAvoidsTheCorners)
+{
+   CutParams params;
+   params.leadIn = 2.0;
+   const CutSheetPlan corner = CutPlanner::plan ({square (10, 10, 50)}, params);
+   params.entryOnEdges = true;
+   const CutSheetPlan edge = CutPlanner::plan ({square (10, 10, 50)}, params);
+   ASSERT_EQ (corner.contours.size (), 1u);
+   ASSERT_EQ (edge.contours.size (), 1u);
+   const CutPoint at = corner.contours[0].path[1], mid = edge.contours[0].path[1];
+   // as usual: a corner; now: the middle of a side
+   EXPECT_TRUE ((std::fabs (at.x - 10) < 1e-6 || std::fabs (at.x - 60) < 1e-6) && (std::fabs (at.y - 10) < 1e-6 || std::fabs (at.y - 60) < 1e-6));
+   const bool onSide = ((std::fabs (mid.x - 10) < 1e-6 || std::fabs (mid.x - 60) < 1e-6) && std::fabs (mid.y - 35) < 1e-6)
+                       || ((std::fabs (mid.y - 10) < 1e-6 || std::fabs (mid.y - 60) < 1e-6) && std::fabs (mid.x - 35) < 1e-6);
+   EXPECT_TRUE (onSide) << mid.x << ", " << mid.y;
+   // the same contour, closed where it went in, and the lead-in square to the side
+   EXPECT_NEAR (edge.contours[0].length, corner.contours[0].length, 1e-6);
+   const CutPoint &last = edge.contours[0].path.back (), &pierce = edge.contours[0].path[0];
+   EXPECT_NEAR (std::hypot (last.x - mid.x, last.y - mid.y), 0.0, 1e-9);
+   EXPECT_NEAR (std::hypot (pierce.x - mid.x, pierce.y - mid.y), 2.0, 1e-6);
+   EXPECT_TRUE (std::fabs (pierce.x - mid.x) < 1e-6 || std::fabs (pierce.y - mid.y) < 1e-6);
+   // a small part with no side long enough is entered as usual
+   const CutSheetPlan tiny = CutPlanner::plan ({square (10, 10, 3)}, params);
+   ASSERT_EQ (tiny.contours.size (), 1u);
+   EXPECT_EQ (tiny.contours[0].path.size (), corner.contours[0].path.size ());
+}
+
 TEST (CutPlanner, ColumnsGoFromLeftToRight)
 {
    using namespace nestalis;

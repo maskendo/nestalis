@@ -26,6 +26,8 @@
 #include "JobDialog.hpp"
 #include "Stock.hpp"
 #include "SheetCompare.hpp"
+#include "PartInfo.hpp"
+#include <QCheckBox>
 #include "PartIo.hpp"
 #include "MachineCompare.hpp"
 #include "nestalis/ProgramReader.hpp"
@@ -1348,6 +1350,111 @@ static void improvements (MainWindow &w)
 }
 
 // ---- the skeleton cut up after the parts, and rotations every 15°
+// ---- the details of a part, how many fit on one sheet; entering contours on their sides
+static void partDetails (MainWindow &w)
+{
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   w.loadDemo (1);
+   pump (200);
+   CHECK (!w.partList ().empty ());
+   if (w.partList ().empty ()) return;
+   const Part part = w.partList ()[0];
+   const PartInfoInput in = w.partInfoInput (0);
+   const PartFigures f = PartInfoDialog::figures (in);
+   std::printf ("details: %s %.1f x %.1f mm, %.0f mm2, cut %.0f mm, %d pierces, %.3f kg, %.2f s\n", part.id.c_str (), f.width, f.height, f.area, f.cutLength, f.contours, f.kg, f.cutSeconds);
+   CHECK (f.width > 0 && f.height > 0 && f.area > 0 && f.area <= f.width * f.height + 1e-6);
+   CHECK (f.cutLength > 2.0 * (f.width + f.height) - 1e-6 || f.contours > 0); // at least the outline
+   CHECK (f.contours == 1 + int (part.shape.holes.size ()));
+   CHECK (f.kg > 0 && f.cutSeconds > 0);
+   {
+      PartInfoDialog dlg (in, &w);
+      dlg.resize (760, 640);
+      dlg.show ();
+      pump (100);
+      const int n = dlg.computePerSheet ();
+      pump (100);
+      std::printf ("details: %d per sheet, %.1f %% of it\n", n, dlg.sheetUtilisation () * 100.0);
+      CHECK (n > 0 && dlg.perSheet () == n && dlg.sheetUtilisation () > 0.0 && dlg.sheetUtilisation () <= 1.0);
+      // never more than the sheet holds by area
+      CHECK (n * f.area <= 1000.0 * 600.0);
+      bool button = false;
+      for (auto *b : dlg.findChildren<QPushButton *> ()) {
+         if (b->text ().contains (QString::number (n))) {
+            button = true;
+            b->click ();
+         }
+      }
+      CHECK (button);
+      pump (50);
+      CHECK (dlg.result () == QDialog::Accepted && dlg.chosenQuantity () == n);
+      dlg.show ();
+      pump (50);
+      dlg.grab ().save ("ui_70_part_details.png");
+      dlg.close ();
+   }
+   // A part too big for the sheet: none fit.
+   {
+      PartInfoInput big = in;
+      const i64 side = static_cast<i64> (50.0 * Config::SCALE);
+      big.bin.boundary.outer = {{0, 0}, {side, 0}, {side, side}, {0, side}, {0, 0}};
+      PartInfoDialog dlg (big, &w);
+      CHECK (dlg.computePerSheet () == 0);
+   }
+   // Enter every contour in the middle of a side: the same contours, no entry at a corner.
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.setOptimiseSeconds (0);
+   w.startNesting ();
+   for (int k = 0; k < 1200 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   CHECK (done);
+   pump (200);
+   auto entries = [&] {
+      std::vector<nestalis::CutPoint> e;
+      for (const auto &plan : w.cutPlan ())
+         for (const auto &c : plan.contours) if (c.item >= 0 && c.path.size () > 2) e.push_back (c.path[1]);
+      return e;
+   };
+   MachineProfile m = w.machine ();
+   const bool was = m.params.entryOnEdges;
+   m.params.entryOnEdges = false;
+   w.setMachine (m);
+   pump (200);
+   const auto before = entries ();
+   double lengthBefore = 0;
+   for (const auto &plan : w.cutPlan ()) lengthBefore += plan.cutLength;
+   m.params.entryOnEdges = true;
+   w.setMachine (m);
+   pump (200);
+   const auto after = entries ();
+   double lengthAfter = 0;
+   for (const auto &plan : w.cutPlan ()) lengthAfter += plan.cutLength;
+   int moved = 0;
+   for (size_t i = 0; i < std::min (before.size (), after.size ()); ++i)
+      moved += std::hypot (before[i].x - after[i].x, before[i].y - after[i].y) > 0.5;
+   std::printf ("entry on sides: %d of %d entries moved, cut %.0f -> %.0f mm\n", moved, int (after.size ()), lengthBefore, lengthAfter);
+   CHECK (before.size () == after.size () && moved > 0);
+   CHECK (std::abs (lengthAfter - lengthBefore) < 0.01 * lengthBefore + 1.0);
+   w.setCutPathVisible (true);
+   pump (100);
+   w.view ()->fitInView (QRectF (0, 0, 420, 260), Qt::KeepAspectRatio);
+   pump (150);
+   w.grab ().save ("ui_71_entry_on_sides.png");
+   w.view ()->fitAll ();
+   w.setCutPathVisible (false);
+   {
+      MachineDialog dlg (w.machine (), &w);
+      bool box = false;
+      for (auto *c : dlg.findChildren<QCheckBox *> ()) box |= c->isChecked () && c->text ().contains (QString::fromUtf8 ("esquina"));
+      CHECK (box);
+      CHECK (dlg.profile ().params.entryOnEdges);
+   }
+   m.params.entryOnEdges = was;
+   w.setMachine (m);
+   pump (100);
+}
+
 static void skeletonAndRotations (MainWindow &w)
 {
    auto nest = [&] {
@@ -1921,6 +2028,11 @@ int main (int argc, char **argv)
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
+   if (qEnvironmentVariableIsSet ("FEATURES_ONLY")) { // the newest features alone, for a quick check
+      partDetails (w);
+      std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+      return fails ? 1 : 0;
+   }
    if (qEnvironmentVariableIsSet ("SCREENS_ONLY")) {
       screens (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
@@ -1945,6 +2057,7 @@ int main (int argc, char **argv)
       improvements (w);
       damagedFiles (w);
       skeletonAndRotations (w);
+      partDetails (w);
       bendLines (w);
       sheetFormats (w);
       fillers (w);
@@ -3087,6 +3200,7 @@ int main (int argc, char **argv)
 
    screens (w);
    skeletonAndRotations (w);
+   partDetails (w);
    bendLines (w);
    sheetFormats (w);
    fillers (w);
