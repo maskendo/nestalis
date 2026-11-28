@@ -102,17 +102,18 @@ Doxygen e ImageMagick son opcionales.
 
 ## Aplicación de escritorio
 
-La ventana se lee de izquierda a derecha, sigue el orden del trabajo y cabe en una pantalla (desde 1366 × 720 no hay que hacer scroll). Cada bloque lleva un número:
+La ventana se lee de izquierda a derecha, sigue el orden del trabajo y cabe en una pantalla (desde 1440 × 900 no hay que hacer scroll). Cada bloque lleva un número:
 
 | Zona | Bloque | Qué se hace |
 |---|---|---|
 | Izquierda | **1 · Piezas** | Lo que quieres cortar. **Añadir** (el botón azul) trae piezas de todas las formas: archivos, biblioteca, dibujo, texto, imagen, lista de piezas. |
-| Centro | Vista | Las chapas tal como quedan, en los dos modos. Debajo, las **cifras del trabajo**: piezas, chapas, densidad, tiempo de máquina, coste, entradas y a qué hora terminaría empezando ahora, y el botón **Informe**. |
+| Centro | Vista | Las chapas tal como quedan, en los dos modos. Debajo, las **cifras del trabajo**: piezas, chapas, densidad, tiempo de máquina, coste, entradas y a qué hora terminaría empezando ahora. |
 | Derecha | **2 · Chapa** | Formato, medida, borde y separación; los botones de **almacén** y **comparar formatos** en su título. |
 | | **3 · Colocación** | **Automática** o **Manual** (el interruptor está en su título), giros, tiempo de optimización y **Anidar**. |
-| | **4 · Corte** | La **máquina** (un clic para ajustarla), el orden de corte y las opciones como fichas: ruta, línea de retal, números, plegado, línea común. **Simular** en su título. |
+| | **4 · Corte** | La **máquina** (un clic para ajustarla), el orden de corte y las opciones como fichas: ruta, línea de retal, números, plegado, línea común, esqueleto. **Simular** en su título. |
+| | **Informe del resultado** | Un botón bajo el corte: despliega sobre la vista el resultado con palabras. |
 
-**Informe** (F7, Ver › Informe del resultado, o un clic en cualquier cifra) despliega sobre la vista el resultado con palabras: retal, avisos, metros de corte, programas y el tiempo de máquina de cada chapa, con **Exportar** en su título. Cuando hay algo que mirar (piezas que no caben, solapes, un anidado desactualizado) el botón se pone naranja y la cifra de piezas muestra «475 / 486». Los bloques de la derecha se pliegan con un clic en su nombre (se recuerda), para pantallas pequeñas: desde 1366 × 720 cabe todo. La marca está a la izquierda de la barra de menús y **Buscar una función** (Ctrl+K) a su derecha. Lo que ya está en el ribbon no se repite en los bloques: las exportaciones, los documentos, el G-code y el envío están en el ribbon (y en **Exportar** del informe).
+**Informe del resultado** (el botón bajo Corte, F7, Ver › Informe del resultado, o un clic en cualquier cifra) despliega sobre la vista el resultado con palabras: retal, avisos, metros de corte, programas y el tiempo de máquina de cada chapa, con **Exportar** en su título. Cuando hay algo que mirar (piezas que no caben, solapes, un anidado desactualizado) el botón se pone naranja («Hay algo que mirar») y la cifra de piezas muestra «475 / 486». Los bloques de la derecha se pliegan con un clic en su nombre (se recuerda), para pantallas pequeñas (en una de 768 píxeles de alto, pliega uno). La marca está a la izquierda de la barra de menús y **Buscar una función** (Ctrl+K) a su derecha. Lo que ya está en el ribbon no se repite en los bloques: las exportaciones, los documentos, el G-code y el envío están en el ribbon (y en **Exportar** del informe).
 
 Entre los menús y la ventana hay una **barra de herramientas (ribbon)** con lo más usado, en grupos que siguen el mismo orden de trabajo:
 
@@ -240,7 +241,7 @@ Se puede cambiar en cualquier momento y en los dos modos. En modo manual las pie
 
 ### 3 · Colocación
 
-**Automática.** Eliges los giros permitidos y el tiempo de optimización y pulsas **Anidar** (F5). El primer anidado (también con «Sin optimizar») prueba tres maneras a la vez: cada pieza girada como mejor encaja en ese momento, todas como están dibujadas y todas giradas 90°, y se queda con la mejor. Así, ocho placas de 400 × 250 en chapa de 1000 × 600 salen en dos chapas de cuatro, y no en tres de tres puestas de pie. El primer anidado aparece enseguida y se va sustituyendo por otros mejores; **Detener** se queda con el mejor hasta ese momento. Si después cambias la lista o la chapa, el informe avisa de que el anidado ya no corresponde. Si habías retocado la colocación a mano, se pide confirmación antes de sustituirla.
+**Automática.** Eliges los giros permitidos (ninguno, 0° y 180°, cada 90°, cada 45° o **cada 15°** para piezas irregulares: más apretado y más lento) y el tiempo de optimización y pulsas **Anidar** (F5). El primer anidado (también con «Sin optimizar») prueba tres maneras a la vez: cada pieza girada como mejor encaja en ese momento, todas como están dibujadas y todas giradas 90°, y se queda con la mejor. Así, ocho placas de 400 × 250 en chapa de 1000 × 600 salen en dos chapas de cuatro, y no en tres de tres puestas de pie. El primer anidado aparece enseguida y se va sustituyendo por otros mejores; **Detener** se queda con el mejor hasta ese momento. Si después cambias la lista o la chapa, el informe avisa de que el anidado ya no corresponde. Si habías retocado la colocación a mano, se pide confirmación antes de sustituirla.
 
 **Manual (mecanizado).** Parte de lo que haya en pantalla: el último anidado o una chapa vacía. Ctrl+1 y Ctrl+2 cambian de modo, y el cambio no borra nada.
 
@@ -322,6 +323,7 @@ Con piezas en la chapa (del anidado o colocadas a mano), el programa calcula có
   - la cuchilla, una hoja que apunta hacia donde avanza, sin chispas.
 
   Cuando una chapa termina, la máquina pasa a la siguiente.
+- **Trocear el esqueleto** (Corte › *Trocear el esqueleto*, Ctrl+Mayús+X, o la ficha *Esqueleto*; el tamaño de los trozos en Corte › *Trozos del esqueleto* o con clic derecho en la ficha: de 150 a 1000 mm). Después de las piezas, el esqueleto que queda de la chapa se corta en trozos, para sacarlo de la mesa a mano o que caiga entre las lamas, en lugar de una rejilla grande y cortante. Son líneas rectas en los dos sentidos que se paran antes de cada pieza (a media separación, o al ancho de corte si es mayor) y nunca cruzan el retal (llegan hasta la línea de retal, o hasta las piezas). Cada trozo es un corte con su perforación, y entra en el tiempo, el coste, la simulación y el programa («troceado del esqueleto» en los comentarios, capa SKELETON en el DXF por chapa). Se guarda en el proyecto.
 - **Línea de retal** (Ctrl+Mayús+R, o el botón Retal). En cada chapa donde sobran al menos 50 mm, marca el retal aprovechable (en verde rayado, con su tamaño) y añade al final del trabajo un corte recto de borde a borde que lo separa. La línea queda tan lejos de las piezas como la separación entre ellas, y nunca más cerca que el ancho de corte. El corte entra en el tiempo, el coste, la simulación y el G-code (comentado como «linea de retal»). También va en el DXF, en la capa REMNANT. El bloque Resultado dice siempre cuánto retal queda en la última chapa, aunque la línea esté desactivada.
 - **Líneas de plegado** (Corte › *Grabar las líneas de plegado*, activado de entrada). Las líneas de plegado y de marcado que trae una pieza de su DXF se graban antes de cortar, a la potencia y velocidad de grabado y en la misma pasada que los números, para que el de la plegadora las encuentre en la pieza. Giran y se mueven con la pieza, se ven discontinuas en la vista y en rojo en la hoja de taller, van al DXF exportado en la capa BEND, y se guardan en el proyecto, en la lista de piezas SVG y en las piezas simétricas.
 - **Grabar el número de cada pieza** (Ctrl+Mayús+G, o el botón Grabar). Antes de cortar nada, con la chapa aún entera, la máquina graba en cada pieza su número: el mismo de la hoja de taller y de las etiquetas.

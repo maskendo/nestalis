@@ -179,6 +179,7 @@ std::string PostProcessor::write (const std::vector<CutSheetPlan> &sheets, const
       dxf.addLayer ("HOLES", 4);
       dxf.addLayer ("ENGRAVING", 3);
       dxf.addLayer ("REMNANT", 1);
+      dxf.addLayer ("SKELETON", 6);
       auto xy = [&] (const CutPoint &p) {
          const CutPoint m = machine (p);
          return std::make_pair (m.x, m.y);
@@ -204,7 +205,7 @@ std::string PostProcessor::write (const std::vector<CutSheetPlan> &sheets, const
                for (const CutPoint &p : c.path) {
                   pts.push_back (xy (p));
                }
-               dxf.addPolyline ("REMNANT", pts, false);
+               dxf.addPolyline (c.item == -2 ? "SKELETON" : "REMNANT", pts, false);
                continue;
             }
             const size_t first = c.path.size () > 3 ? 1 : 0; // after the lead-in
@@ -409,7 +410,9 @@ std::string PostProcessor::write (const std::vector<CutSheetPlan> &sheets, const
          if (names && s < names->size () && c.item >= 0 && static_cast<size_t> (c.item) < (*names)[s].size ()) {
             name = (*names)[s][static_cast<size_t> (c.item)];
          }
-         note (c.item < 0 ? say ("remnant line") : name + (c.hole < 0 ? say (", contour") : say (", hole %1", {std::to_string (c.hole + 1)})));
+         note (c.item == -2  ? say ("skeleton cut")
+               : c.item < 0 ? say ("remnant line")
+                            : name + (c.hole < 0 ? say (", contour") : say (", hole %1", {std::to_string (c.hole + 1)})));
          code (G0 + " " + xy (c.path[0]));
          down (true);
          if (machineKerf) {

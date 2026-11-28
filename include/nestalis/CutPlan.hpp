@@ -60,7 +60,9 @@ struct CutPoint {
 
 /// One closed contour, cut in one go.
 struct NESTALIS_API CutContour {
-   int item {-1}; ///< Index of the part in the input; -1 for a straight separating cut (CutPlanner::appendLine).
+   /// Index of the part in the input; -1 for a straight separating cut (CutPlanner::appendLine),
+   /// -2 for a cut that chops up the skeleton (CutPlanner::skeletonCuts).
+   int item {-1};
    int hole {-1}; ///< -1 for the outline of the part, else the index of the hole.
    /// Pierce point (start of the lead-in), the contour all the way round, back to where it entered.
    std::vector<CutPoint> path;
@@ -140,7 +142,19 @@ struct NESTALIS_API CutPlanner {
     */
    static void prependMarks (CutSheetPlan &plan, std::vector<std::vector<CutPoint>> strokes, const CutParams &params, CutPoint start = {});
 
-   static void appendLine (CutSheetPlan &plan, CutPoint a, CutPoint b, const CutParams &params, CutPoint start = {});
+   static void appendLine (CutSheetPlan &plan, CutPoint a, CutPoint b, const CutParams &params, CutPoint start = {}, int item = -1);
+
+   /**
+    * Cuts that chop the skeleton (what is left of the sheet once the parts are out) into pieces
+    * no bigger than @p step × @p step mm, so it can be taken off the table by hand or falls
+    * through the slats, instead of one big sharp frame. Lines every @p step mm across @p area
+    * (internal units, sheet coordinates), both ways, that stop @p clearance mm short of every
+    * part (its outline; holes are scrap of their own). Pieces shorter than 10 mm are left out.
+    * The segments come in mm, in a back-and-forth order line by line, ready for appendLine
+    * (item -2).
+    */
+   static std::vector<std::pair<CutPoint, CutPoint>> skeletonCuts (const std::vector<Polygon> &parts, const Box &area, double step,
+                                                                    double clearance);
 
    /**
     * G-code (RS-274: mm, absolute coordinates) for one or more sheets, with a programme stop

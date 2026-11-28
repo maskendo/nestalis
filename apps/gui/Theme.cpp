@@ -470,6 +470,17 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       if (name == QLatin1String ("sheet-add")) {
          line (12, 8.5, 12, 15.5);
       }
+   } else if (name == QLatin1String ("skeleton")) {
+      // A sheet with two holes where parts were, cut up by a dashed grid.
+      poly ({{3.5, 4.5}, {20.5, 4.5}, {20.5, 19.5}, {3.5, 19.5}, {3.5, 4.5}});
+      p.drawRoundedRect (QRectF (6, 7, 4.5, 4.5), 1, 1);
+      p.drawRoundedRect (QRectF (13.5, 12.5, 4.5, 4.5), 1, 1);
+      QPen dash = p.pen ();
+      dash.setStyle (Qt::DashLine);
+      dash.setDashPattern ({1.5, 1.5});
+      p.setPen (dash);
+      line (12, 4.5, 12, 19.5);
+      line (3.5, 12, 20.5, 12);
    } else if (name == QLatin1String ("close")) {
       line (7, 7, 17, 17);
       line (17, 7, 7, 17);

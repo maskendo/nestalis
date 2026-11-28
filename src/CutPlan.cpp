@@ -684,7 +684,82 @@ void CutPlanner::prependMarks (CutSheetPlan &plan, std::vector<std::vector<CutPo
    plan.seconds = t;
 }
 
-void CutPlanner::appendLine (CutSheetPlan &plan, CutPoint a, CutPoint b, const CutParams &params, CutPoint start)
+std::vector<std::pair<CutPoint, CutPoint>> CutPlanner::skeletonCuts (const std::vector<Polygon> &parts, const Box &area, double step,
+                                                                     double clearance)
+{
+   std::vector<std::pair<CutPoint, CutPoint>> out;
+   if (!(step > 0.0) || area.max_x <= area.min_x || area.max_y <= area.min_y) {
+      return out;
+   }
+   const double S = static_cast<double> (Config::SCALE);
+   const i64 stepI = static_cast<i64> (std::llround (std::max (step, 20.0) * S));
+   // What the lines must keep off: every outline, grown by the clearance.
+   Clipper2Lib::Paths64 outlines;
+   for (const Polygon &p : parts) {
+      Clipper2Lib::Path64 ring;
+      for (const Point &q : p.outer) {
+         ring.emplace_back (q.x, q.y);
+      }
+      if (ring.size () >= 3) {
+         outlines.push_back (std::move (ring));
+      }
+   }
+   const Clipper2Lib::Paths64 keepOff = clearance > 0.0 ? Clipper2Lib::InflatePaths (outlines, clearance * S, Clipper2Lib::JoinType::Round, Clipper2Lib::EndType::Polygon)
+                                                        : Clipper2Lib::Union (outlines, Clipper2Lib::FillRule::NonZero);
+   const auto chop = [&] (bool vertical) {
+      std::vector<Clipper2Lib::Path64> lines;
+      if (vertical) {
+         for (i64 x = area.min_x + stepI; x < area.max_x; x += stepI) {
+            lines.push_back ({{x, area.min_y}, {x, area.max_y}});
+         }
+      } else {
+         for (i64 y = area.min_y + stepI; y < area.max_y; y += stepI) {
+            lines.push_back ({{area.min_x, y}, {area.max_x, y}});
+         }
+      }
+      bool forward = true;
+      for (const Clipper2Lib::Path64 &line : lines) {
+         Clipper2Lib::Clipper64 c;
+         c.AddOpenSubject ({line});
+         c.AddClip (keepOff);
+         Clipper2Lib::Paths64 closed, open;
+         c.Execute (Clipper2Lib::ClipType::Difference, Clipper2Lib::FillRule::NonZero, closed, open);
+         std::vector<std::pair<CutPoint, CutPoint>> pieces;
+         for (const Clipper2Lib::Path64 &seg : open) {
+            if (seg.size () < 2) {
+               continue;
+            }
+            // The two ends of the piece (a clipped straight line stays straight).
+            auto lo = seg.front (), hi = seg.front ();
+            for (const auto &q : seg) {
+               if (vertical ? q.y < lo.y : q.x < lo.x) lo = q;
+               if (vertical ? q.y > hi.y : q.x > hi.x) hi = q;
+            }
+            const CutPoint a {static_cast<double> (lo.x) / S, static_cast<double> (lo.y) / S};
+            const CutPoint b {static_cast<double> (hi.x) / S, static_cast<double> (hi.y) / S};
+            if (std::hypot (b.x - a.x, b.y - a.y) >= 10.0) {
+               pieces.emplace_back (a, b);
+            }
+         }
+         std::sort (pieces.begin (), pieces.end (), [vertical] (const auto &p, const auto &q) {
+            return vertical ? p.first.y < q.first.y : p.first.x < q.first.x;
+         });
+         if (!forward) {
+            std::reverse (pieces.begin (), pieces.end ());
+            for (auto &p : pieces) {
+               std::swap (p.first, p.second);
+            }
+         }
+         out.insert (out.end (), pieces.begin (), pieces.end ());
+         forward = !forward; // back and forth: less travel
+      }
+   };
+   chop (true);
+   chop (false);
+   return out;
+}
+
+void CutPlanner::appendLine (CutSheetPlan &plan, CutPoint a, CutPoint b, const CutParams &params, CutPoint start, int item)
 {
    // The trip home comes off; it goes back on after the line.
    if (!plan.steps.empty () && plan.steps.back ().contour == -1 && plan.steps.back ().kind == CutStep::Rapid) {
@@ -712,7 +787,7 @@ void CutPlanner::appendLine (CutSheetPlan &plan, CutPoint a, CutPoint b, const C
    const double length = dist (a, b);
    addStep (CutStep::Cut, a, b, length * cutPerMm, index);
    CutContour c;
-   c.item = -1;
+   c.item = item;
    c.path = {a, b};
    c.cutting = {0, 1};
    c.length = length;

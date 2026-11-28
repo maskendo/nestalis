@@ -1642,3 +1642,16 @@ Report	Informe	Bericht	Rapport	报告
 Result &report	&Informe del resultado	E&rgebnisbericht	&Rapport du résultat	结果报告(&R)
 What the nesting and the cut say: remnant, warnings, metres, programs and the time of each sheet (F7)	Lo que dicen el anidado y el corte: retal, avisos, metros, programas y el tiempo de cada chapa (F7)	Was Verschachtelung und Schnitt sagen: Reststück, Hinweise, Meter, Programme und die Zeit jedes Blechs (F7)	Ce que disent l’imbrication et la découpe : chute, avertissements, mètres, programmes et le temps de chaque tôle (F7)	排样与切割的说明：余料、警告、米数、程序以及每张板的时间（F7）
 Close the report (F7)	Cerrar el informe (F7)	Bericht schließen (F7)	Fermer le rapport (F7)	关闭报告（F7）
+Every 15° (irregular parts)	Cada 15° (piezas irregulares)	Alle 15° (unregelmäßige Teile)	Tous les 15° (pièces irrégulières)	每 15°（不规则零件）
+24 angles: tighter for odd shapes, slower to nest	24 ángulos: más apretado con formas raras, más lento de anidar	24 Winkel: dichter bei ungewöhnlichen Formen, langsamer zu verschachteln	24 angles : plus serré pour les formes irrégulières, plus lent à imbriquer	24 个角度：不规则形状排得更紧，但排样更慢
+Cut up the &skeleton	&Trocear el esqueleto	&Skelett zerteilen	Découper le &squelette	切碎余料骨架(&S)
+After the parts, cuts the leftover frame of the sheet into pieces, so it comes off the table by hand or falls through the slats (the remnant is kept whole)	Después de las piezas, corta en trozos el esqueleto que queda de la chapa, para sacarlo de la mesa a mano o que caiga entre las lamas (el retal se queda entero)	Schneidet nach den Teilen das übrige Blechskelett in Stücke, damit es von Hand vom Tisch kommt oder durch die Auflageleisten fällt (das Reststück bleibt ganz)	Après les pièces, découpe en morceaux le squelette restant de la tôle, pour le retirer de la table à la main ou qu’il tombe entre les lattes (la chute reste entière)	零件切完后把板材剩余骨架切成小块，便于手动取下或从支撑条间落下（余料保持完整）
+Skeleton cut up: %1 cuts, %2 m, in pieces of %3 mm	Esqueleto troceado: %1 cortes, %2 m, en trozos de %3 mm	Skelett zerteilt: %1 Schnitte, %2 m, in Stücken von %3 mm	Squelette découpé : %1 coupes, %2 m, en morceaux de %3 mm	骨架切碎：%1 刀，%2 米，每块 %3 mm
+Skeleton %1	Esqueleto %1	Skelett %1	Squelette %1	骨架 %1
+Skeleton	Esqueleto	Skelett	Squelette	骨架
+S&keleton pieces	&Trozos del esqueleto	Ske&lettstücke	Morceaux du s&quelette	骨架块大小(&K)
+%1 × %1 mm	%1 × %1 mm	%1 × %1 mm	%1 × %1 mm	%1 × %1 mm
+Result report	Informe del resultado	Ergebnisbericht	Rapport du résultat	结果报告
+Something needs a look	Hay algo que mirar	Etwas sollte geprüft werden	Quelque chose demande votre attention	有需要查看的内容
+Remnant, metres, programs and time per sheet	Retal, metros, programas y tiempo por chapa	Reststück, Meter, Programme und Zeit pro Blech	Chute, mètres, programmes et temps par tôle	余料、米数、程序和每张板的时间
+skeleton cut	troceado del esqueleto	Skelettschnitt	decoupe du squelette	skeleton cut

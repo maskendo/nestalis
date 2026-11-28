@@ -2,7 +2,7 @@
 
 ## 0.2.0 · English base
 
-- **A new window**: it fits on one screen (nothing scrolls from 1366 × 720 up). The figures of the job (parts, sheets, density, machine time, cost, pierces, finish time) are a bar under the view; the right column keeps Sheet, Placement (with the Automatic / Manual switch in its title) and Cut (the machine, the order and the options as chips). The result in words is a **Report** that unfolds over the view (F7, or a click on a figure), with Export; its button turns orange when something needs a look. **Add** gathers every way of bringing parts in. The brand and **Find a function** (Ctrl+K) are in the menu bar. The blocks fold with a click on their name. What the ribbon already has is not repeated. The previous window is kept in git as the tag `v0.2.0-before-redesign`.
+- **A new window**: it fits on one screen (nothing scrolls from 1440 × 900 up). The figures of the job (parts, sheets, density, machine time, cost, pierces, finish time) are a bar under the view; the right column keeps Sheet, Placement (with the Automatic / Manual switch in its title) and Cut (the machine, the order and the options as chips). The result in words is a **Result report** that unfolds over the view from a button under Cut (F7, or a click on a figure), with Export; the button turns orange when something needs a look. **Add** gathers every way of bringing parts in. The brand and **Find a function** (Ctrl+K) are in the menu bar. The blocks fold with a click on their name. What the ribbon already has is not repeated. The previous window is kept in git as the tag `v0.2.0-before-redesign`.
 
 - The program, its engine, the examples, the documentation and the tooling are now written in **English**; Spanish, German, French and Chinese are translations (`apps/gui/i18n/translations.tsv`, columns `en es de fr zh`). The first start uses the system's language if it is one of those five, otherwise English.
 - Names saved by earlier versions in Spanish (typical machines, materials, postprocessors) are still recognised and shown in the language of the interface. Project files, the job log and the stock open as before.
@@ -12,6 +12,8 @@
 - Command line: the summary is `<name>_summary.json`, with the keys `input`, `machine`, `postprocessor`, `partsRequested`, `partsPlaced`, `sheets`, `utilization`, `machineSeconds`, `machineCost` and `files`.
 - Application checks: `CONNECTION_ONLY`, `CHECK_LANGUAGE`, `MAKE_EXAMPLES`; they end with `RESULT: all correct`.
 - The Spanish manual is in `docs/README.es.md`.
+- **Skeleton cut**: after the parts, the leftover frame of the sheet is cut into pieces of 150 to 1000 mm (lines both ways that keep clear of the parts and of the remnant), so it comes off the table by hand. Engine: `CutPlanner::skeletonCuts`.
+- **Rotations every 15°** for irregular parts (24 angles).
 - **Filler parts**: marked in the list (or with a `Filler` column in the CSV part list), they go only into the space the other parts leave, as many as fit, and never open a sheet. Engine: `Part::filler`, `Solution::fillersLeft`.
 - **Compare sheet formats**: the job nested on every commercial format and on the stock's sheets and remnants of its material, compared by sheets, utilisation and the cost of the material; "Use this sheet".
 - **Bend lines**: lines on a bend or marking layer of the DXF stay on their part (`Part::marks`) and are engraved before cutting; drawn in the view and on the shop sheet, exported on the layer BEND, kept in projects and part lists. The DXF example has one.

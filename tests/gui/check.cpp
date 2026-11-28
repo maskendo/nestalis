@@ -1347,6 +1347,95 @@ static void improvements (MainWindow &w)
    }
 }
 
+// ---- the skeleton cut up after the parts, and rotations every 15°
+static void skeletonAndRotations (MainWindow &w)
+{
+   auto nest = [&] {
+      bool done = false;
+      auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+      w.setOptimiseSeconds (0);
+      w.startNesting ();
+      for (int k = 0; k < 1200 && !done; ++k) pump (50);
+      QObject::disconnect (conn);
+      return done;
+   };
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   w.loadDemo (1);
+   CHECK (nest ());
+   pump (200);
+   auto skeletonCuts = [&] {
+      int n = 0;
+      for (const auto &plan : w.cutPlan ())
+         for (const auto &c : plan.contours) n += c.item == -2;
+      return n;
+   };
+   CHECK (!w.skeletonCut () && skeletonCuts () == 0);
+   QToolButton *chip = nullptr;
+   for (auto *c : w.findChildren<QToolButton *> ("chip")) if (c->text ().startsWith (QString::fromUtf8 ("Esqueleto"))) chip = c;
+   CHECK (chip != nullptr);
+   if (chip) chip->click ();
+   pump (200);
+   CHECK (w.skeletonCut ());
+   w.setSkeletonCut (true, 300); // the size last chosen is remembered: start from a known one
+   pump (200);
+   const int at300 = skeletonCuts ();
+   std::printf ("skeleton: %d cuts at %.0f mm\n", at300, w.skeletonStep ());
+   CHECK (w.skeletonCut () && at300 > 5);
+   CHECK (chip && chip->isChecked () && chip->text ().contains (QString::number (int (w.skeletonStep ()))));
+   w.setRemnantCut (true);
+   pump (100);
+   w.grab ().save ("ui_69_skeleton.png");
+   {
+      w.setCutPathVisible (true);
+      pump (100);
+      w.view ()->fitInView (QRectF (-10, -10, 1020, 620), Qt::KeepAspectRatio);
+      w.view ()->showSheet (4);
+      pump (150);
+      w.grab ().save ("ui_69b_skeleton_path.png");
+      w.view ()->fitAll ();
+      w.setCutPathVisible (false);
+   }
+   w.setRemnantCut (false);
+   w.setSkeletonCut (true, 150);
+   pump (200);
+   CHECK (skeletonCuts () > at300);
+   const auto progs = w.programs (nestalis::PostProcessor::byId ("iso"));
+   CHECK (!progs.empty () && progs.front ().second.contains ("troceado del esqueleto"));
+   // Kept in the project.
+   CHECK (w.saveProject ("skeleton.nestalis"));
+   CHECK (w.newProject (true));
+   w.setSkeletonCut (false); // like the other cutting options, it stays as it was for a new job
+   CHECK (w.openProject ("skeleton.nestalis"));
+   pump (200);
+   CHECK (w.skeletonCut () && std::abs (w.skeletonStep () - 150.0) < 1e-6 && skeletonCuts () > at300);
+   w.setSkeletonCut (false);
+   pump (100);
+   CHECK (skeletonCuts () == 0);
+   // Rotations every 15°: 24 angles, and the parts still never overlap.
+   QComboBox *rotations = nullptr;
+   for (auto *c : w.findChildren<QComboBox *> ()) if (c->count () == 5 && c->itemText (4).contains ("15")) rotations = c;
+   CHECK (rotations != nullptr);
+   if (rotations) {
+      CHECK (w.newProject (true));
+      std::vector<Part> parts;
+      for (const char *id : {"L_bracket", "T_profile", "Z_profile", "large_bracket"}) {
+         Part p = demoPart (id);
+         p.copies = 3;
+         if (!p.shape.outer.empty ()) parts.push_back (p);
+      }
+      w.addParts (parts, "rot");
+      rotations->setCurrentIndex (4);
+      CHECK (nest ());
+      pump (100);
+      bool odd = false;
+      for (const auto &it : w.manualLayout ().items ()) odd |= std::fmod (it.rotationDeg, 90.0) > 1e-6;
+      std::printf ("rotations every 15: %d parts, some at odd angles: %s\n", int (w.manualLayout ().items ().size ()), odd ? "yes" : "no");
+      CHECK (!w.manualLayout ().items ().empty () && w.manualLayout ().solution ().unplaced.empty ());
+      rotations->setCurrentIndex (2);
+   }
+}
+
 // ---- the window on common screens: everything in view, the right column without a scroll bar
 static void screens (MainWindow &w)
 {
@@ -1382,8 +1471,8 @@ static void screens (MainWindow &w)
    w.resize (1440, 900);
    // The report: from the bar of figures, over the view, and away again.
    {
-      QToolButton *report = nullptr;
-      for (auto *b : w.findChildren<QToolButton *> ("reportButton")) report = b;
+      QPushButton *report = nullptr;
+      for (auto *b : w.findChildren<QPushButton *> ("reportButton")) report = b;
       QFrame *panel = nullptr;
       for (auto *f : w.findChildren<QFrame *> ("reportPanel")) panel = f;
       CHECK (report && panel && !panel->isVisible ());
@@ -1413,8 +1502,8 @@ static void screens (MainWindow &w)
    pump (100);
    // Parts that do not fit: the report button asks to be looked at.
    {
-      QToolButton *report = nullptr;
-      for (auto *b : w.findChildren<QToolButton *> ("reportButton")) report = b;
+      QPushButton *report = nullptr;
+      for (auto *b : w.findChildren<QPushButton *> ("reportButton")) report = b;
       CHECK (report && !report->property ("attention").toBool ());
       w.setSheetSize (300, 200);
       CHECK (nest ());
@@ -1855,6 +1944,7 @@ int main (int argc, char **argv)
       libraryMore (w);
       improvements (w);
       damagedFiles (w);
+      skeletonAndRotations (w);
       bendLines (w);
       sheetFormats (w);
       fillers (w);
@@ -2996,6 +3086,7 @@ int main (int argc, char **argv)
    }
 
    screens (w);
+   skeletonAndRotations (w);
    bendLines (w);
    sheetFormats (w);
    fillers (w);

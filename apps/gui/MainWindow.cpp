@@ -965,17 +965,6 @@ QWidget *MainWindow::buildWorkspace ()
    metric (T ("Pierces"), statPierces_, T ("Pierces: one per contour (each part and each hole)"));
    divider ();
    metric (T ("Finishes"), finishLabel_, T ("If the machine started now and did not stop (sheet changes included)"));
-   // The words behind the figures: a report that unfolds over the view, from the bar.
-   divider ();
-   reportButton_ = new QToolButton;
-   reportButton_->setObjectName (QStringLiteral ("reportButton"));
-   reportButton_->setCheckable (true);
-   reportButton_->setText (T ("Report"));
-   reportButton_->setToolButtonStyle (Qt::ToolButtonTextBesideIcon);
-   reportButton_->setCursor (Qt::PointingHandCursor);
-   reportButton_->setToolTip (T ("What the nesting and the cut say: remnant, warnings, metres, programs and the time of each sheet (F7)"));
-   Theme::setIcon (reportButton_, QStringLiteral ("doc"));
-   kh->addWidget (reportButton_);
    for (QWidget *box : kpi->findChildren<QWidget *> (QString (), Qt::FindDirectChildrenOnly)) {
       if (box->layout () && qobject_cast<QVBoxLayout *> (box->layout ())) {
          box->setCursor (Qt::PointingHandCursor); // a figure opens its report
@@ -1051,7 +1040,6 @@ QWidget *MainWindow::buildWorkspace ()
    shadow->setColor (QColor (0, 0, 0, 110));
    reportPanel_->setGraphicsEffect (shadow);
    reportPanel_->hide ();
-   connect (reportButton_, &QToolButton::toggled, this, &MainWindow::showReport);
 
    // Settings of the simulation, floating over the top right corner of the view.
    simPanel_ = new QFrame (view_);
@@ -1341,6 +1329,8 @@ QWidget *MainWindow::buildSettingsPanel ()
    rotations_->addItem (T ("0° and 180°"));
    rotations_->addItem (T ("0°, 90°, 180°, 270°"));
    rotations_->addItem (T ("Every 45°"));
+   rotations_->addItem (T ("Every 15° (irregular parts)"));
+   rotations_->setItemData (4, T ("24 angles: tighter for odd shapes, slower to nest"), Qt::ToolTipRole);
    rotations_->setCurrentIndex (2);
    rotations_->setToolTip (T ("Rotations the program may apply to each part"));
    rotations_->setSizeAdjustPolicy (QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -1473,14 +1463,53 @@ QWidget *MainWindow::buildSettingsPanel ()
    markChip_ = chip ("engrave", T ("Numbers"));
    bendChip_ = chip ("ruler", T ("Bend lines"));
    commonChip_ = chip ("common", T ("Common line"));
+   skeletonChip_ = chip ("skeleton", T ("Skeleton"));
+   skeletonChip_->setContextMenuPolicy (Qt::CustomContextMenu);
    auto *chipBox = new QWidget;
    auto *chips = new FlowLayout (chipBox, 6);
-   for (QToolButton *c : {routeChip_, remnantChip_, markChip_, bendChip_, commonChip_}) {
+   for (QToolButton *c : {routeChip_, remnantChip_, markChip_, bendChip_, commonChip_, skeletonChip_}) {
       c->setSizePolicy (QSizePolicy::Preferred, QSizePolicy::Fixed);
       chips->addWidget (c);
    }
    cutLayout->addWidget (chipBox);
    v->addWidget (cutCard);
+
+   // The result, one button under the cut: it unfolds the report over the view (F7).
+   reportButton_ = new QPushButton;
+   reportButton_->setObjectName (QStringLiteral ("reportButton"));
+   reportButton_->setCheckable (true);
+   reportButton_->setCursor (Qt::PointingHandCursor);
+   reportButton_->setToolTip (T ("What the nesting and the cut say: remnant, warnings, metres, programs and the time of each sheet (F7)"));
+   {
+      auto *rh = new QHBoxLayout (reportButton_);
+      rh->setContentsMargins (12, 8, 12, 8);
+      rh->setSpacing (10);
+      auto *icon = new QLabel;
+      icon->setPixmap (Theme::icon (QStringLiteral ("doc")).pixmap (20, 20));
+      icon->setObjectName (QStringLiteral ("reportIcon"));
+      reportIcon_ = icon;
+      auto *texts = new QVBoxLayout;
+      texts->setSpacing (0);
+      auto *title = new QLabel (T ("Result report"));
+      title->setObjectName (QStringLiteral ("reportTitle"));
+      reportSubtitle_ = new QLabel;
+      reportSubtitle_->setObjectName (QStringLiteral ("reportSubtitle"));
+      reportSubtitle_->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
+      texts->addWidget (title);
+      texts->addWidget (reportSubtitle_);
+      auto *chevron = new QLabel;
+      chevron->setPixmap (Theme::icon (QStringLiteral ("chevron-right")).pixmap (14, 14));
+      reportChevron_ = chevron;
+      rh->addWidget (icon);
+      rh->addLayout (texts, 1);
+      rh->addWidget (chevron);
+      for (QLabel *l : {icon, title, reportSubtitle_, chevron}) {
+         l->setAttribute (Qt::WA_TransparentForMouseEvents);
+      }
+   }
+   reportButton_->setMinimumHeight (reportButton_->layout ()->sizeHint ().height ());
+   connect (reportButton_, &QPushButton::toggled, this, &MainWindow::showReport);
+   v->addWidget (reportButton_);
 
    v->addStretch (1);
 
@@ -1725,6 +1754,12 @@ void MainWindow::buildMenus ()
    remnantAction_ = viewMenu->addAction (T ("Re&mnant line"), this, [this] (bool on) { setRemnantCut (on); });
    remnantAction_->setCheckable (true);
    remnantAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+R")));
+   skeletonStep_ = std::clamp (QSettings ().value (QStringLiteral ("corte/esqueletoPaso"), 300.0).toDouble (), 50.0, 5000.0);
+   skeletonAction_ = viewMenu->addAction (T ("Cut up the &skeleton"), this, [this] (bool on) { setSkeletonCut (on); });
+   skeletonAction_->setCheckable (true);
+   skeletonAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+X")));
+   skeletonAction_->setToolTip (T ("After the parts, cuts the leftover frame of the sheet into pieces, so it comes off the table "
+                                   "by hand or falls through the slats (the remnant is kept whole)"));
    reportAction_ = viewMenu->addAction (T ("Result &report"), this, [this] (bool on) { showReport (on); });
    reportAction_->setCheckable (true);
    reportAction_->setShortcut (QKeySequence (Qt::Key_F7));
@@ -2514,6 +2549,13 @@ std::vector<double> MainWindow::allowedRotations () const
          return {0.0, 180.0};
       case 3:
          return {0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0};
+      case 4: {
+         std::vector<double> every15;
+         for (int a = 0; a < 360; a += 15) {
+            every15.push_back (a);
+         }
+         return every15;
+      }
       default:
          return {0.0, 90.0, 180.0, 270.0};
    }
@@ -2732,20 +2774,7 @@ NestConfig MainWindow::currentConfig () const
    NestConfig config;
    config.spacing = toInternal (spacing_->value ());
    config.margin = toInternal (margin_->value ());
-   switch (rotations_->currentIndex ()) {
-      case 0:
-         config.rotations = RotationPolicy::discrete ({0.0});
-         break;
-      case 1:
-         config.rotations = RotationPolicy::discrete ({0.0, 180.0});
-         break;
-      case 3:
-         config.rotations = RotationPolicy::discrete ({0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0});
-         break;
-      default:
-         config.rotations = RotationPolicy::discrete ({0.0, 90.0, 180.0, 270.0});
-         break;
-   }
+   config.rotations = RotationPolicy::discrete (allowedRotations ());
    config.timeLimitSec = optimise_->value ();
    return config;
 }
@@ -3391,6 +3420,10 @@ void MainWindow::onThemeChanged ()
    Theme::refreshIcons (this);
    partsMore_->setIcon (Theme::icon (QStringLiteral ("more")));
    emptyIcon_->setPixmap (Theme::icon (QStringLiteral ("parts"), Theme::colors ().muted).pixmap (QSize (44, 44)));
+   if (reportIcon_) {
+      reportIcon_->setPixmap (Theme::icon (QStringLiteral ("doc"), Theme::colors ().accent).pixmap (20, 20));
+      reportChevron_->setPixmap (Theme::icon (QLatin1String (reportPanel_->isVisible () ? "chevron" : "chevron-right")).pixmap (14, 14));
+   }
    darkAction_->setChecked (dark);
    lightAction_->setChecked (!dark);
    if (themeAction_) {
@@ -3435,6 +3468,20 @@ std::vector<CutSheetPlan> MainWindow::planFor (const CutParams &params, std::vec
    std::vector<CutSheetPlan> plans;
    for (size_t s = 0; s < shapes.size (); ++s) {
       plans.push_back (CutPlanner::plan (shapes[s], params, home));
+      if (skeleton_ && !shapes[s].empty ()) {
+         // The skeleton in pieces: up to the remnant line, or to the parts; the remnant stays whole.
+         const double clearance = std::max (spacing_->value () / 2.0, params.kerf);
+         Box area = box;
+         i64 partsEnd = box.min_x;
+         for (const Polygon &p : shapes[s]) {
+            partsEnd = std::max (partsEnd, Geometry::boundingBox (p.outer).max_x);
+         }
+         area.max_x = std::min (box.max_x, s < remnants.size () && remnants[s] >= 0.0 ? toInternal (remnants[s])
+                                                                                   : partsEnd + toInternal (clearance));
+         for (const auto &[a, b] : CutPlanner::skeletonCuts (shapes[s], area, skeletonStep_, clearance)) {
+            CutPlanner::appendLine (plans.back (), a, b, params, home, -2);
+         }
+      }
       if (s < remnants.size () && remnants[s] >= 0.0 && !shapes[s].empty ()) {
          // Edge to edge, so the remnant comes off in one piece.
          CutPlanner::appendLine (plans.back (), CutPoint {remnants[s], box.min_y / kScale}, CutPoint {remnants[s], box.max_y / kScale}, params, home);
@@ -3481,7 +3528,7 @@ void MainWindow::updateCutPanel ()
       }
       layoutKey = key;
       out << params.feed << params.rapid << params.pierceSeconds << params.leadIn << params.costPerHour << params.kerf << params.tabs
-          << params.tabWidth << params.tabMinSize << static_cast<int> (machine_.kind) << remnant_ << spacing_->value () << mark_ << markBends_
+          << params.tabWidth << params.tabMinSize << static_cast<int> (machine_.kind) << remnant_ << spacing_->value () << mark_ << markBends_ << skeleton_ << skeletonStep_
           << params.markFeed << params.markPower << static_cast<int> (params.order) << params.commonLine << params.sheetChange
           << params.markHolesBelow << params.overcut
           << machine_.name << machine_.post; // both are named in the summary
@@ -3602,6 +3649,17 @@ void MainWindow::updateCutPanel ()
    if (drilled > 0) {
       lines << T ("Holes to drill: %1, marked with a cross (smaller than %2 mm)").arg (drilled).arg (number (params.markHolesBelow, 1));
    }
+   if (skeleton_) {
+      int pieces = 0;
+      double length = 0.0;
+      for (const CutSheetPlan &plan : cutPlans_) {
+         for (const CutContour &c : plan.contours) {
+            pieces += c.item == -2;
+            length += c.item == -2 ? c.length : 0.0;
+         }
+      }
+      lines << T ("Skeleton cut up: %1 cuts, %2 m, in pieces of %3 mm").arg (pieces).arg (number (length / 1000.0, 1)).arg (number (skeletonStep_, 0));
+   }
    if (remnant_) {
       int count = 0;
       for (double x : remnants) {
@@ -3720,14 +3778,19 @@ void MainWindow::updateFinishTime ()
    const QDateTime now = QDateTime::currentDateTime ();
    const QDateTime end = now.addSecs (static_cast<qint64> (std::lround (jobSeconds_)));
    const QLocale loc;
-   QString when = loc.toString (end.time (), QStringLiteral ("HH:mm"));
+   const QString time = loc.toString (end.time (), QStringLiteral ("HH:mm"));
    const qint64 days = now.date ().daysTo (end.date ());
+   // The figure stays short ("00:12 +1"); the day in words goes in the tooltip.
+   QString when = time, said = T ("Starting now, it would finish at <b>%1</b>").arg (time);
    if (days == 1) {
-      when = T ("tomorrow at %1").arg (when);
+      when = time + QStringLiteral (" +1");
+      said = T ("tomorrow at %1").arg (time);
    } else if (days > 1) {
-      when = T ("on %1 at %2").arg (loc.toString (end.date (), QStringLiteral ("d MMM")), when);
+      when = time + QStringLiteral (" +%1").arg (days);
+      said = T ("on %1 at %2").arg (loc.toString (end.date (), QStringLiteral ("d MMM")), time);
    }
    finishLabel_->setText (when);
+   finishLabel_->setToolTip (said);
 }
 
 std::vector<MachineResult> MainWindow::compareMachines () const
@@ -3804,6 +3867,26 @@ void MainWindow::setMarkNumbers (bool on)
    mark_ = on;
    if (markAction_) {
       markAction_->setChecked (on);
+   }
+   updateCutPanel ();
+   updateWindowTitle ();
+}
+
+void MainWindow::setSkeletonCut (bool on, double step)
+{
+   if (step > 0.0) {
+      skeletonStep_ = std::clamp (step, 50.0, 5000.0);
+      QSettings ().setValue (QStringLiteral ("corte/esqueletoPaso"), skeletonStep_);
+   }
+   skeleton_ = on;
+   if (skeletonAction_ && skeletonAction_->isChecked () != on) {
+      const QSignalBlocker block (skeletonAction_);
+      skeletonAction_->setChecked (on);
+   }
+   if (skeletonChip_) {
+      const QSignalBlocker block (skeletonChip_);
+      skeletonChip_->setChecked (on);
+      skeletonChip_->setText (on ? T ("Skeleton %1").arg (number (skeletonStep_, 0)) : T ("Skeleton"));
    }
    updateCutPanel ();
    updateWindowTitle ();
@@ -4051,6 +4134,9 @@ void MainWindow::placeSimulationPanel ()
 
 void MainWindow::showReport (bool on)
 {
+   if (reportChevron_) {
+      reportChevron_->setPixmap (Theme::icon (QLatin1String (on ? "chevron" : "chevron-right")).pixmap (14, 14));
+   }
    if (reportButton_->isChecked () != on) {
       const QSignalBlocker block (reportButton_);
       reportButton_->setChecked (on);
@@ -4091,10 +4177,13 @@ void MainWindow::updateReportBadge ()
    for (QLabel *l : {summary_, cutSummary_}) {
       attention = attention || l->text ().contains (c.warning.name ()) || l->text ().contains (c.danger.name ());
    }
+   reportSubtitle_->setText (attention ? T ("Something needs a look") : T ("Remnant, metres, programs and time per sheet"));
    if (reportButton_->property ("attention").toBool () != attention) {
-      reportButton_->setProperty ("attention", attention);
-      reportButton_->style ()->unpolish (reportButton_);
-      reportButton_->style ()->polish (reportButton_);
+      for (QWidget *w : std::initializer_list<QWidget *> {reportButton_, reportSubtitle_}) {
+         w->setProperty ("attention", attention);
+         w->style ()->unpolish (w);
+         w->style ()->polish (w);
+      }
    }
    placeReportPanel ();
 }
@@ -4937,7 +5026,23 @@ void MainWindow::arrangeMenus ()
          orders->actions ()[i]->setChecked (true);
       }
    });
-   add (cut, {nullptr, remnantAction_, markAction_, markBendsAction_, commonAction_, nullptr, gcodeAction_});
+   add (cut, {nullptr, remnantAction_, markAction_, markBendsAction_, commonAction_, skeletonAction_});
+   // The size of the skeleton pieces: in the Cut menu and on the right click of its chip.
+   QMenu *pieces = cut->addMenu (T ("S&keleton pieces"));
+   auto *sizes = new QActionGroup (pieces);
+   for (double mm : {150.0, 200.0, 300.0, 500.0, 1000.0}) {
+      QAction *a = pieces->addAction (T ("%1 × %1 mm").arg (number (mm, 0)), this, [this, mm] { setSkeletonCut (true, mm); });
+      a->setCheckable (true);
+      a->setData (mm);
+      sizes->addAction (a);
+   }
+   connect (pieces, &QMenu::aboutToShow, this, [this, sizes] {
+      for (QAction *a : sizes->actions ()) {
+         a->setChecked (std::fabs (a->data ().toDouble () - skeletonStep_) < 0.5);
+      }
+   });
+   connect (skeletonChip_, &QWidget::customContextMenuRequested, this, [this, pieces] (const QPoint &at) { pieces->exec (skeletonChip_->mapToGlobal (at)); });
+   add (cut, {nullptr, gcodeAction_});
 
    QMenu *help = bar->addMenu (T ("&Help"));
    shortcutsAction_ = new QAction (T ("&Keyboard shortcuts"), this);
@@ -4974,7 +5079,7 @@ void MainWindow::arrangeMenus ()
 
    // The chips of the Cut block follow the actions, both ways.
    const std::pair<QToolButton *, QAction *> pairs[] = {{routeChip_, routeAction_},     {remnantChip_, remnantAction_}, {markChip_, markAction_},
-                                                        {bendChip_, markBendsAction_}, {commonChip_, commonAction_}};
+                                                        {bendChip_, markBendsAction_}, {commonChip_, commonAction_}, {skeletonChip_, skeletonAction_}};
    for (const auto &[chip, action] : pairs) {
       chip->setChecked (action->isChecked ());
       chip->setToolTip (action->toolTip () + (action->shortcut ().isEmpty () ? QString () : QStringLiteral (" (%1)").arg (action->shortcut ().toString (QKeySequence::NativeText))));
@@ -5335,6 +5440,7 @@ ProjectData MainWindow::projectData () const
    d.nestSignature = nestSignature_;
    d.machine = machine_;
    d.remnant = remnant_;
+   d.skeleton = skeleton_ ? skeletonStep_ : 0.0;
    d.mark = mark_;
    d.cutOrder = cutOrder ();
    d.commonLine = commonLine_;
@@ -5545,6 +5651,7 @@ bool MainWindow::loadProject (const QString &path, bool recovered)
    if (remnantAction_) {
       remnantAction_->setChecked (remnant_);
    }
+   setSkeletonCut (d.skeleton > 0.0, d.skeleton);
    mark_ = d.mark;
    if (markAction_) {
       markAction_->setChecked (mark_);

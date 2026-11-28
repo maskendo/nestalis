@@ -43,6 +43,7 @@ struct ProjectData {
    QByteArray nestSignature;
    MachineProfile machine;
    bool remnant {false}; ///< remnant line on
+   double skeleton {0.0}; ///< the skeleton chopped into pieces of this size (mm); 0 = whole
    bool mark {false}; ///< part numbers engraved
    int cutOrder {0}; ///< nestalis::CutOrder
    bool commonLine {false};

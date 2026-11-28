@@ -244,10 +244,11 @@ QToolButton#cardHeader:hover { color: @text; }
 
 /* ---- the result report, over the view */
 QFrame#reportPanel { background: @card; border: 1px solid @borderStrong; border-radius: 12px; }
-QToolButton#reportButton {
-   background: @input; border: 1px solid @border; border-radius: 8px; padding: 5px 12px 5px 9px; font-weight: 600;
-}
-QToolButton#reportButton:hover { border-color: @borderStrong; }
-QToolButton#reportButton:checked { background: @selectionStrong; border-color: @accent; color: @checkedText; }
-QToolButton#reportButton[attention="true"] { border-color: @warning; color: @warning; }
+QPushButton#reportButton { background: @card; border: 1px solid @border; border-radius: 12px; padding: 0; text-align: left; }
+QPushButton#reportButton:hover { border-color: @borderStrong; background: @card; }
+QPushButton#reportButton:checked { border-color: @accent; background: @selection; }
+QPushButton#reportButton[attention="true"] { border-color: @warning; }
+QLabel#reportTitle { font-weight: 600; }
+QLabel#reportSubtitle { color: @muted; font-size: 8.5pt; }
+QLabel#reportSubtitle[attention="true"] { color: @warning; }
 QLabel#kpiValue[attention="true"] { color: @warning; }

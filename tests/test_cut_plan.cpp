@@ -1,5 +1,6 @@
 #include "nestalis/Config.hpp"
 #include "nestalis/CutPlan.hpp"
+#include "nestalis/Geometry.hpp"
 
 #include <gtest/gtest.h>
 
@@ -483,4 +484,50 @@ TEST (CutPlanner, CommonLinesAreCutOnce)
       p.x += 20 * k;
    }
    EXPECT_NEAR (CutPlanner::plan (parts, params).sharedLength, 0.0, 1e-9);
+}
+
+
+// The skeleton chopped up: lines both ways that never touch a part, and pieces in between.
+TEST (CutPlanner, SkeletonCutsKeepOffTheParts)
+{
+   const std::vector<Polygon> parts {square (20, 20, 60), square (120, 20, 60), square (220, 20, 60)};
+   const i64 S = Config::SCALE;
+   const Box area {0, 0, 300 * S, 100 * S};
+   const double clearance = 1.0;
+   const auto cuts = CutPlanner::skeletonCuts (parts, area, 50.0, clearance);
+   ASSERT_FALSE (cuts.empty ());
+   int vertical = 0, horizontal = 0;
+   for (const auto &[a, b] : cuts) {
+      const bool v = std::fabs (a.x - b.x) < 1e-9;
+      (v ? vertical : horizontal)++;
+      EXPECT_TRUE (v || std::fabs (a.y - b.y) < 1e-9); // straight across
+      EXPECT_GE (std::hypot (b.x - a.x, b.y - a.y), 10.0);
+      // No point of the cut comes within the clearance of a part.
+      for (int k = 0; k <= 20; ++k) {
+         const double x = a.x + (b.x - a.x) * k / 20.0, y = a.y + (b.y - a.y) * k / 20.0;
+         for (const Polygon &p : parts) {
+            const Box box = Geometry::boundingBox (p.outer);
+            const double dx = std::max ({box.min_x / double (S) - x, 0.0, x - box.max_x / double (S)});
+            const double dy = std::max ({box.min_y / double (S) - y, 0.0, y - box.max_y / double (S)});
+            EXPECT_GE (std::hypot (dx, dy), clearance - 0.01);
+         }
+      }
+   }
+   // x = 50, 150, 250 cross the parts (two pieces each); x = 100, 200 run clear in the gaps.
+   EXPECT_EQ (vertical, 3 * 2 + 2);
+   // y = 50 crosses all three parts: pieces before, between and after them.
+   EXPECT_EQ (horizontal, 4);
+   // Appended to a plan, each piece is a cut of its own (item -2), after the parts.
+   CutParams params;
+   CutSheetPlan plan = CutPlanner::plan (parts, params);
+   const size_t before = plan.contours.size ();
+   for (const auto &[a, b] : cuts) {
+      CutPlanner::appendLine (plan, a, b, params, {}, -2);
+   }
+   ASSERT_EQ (plan.contours.size (), before + cuts.size ());
+   EXPECT_EQ (plan.contours.back ().item, -2);
+   const std::string g = CutPlanner::gcode ({plan}, params, 100.0, "t");
+   EXPECT_NE (g.find ("skeleton cut"), std::string::npos);
+   // No step: nothing.
+   EXPECT_TRUE (CutPlanner::skeletonCuts (parts, area, 0.0, clearance).empty ());
 }

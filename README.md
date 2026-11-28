@@ -61,17 +61,18 @@ On Fedora: `sudo dnf install gcc-c++ cmake ninja-build qt5-qtbase-devel`. To use
 
 ## The desktop application
 
-The window reads from left to right, in the order of the work, and fits on one screen (from 1366 × 720 up, nothing scrolls). Each block has a number:
+The window reads from left to right, in the order of the work, and fits on one screen (from 1440 × 900 up, nothing scrolls). Each block has a number:
 
 | Area | Block | What is done there |
 |---|---|---|
 | Left | **1 · Parts** | What you want to cut. **Add** (the blue button) brings parts in every way: files, library, drawing, text, image, part list. |
-| Centre | View | The sheets as they are, in both modes. Under it, the **figures of the job**: parts, sheets, density, machine time, cost, pierces and the time it would finish if started now, and the **Report** button. |
+| Centre | View | The sheets as they are, in both modes. Under it, the **figures of the job**: parts, sheets, density, machine time, cost, pierces and the time it would finish if started now. |
 | Right | **2 · Sheet** | Format, size, edge and gap; the **stock** and **compare formats** buttons in its title. |
 | | **3 · Placement** | **Automatic** or **Manual** (the switch is in its title), rotations, optimisation time and **Nest**. |
-| | **4 · Cut** | The **machine** (click to set it up), the cutting order and the options as chips: path, remnant line, numbers, bend lines, common line. **Simulate** in its title. |
+| | **4 · Cut** | The **machine** (click to set it up), the cutting order and the options as chips: path, remnant line, numbers, bend lines, common line, skeleton. **Simulate** in its title. |
+| | **Result report** | One button under the cut: it unfolds the result in words over the view. |
 
-**Report** (F7, View › Result report, or a click on any figure) unfolds the result in words over the view: remnant, warnings, metres of cut, programs and the machine time of each sheet, with **Export** in its title. When there is something to look at (parts that do not fit, overlaps, a nesting out of date) the button turns orange and the parts figure shows «475 / 486». The blocks on the right fold with a click on their name (remembered), for small screens: everything fits from 1366 × 720 up. The brand is at the left of the menu bar and **Find a function** (Ctrl+K) at its right.
+**Result report** (the button under Cut, F7, View › Result report, or a click on any figure) unfolds the result in words over the view: remnant, warnings, metres of cut, programs and the machine time of each sheet, with **Export** in its title. When there is something to look at (parts that do not fit, overlaps, a nesting out of date) the button turns orange («Something needs a look») and the parts figure shows «475 / 486». The blocks on the right fold with a click on their name (remembered), for small screens (on a 768-pixel-high screen, fold one). The brand is at the left of the menu bar and **Find a function** (Ctrl+K) at its right.
 
 Above it, a **ribbon** holds what is used most, in groups that follow the same order: File, Edit, Parts, Placement, View, Cut, Documents, Help and Theme. Its buttons are the same actions as the menus (File, Edit, Parts, Placement, View, Cut, Help), so text, shortcut and state always match. In a narrow window the small buttons keep only their icon, and then the big ones too, instead of cutting the text. What the ribbon already has is not repeated in the blocks: exports, documents, G-code and sending are in the ribbon (and in **Export** of the report).
 
@@ -114,7 +115,7 @@ Above it, a **ribbon** holds what is used most, in groups that follow the same o
 
 ### 3 · Placement
 
-**Automatic.** Choose the allowed rotations and the optimisation time and press **Nest** (F5). The first layout tries three ways at once (each part turned as it packs best at that moment, all as drawn, all a quarter turn round) and keeps the best; then better ones replace it as they are found. **Stop** keeps the best so far.
+**Automatic.** Choose the allowed rotations (none, 0° and 180°, every 90°, every 45°, or **every 15°** for irregular parts: tighter, slower) and the optimisation time and press **Nest** (F5). The first layout tries three ways at once (each part turned as it packs best at that moment, all as drawn, all a quarter turn round) and keeps the best; then better ones replace it as they are found. **Stop** keeps the best so far.
 
 **Manual.** Starts from what is on screen. Drag parts from the list onto the sheet (or **Place** puts the selected one in the first free spot) and drag placed parts to move them, also to another sheet. **R** turns 90° (Shift+R the other way), **Del** removes, **Esc** deselects. The **arrows** move it 1 mm (Shift: 10 mm, Ctrl: 0.1 mm) and **Ctrl+Shift+arrow** pushes it until it touches another part or the margin.
 
@@ -141,6 +142,7 @@ With parts on the sheet, Nestalis works out how the machine would cut them and k
 - **Overcut:** the cut goes on a little past the entry point, so the part comes completely free (plasma, thick sheet).
 - **Holes to drill:** holes smaller than a size are not cut but marked with a cross on their centre, to drill later (plasma and oxy-fuel cannot cut holes smaller than the thickness).
 - **Common-line cutting** (Ctrl+Shift+L): edges shared by two parts placed one kerf apart are cut once.
+- **Skeleton cut** (Cut › *Cut up the skeleton*, Ctrl+Shift+X, or the *Skeleton* chip; the size of the pieces in Cut › *Skeleton pieces* or with a right click on the chip: 150 to 1000 mm): after the parts, the leftover frame of the sheet is cut into pieces, so it comes off the table by hand or falls through the slats instead of being one big sharp grid. Straight lines both ways that stop clear of every part (half the gap, or the kerf if bigger), never across the remnant (up to the remnant line, or the parts). Each piece is a cut of its own, in the time, the cost, the simulation and the program («skeleton cut» in the comments, layer SKELETON in the DXF per sheet). Kept in the project.
 - **Remnant line** (Ctrl+Shift+R): a straight cut that separates the reusable remnant of each sheet.
 - **Engrave part numbers** (Ctrl+Shift+G) before cutting: the same numbers as the shop sheet and the labels.
 - **Bend lines** (Cut › *Engrave the bend lines*, on by default): the bend and marking lines a part brought from its DXF are engraved before cutting, at the engraving power and speed, in the same pass as the numbers, so the press brake operator finds them on the part. They turn and move with the part, show dashed on the view and in red on the shop sheet, go to the exported DXF on the layer BEND, and are kept in the project, in the SVG part list and in mirrored copies.

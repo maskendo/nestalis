@@ -175,6 +175,10 @@ public:
 
    /// Draws the reusable remnant of each sheet and adds the line that separates it to the cut.
    void setRemnantCut (bool on);
+   /// Chops the skeleton into pieces of @p step mm after the parts (0 or less: whole).
+   void setSkeletonCut (bool on, double step = 0.0);
+   bool skeletonCut () const { return skeleton_; }
+   double skeletonStep () const { return skeletonStep_; }
    bool remnantCut () const { return remnant_; }
 
    /// Engraves the number of each part (as on the work sheet and the labels) before cutting.
@@ -420,7 +424,10 @@ private:
    QScrollArea *settingsScroll_ {nullptr};
    QToolButton *exportMenuButton_ {nullptr};
    /// The result in words, unfolding over the view from the bar of figures (F7).
-   QToolButton *reportButton_ {nullptr};
+   QPushButton *reportButton_ {nullptr};
+   QLabel *reportSubtitle_ {nullptr};
+   QLabel *reportIcon_ {nullptr};
+   QLabel *reportChevron_ {nullptr};
    QFrame *reportPanel_ {nullptr};
    QWidget *reportBody_ {nullptr};
    QAction *reportAction_ {nullptr};
@@ -531,6 +538,11 @@ private:
    QString projectPath_;
    QByteArray savedHash_; ///< content when last opened or saved
    bool remnant_ {false};
+   /// The skeleton chopped up after the parts (CutPlanner::skeletonCuts), in pieces of this size.
+   bool skeleton_ {false};
+   double skeletonStep_ {300.0};
+   QAction *skeletonAction_ {nullptr};
+   QToolButton *skeletonChip_ {nullptr};
    bool mark_ {false};
    bool markBends_ {true}; ///< engrave the parts' bend and marking lines (Part::marks)
    QAction *markBendsAction_ {nullptr};
