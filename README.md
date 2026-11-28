@@ -61,20 +61,19 @@ On Fedora: `sudo dnf install gcc-c++ cmake ninja-build qt5-qtbase-devel`. To use
 
 ## The desktop application
 
-The window reads from left to right, in the order of the work, and fits on one screen (from 1440 × 900 up, nothing scrolls). Each block has a number:
+The window reads from left to right, in the order of the work, and fits on one screen (from 1366 × 720 up, nothing scrolls). Each block has a number:
 
 | Area | Block | What is done there |
 |---|---|---|
 | Left | **1 · Parts** | What you want to cut. **Add** (the blue button) brings parts in every way: files, library, drawing, text, image, part list. |
-| Centre | View | The sheets as they are, in both modes. Under it, the **figures of the job**: parts, sheets, density, machine time, cost, pierces and the time it would finish if started now. |
+| Centre | View | The sheets as they are, in both modes. Under it, the **figures of the job**: parts, sheets, density, machine time, cost, pierces and the time it would finish if started now, and the **Report** button. |
 | Right | **2 · Sheet** | Format, size, edge and gap; the **stock** and **compare formats** buttons in its title. |
 | | **3 · Placement** | **Automatic** or **Manual** (the switch is in its title), rotations, optimisation time and **Nest**. |
 | | **4 · Cut** | The **machine** (click to set it up), the cutting order and the options as chips: path, remnant line, numbers, bend lines, common line. **Simulate** in its title. |
-| | **5 · Result** | What the nesting and the cut say in words (remnant, warnings, metres, programs) and the time per sheet. **Export** in its title. |
 
-The blocks on the right fold with a click on their name (remembered), for small screens. The brand is at the left of the menu bar and **Find a function** (Ctrl+K) at its right.
+**Report** (F7, View › Result report, or a click on any figure) unfolds the result in words over the view: remnant, warnings, metres of cut, programs and the machine time of each sheet, with **Export** in its title. When there is something to look at (parts that do not fit, overlaps, a nesting out of date) the button turns orange and the parts figure shows «475 / 486». The blocks on the right fold with a click on their name (remembered), for small screens: everything fits from 1366 × 720 up. The brand is at the left of the menu bar and **Find a function** (Ctrl+K) at its right.
 
-Above it, a **ribbon** holds what is used most, in groups that follow the same order: File, Edit, Parts, Placement, View, Cut, Documents, Help and Theme. Its buttons are the same actions as the menus (File, Edit, Parts, Placement, View, Cut, Help), so text, shortcut and state always match. In a narrow window the small buttons keep only their icon, and then the big ones too, instead of cutting the text. What the ribbon already has is not repeated in the blocks: exports, documents, G-code and sending are in the ribbon (and in **Export** of the Result block).
+Above it, a **ribbon** holds what is used most, in groups that follow the same order: File, Edit, Parts, Placement, View, Cut, Documents, Help and Theme. Its buttons are the same actions as the menus (File, Edit, Parts, Placement, View, Cut, Help), so text, shortcut and state always match. In a narrow window the small buttons keep only their icon, and then the big ones too, instead of cutting the text. What the ribbon already has is not repeated in the blocks: exports, documents, G-code and sending are in the ribbon (and in **Export** of the report).
 
 - **Keyboard shortcuts** (F1) lists every shortcut, plus the keys of the view and of the simulation.
 - **Find a function** (Ctrl+K): a command palette. Type a few letters of what you want («remnant», «save», «measure») and press Enter. Case and accents do not matter, and letters in order with gaps work too: «spr» finds *Save project*. Functions that cannot be used right now come last, in grey.
@@ -102,7 +101,7 @@ Above it, a **ribbon** holds what is used most, in groups that follow the same o
 - **Add the mirror image** (Ctrl+M): the left-hand and right-hand of the same bracket.
 - **Search the list** appears above the list from ten kinds of part on.
 - **This part's rotations** (right click): as the job, **only 0° and 180°** (rolling direction of brushed or grained sheet) or **not turned**.
-- **Filler part** (right click › *Filler part (only in the space left)*): stock parts, spare washers, small brackets for the shelf. Its copies go only into the space the other parts leave on the sheets they use, as many as fit and up to its quantity; no sheet is ever opened for them. The list shows «filler ·» under its name, and the Result block «Filler parts: 38 of 300 fitted in the space left»; the ones left out are no warning. Kept in the project, in the SVG part list (`data-relleno="1"`) and in the command line (`fillersLeft` in the summary).
+- **Filler part** (right click › *Filler part (only in the space left)*): stock parts, spare washers, small brackets for the shelf. Its copies go only into the space the other parts leave on the sheets they use, as many as fit and up to its quantity; no sheet is ever opened for them. The list shows «filler ·» under its name, and the report «Filler parts: 38 of 300 fitted in the space left»; the ones left out are no warning. Kept in the project, in the SVG part list (`data-relleno="1"`) and in the command line (`fillersLeft` in the summary).
 - **Examples** are files like any other. They come inside the program and are copied to **Documents › Nestalis › Examples**: `01 Assorted parts.svg` (42 parts, 486 pieces), `02 Complete nested job.nestalis` (the same, nested on five sheets, with work order and notes), `03 Parts from a CAD drawing.dxf` and `04 CNC program for the viewer.nc`. In the sources they are in `apps/gui/examples/`.
 
 ### 2 · Sheet
@@ -149,9 +148,9 @@ With parts on the sheet, Nestalis works out how the machine would cut them and k
 - **Machine…**: speeds, pierce time, lead-in, kerf, micro-joints, engraving, sheet change time, holes to drill, overcut, cost per hour, postprocessor and output folder. Thirteen typical machines to start from; your own are saved as **workshop machines**. **Compare machines…** works out this same job on each of them.
 - **Documents:** **quote** in PDF (material and machine cost per part, margin), **shop sheet** in PDF for the operator (each sheet drawn with numbered parts, pierces, remnant, check boxes and the program to load), **labels** with a barcode for each part, and the **part list with costs** in CSV for Excel.
 
-### 5 · Result
+### Result and report
 
-The bar under the view: parts placed against those asked for, sheets, density, machine time, cost, pierces and the finish time. The Result block tells the rest in words: the length used on the last sheet, the usable remnant, identical sheets («Identical sheets: 1 = 2»: one program for all of them), warnings, the metres of cut and the programs, with the machine time of each sheet. Its **Export** button (and the ribbon) holds every export. **Export DXF…** (Ctrl+Shift+E) writes the sheets side by side for any CAD, in mm, on the layers SHEETS, MARGIN, PARTS, HOLES and LABELS. **Export SVG…** writes what is on screen.
+The bar under the view: parts placed against those asked for, sheets, density, machine time, cost, pierces and the finish time. The **Report** (F7) tells the rest in words: the length used on the last sheet, the usable remnant, identical sheets («Identical sheets: 1 = 2»: one program for all of them), warnings, the metres of cut and the programs, with the machine time of each sheet. Its **Export** button (and the ribbon) holds every export. **Export DXF…** (Ctrl+Shift+E) writes the sheets side by side for any CAD, in mm, on the layers SHEETS, MARGIN, PARTS, HOLES and LABELS. **Export SVG…** writes what is on screen.
 
 ### Postprocessors
 

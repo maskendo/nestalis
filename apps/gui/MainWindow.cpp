@@ -75,6 +75,7 @@
 #include <QUrl>
 #include <QScrollArea>
 #include <QSettings>
+#include <QGraphicsDropShadowEffect>
 #include <QShortcut>
 #include <QSlider>
 #include <QSpinBox>
@@ -293,7 +294,7 @@ QFrame *makeCard (int step, const QString &title, QVBoxLayout *&layout, QHBoxLay
    auto *card = new QFrame;
    card->setObjectName (QStringLiteral ("card"));
    auto *outer = new QVBoxLayout (card);
-   outer->setContentsMargins (12, 9, 12, 10);
+   outer->setContentsMargins (12, 8, 12, 9);
    outer->setSpacing (7);
    auto *row = new QHBoxLayout;
    row->setSpacing (8);
@@ -964,7 +965,93 @@ QWidget *MainWindow::buildWorkspace ()
    metric (T ("Pierces"), statPierces_, T ("Pierces: one per contour (each part and each hole)"));
    divider ();
    metric (T ("Finishes"), finishLabel_, T ("If the machine started now and did not stop (sheet changes included)"));
+   // The words behind the figures: a report that unfolds over the view, from the bar.
+   divider ();
+   reportButton_ = new QToolButton;
+   reportButton_->setObjectName (QStringLiteral ("reportButton"));
+   reportButton_->setCheckable (true);
+   reportButton_->setText (T ("Report"));
+   reportButton_->setToolButtonStyle (Qt::ToolButtonTextBesideIcon);
+   reportButton_->setCursor (Qt::PointingHandCursor);
+   reportButton_->setToolTip (T ("What the nesting and the cut say: remnant, warnings, metres, programs and the time of each sheet (F7)"));
+   Theme::setIcon (reportButton_, QStringLiteral ("doc"));
+   kh->addWidget (reportButton_);
+   for (QWidget *box : kpi->findChildren<QWidget *> (QString (), Qt::FindDirectChildrenOnly)) {
+      if (box->layout () && qobject_cast<QVBoxLayout *> (box->layout ())) {
+         box->setCursor (Qt::PointingHandCursor); // a figure opens its report
+         box->installEventFilter (this);
+         box->setProperty ("kpiBox", true);
+      }
+   }
    v->addWidget (kpi);
+
+   reportPanel_ = new QFrame (view_);
+   reportPanel_->setObjectName (QStringLiteral ("reportPanel"));
+   reportPanel_->setAttribute (Qt::WA_StyledBackground, true);
+   {
+      auto *pv = new QVBoxLayout (reportPanel_);
+      pv->setContentsMargins (16, 12, 10, 12);
+      pv->setSpacing (8);
+      auto *head = new QHBoxLayout;
+      head->setSpacing (6);
+      auto *title = new QLabel (T ("Result").toUpper ());
+      title->setObjectName (QStringLiteral ("cardTitle"));
+      head->addWidget (title);
+      head->addStretch (1);
+      exportMenuButton_ = new QToolButton;
+      exportMenuButton_->setObjectName (QStringLiteral ("cardTool"));
+      exportMenuButton_->setPopupMode (QToolButton::InstantPopup);
+      exportMenuButton_->setCursor (Qt::PointingHandCursor);
+      exportMenuButton_->setToolTip (T ("Export: SVG, DXF, G-code, documents and part list"));
+      Theme::setIcon (exportMenuButton_, QStringLiteral ("export"));
+      head->addWidget (exportMenuButton_);
+      auto *close = new QToolButton;
+      close->setObjectName (QStringLiteral ("cardTool"));
+      close->setCursor (Qt::PointingHandCursor);
+      close->setToolTip (T ("Close the report (F7)"));
+      Theme::setIcon (close, QStringLiteral ("close"));
+      head->addWidget (close);
+      connect (close, &QToolButton::clicked, this, [this] { showReport (false); });
+      pv->addLayout (head);
+      auto *report = new QScrollArea;
+      report->setObjectName (QStringLiteral ("reportScroll"));
+      report->setWidgetResizable (true);
+      report->setFrameShape (QFrame::NoFrame);
+      report->setHorizontalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
+      auto *body = new QWidget;
+      auto *rv = new QVBoxLayout (body);
+      rv->setContentsMargins (0, 0, 6, 0);
+      rv->setSpacing (10);
+      summary_ = new QLabel;
+      summary_->setObjectName (QStringLiteral ("detail"));
+      summary_->setWordWrap (true);
+      summary_->setTextFormat (Qt::RichText);
+      rv->addWidget (summary_);
+      auto *rule = new QFrame;
+      rule->setObjectName (QStringLiteral ("hsep"));
+      rule->setFixedHeight (1);
+      rv->addWidget (rule);
+      cutSummary_ = new QLabel;
+      cutSummary_->setObjectName (QStringLiteral ("detail"));
+      cutSummary_->setWordWrap (true);
+      cutSummary_->setTextFormat (Qt::RichText);
+      rv->addWidget (cutSummary_);
+      timeChart_ = new TimeChart;
+      timeChart_->setToolTip (T ("Machine time per sheet"));
+      connect (timeChart_, &TimeChart::sheetClicked, this, [this] (int sheet) { view_->showSheet (sheet); });
+      rv->addWidget (timeChart_);
+      rv->addStretch (1);
+      report->setWidget (body);
+      reportBody_ = body;
+      pv->addWidget (report, 1);
+   }
+   auto *shadow = new QGraphicsDropShadowEffect (reportPanel_);
+   shadow->setBlurRadius (28);
+   shadow->setOffset (0, 6);
+   shadow->setColor (QColor (0, 0, 0, 110));
+   reportPanel_->setGraphicsEffect (shadow);
+   reportPanel_->hide ();
+   connect (reportButton_, &QToolButton::toggled, this, &MainWindow::showReport);
 
    // Settings of the simulation, floating over the top right corner of the view.
    simPanel_ = new QFrame (view_);
@@ -1131,8 +1218,8 @@ QWidget *MainWindow::buildSettingsPanel ()
 
    auto *content = new QWidget;
    auto *v = new QVBoxLayout (content);
-   v->setContentsMargins (10, 10, 10, 10);
-   v->setSpacing (8);
+   v->setContentsMargins (10, 8, 10, 8);
+   v->setSpacing (6);
    scroll->setWidget (content);
 
    // A muted caption on the left of a property row.
@@ -1395,50 +1482,7 @@ QWidget *MainWindow::buildSettingsPanel ()
    cutLayout->addWidget (chipBox);
    v->addWidget (cutCard);
 
-   // ---- step 5: result: what the nesting and the cut say, in words (the figures are in the
-   // bar under the view). It takes what is left of the column and scrolls inside if needed.
-   QVBoxLayout *resultLayout = nullptr;
-   QHBoxLayout *resultTitle = nullptr;
-   auto *resultCard = makeCard (5, T ("Result"), resultLayout, &resultTitle, true);
-   exportMenuButton_ = new QToolButton;
-   exportMenuButton_->setObjectName (QStringLiteral ("cardTool"));
-   exportMenuButton_->setPopupMode (QToolButton::InstantPopup);
-   exportMenuButton_->setCursor (Qt::PointingHandCursor);
-   exportMenuButton_->setToolTip (T ("Export: SVG, DXF, G-code, documents and part list"));
-   Theme::setIcon (exportMenuButton_, QStringLiteral ("export"));
-   resultTitle->addWidget (exportMenuButton_);
-   auto *report = new QScrollArea;
-   report->setObjectName (QStringLiteral ("reportScroll"));
-   report->setWidgetResizable (true);
-   report->setFrameShape (QFrame::NoFrame);
-   report->setHorizontalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
-   report->setMinimumHeight (60);
-   auto *reportBody = new QWidget;
-   auto *rv = new QVBoxLayout (reportBody);
-   rv->setContentsMargins (0, 0, 4, 0);
-   rv->setSpacing (8);
-   summary_ = new QLabel;
-   summary_->setObjectName (QStringLiteral ("detail"));
-   summary_->setWordWrap (true);
-   summary_->setTextFormat (Qt::RichText);
-   rv->addWidget (summary_);
-   auto *rule = new QFrame;
-   rule->setObjectName (QStringLiteral ("hsep"));
-   rule->setFixedHeight (1);
-   rv->addWidget (rule);
-   cutSummary_ = new QLabel;
-   cutSummary_->setObjectName (QStringLiteral ("detail"));
-   cutSummary_->setWordWrap (true);
-   cutSummary_->setTextFormat (Qt::RichText);
-   rv->addWidget (cutSummary_);
-   timeChart_ = new TimeChart;
-   timeChart_->setToolTip (T ("Machine time per sheet"));
-   connect (timeChart_, &TimeChart::sheetClicked, this, [this] (int sheet) { view_->showSheet (sheet); });
-   rv->addWidget (timeChart_);
-   rv->addStretch (1);
-   report->setWidget (reportBody);
-   resultLayout->addWidget (report, 1);
-   v->addWidget (resultCard, 1);
+   v->addStretch (1);
 
    auto *clock = new QTimer (this);
    clock->setInterval (30 * 1000);
@@ -1681,6 +1725,10 @@ void MainWindow::buildMenus ()
    remnantAction_ = viewMenu->addAction (T ("Re&mnant line"), this, [this] (bool on) { setRemnantCut (on); });
    remnantAction_->setCheckable (true);
    remnantAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+R")));
+   reportAction_ = viewMenu->addAction (T ("Result &report"), this, [this] (bool on) { showReport (on); });
+   reportAction_->setCheckable (true);
+   reportAction_->setShortcut (QKeySequence (Qt::Key_F7));
+   reportAction_->setToolTip (T ("What the nesting and the cut say: remnant, warnings, metres, programs and the time of each sheet (F7)"));
    heatAction_ = viewMenu->addAction (T ("&Heat map in the simulation"), this, [this] (bool on) {
       view_->setHeatVisible (on);
       QSettings ().setValue (QStringLiteral ("simulacion/calor"), on);
@@ -3159,6 +3207,9 @@ void MainWindow::updateResultPanel ()
 
    if (placed == 0) {
       statPlaced_->setText (QStringLiteral ("—"));
+      statPlaced_->setProperty ("attention", false);
+      statPlaced_->style ()->unpolish (statPlaced_);
+      statPlaced_->style ()->polish (statPlaced_);
       statSheets_->setText (QStringLiteral ("—"));
       statDensity_->setText (QStringLiteral ("—"));
       if (manualMode_) {
@@ -3168,6 +3219,7 @@ void MainWindow::updateResultPanel ()
       } else {
          summary_->setText (T ("Press <b>Nest</b> to place the %1 parts of the list.").arg (totalCopies ()));
       }
+      updateReportBadge ();
       return;
    }
 
@@ -3194,6 +3246,11 @@ void MainWindow::updateResultPanel ()
    const bool stale = listChanged && !manualMode_;
 
    statPlaced_->setText (missing > 0 ? T ("%1 / %2").arg (placed).arg (requested + fillerPlaced) : QString::number (placed));
+   if (statPlaced_->property ("attention").toBool () != (missing > 0)) { // parts missing: the figure in the warning colour
+      statPlaced_->setProperty ("attention", missing > 0);
+      statPlaced_->style ()->unpolish (statPlaced_);
+      statPlaced_->style ()->polish (statPlaced_);
+   }
    statSheets_->setText (QString::number (sol.binsUsed));
    statDensity_->setText (T ("%1 %").arg (QLocale ().toString (sol.density * 100.0, 'f', 1)));
 
@@ -3313,6 +3370,7 @@ void MainWindow::updateResultPanel ()
                      .arg (c.warning.name ());
    }
    summary_->setText (lines.join (QStringLiteral ("<br>")));
+   updateReportBadge ();
 }
 
 // ==================================================================================== theme
@@ -3482,6 +3540,7 @@ void MainWindow::updateCutPanel ()
       timeChart_->hide ();
       jobSeconds_ = 0.0;
       updateFinishTime ();
+      updateReportBadge ();
       return;
    }
    timeChart_->setPlans (cutPlans_);
@@ -3552,6 +3611,7 @@ void MainWindow::updateCutPanel ()
                           : T ("No usable remnant (less than %1 mm free)").arg (QLocale ().toString (kMinRemnant, 'f', 0)));
    }
    cutSummary_->setText (lines.join (QStringLiteral ("<br>")));
+   updateReportBadge ();
 }
 
 std::vector<double> MainWindow::remnantCuts () const
@@ -3989,10 +4049,67 @@ void MainWindow::placeSimulationPanel ()
    simPanel_->move (std::max (8, right - simPanel_->width () - 12), 12);
 }
 
+void MainWindow::showReport (bool on)
+{
+   if (reportButton_->isChecked () != on) {
+      const QSignalBlocker block (reportButton_);
+      reportButton_->setChecked (on);
+   }
+   if (reportAction_ && reportAction_->isChecked () != on) {
+      const QSignalBlocker block (reportAction_);
+      reportAction_->setChecked (on);
+   }
+   reportPanel_->setVisible (on);
+   if (on) {
+      placeReportPanel ();
+      reportPanel_->raise ();
+   }
+}
+
+void MainWindow::placeReportPanel ()
+{
+   if (!reportPanel_ || !reportPanel_->isVisible ()) {
+      return;
+   }
+   // Bottom right of the view, over the sheets, as tall as its words (at most most of the view).
+   const int margin = 12;
+   const int width = std::min (440, view_->width () - 2 * margin);
+   reportBody_->setFixedWidth (std::max (100, width - 34));
+   reportBody_->adjustSize ();
+   const int height = std::clamp (reportBody_->sizeHint ().height () + 56, 120, std::max (120, view_->height () * 4 / 5));
+   reportPanel_->setGeometry (view_->width () - width - margin, view_->height () - height - margin, width, height);
+}
+
+void MainWindow::updateReportBadge ()
+{
+   if (!reportButton_) {
+      return;
+   }
+   // Something to look at (parts that do not fit, overlaps, a stale nesting): the button says so.
+   const Theme::Palette &c = Theme::colors ();
+   bool attention = false;
+   for (QLabel *l : {summary_, cutSummary_}) {
+      attention = attention || l->text ().contains (c.warning.name ()) || l->text ().contains (c.danger.name ());
+   }
+   if (reportButton_->property ("attention").toBool () != attention) {
+      reportButton_->setProperty ("attention", attention);
+      reportButton_->style ()->unpolish (reportButton_);
+      reportButton_->style ()->polish (reportButton_);
+   }
+   placeReportPanel ();
+}
+
 bool MainWindow::eventFilter (QObject *watched, QEvent *event)
 {
    if (watched == view_ && event->type () == QEvent::Resize && simPanel_ && simPanel_->isVisible ()) {
       placeSimulationPanel ();
+   }
+   if (watched == view_ && event->type () == QEvent::Resize) {
+      placeReportPanel ();
+   }
+   if (event->type () == QEvent::MouseButtonRelease && watched->property ("kpiBox").toBool ()) {
+      showReport (!reportPanel_->isVisible ());
+      return true;
    }
    return QMainWindow::eventFilter (watched, event);
 }

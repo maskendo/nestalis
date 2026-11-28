@@ -1638,3 +1638,7 @@ Sheets used	Chapas usadas	Verwendete Bleche	Tôles utilisées	已用板材
 Type a few letters of what you want to do (Ctrl+K)	Escribe unas letras de lo que quieres hacer (Ctrl+K)	Ein paar Buchstaben dessen eingeben, was du tun willst (Strg+K)	Tapez quelques lettres de ce que vous voulez faire (Ctrl+K)	输入想做之事的几个字母（Ctrl+K）
 Width of the sheet (X)	Ancho de la chapa (X)	Breite des Blechs (X)	Largeur de la tôle (X)	板材宽度（X）
 Edge	Borde	Rand	Bord	边距
+Report	Informe	Bericht	Rapport	报告
+Result &report	&Informe del resultado	E&rgebnisbericht	&Rapport du résultat	结果报告(&R)
+What the nesting and the cut say: remnant, warnings, metres, programs and the time of each sheet (F7)	Lo que dicen el anidado y el corte: retal, avisos, metros, programas y el tiempo de cada chapa (F7)	Was Verschachtelung und Schnitt sagen: Reststück, Hinweise, Meter, Programme und die Zeit jedes Blechs (F7)	Ce que disent l’imbrication et la découpe : chute, avertissements, mètres, programmes et le temps de chaque tôle (F7)	排样与切割的说明：余料、警告、米数、程序以及每张板的时间（F7）
+Close the report (F7)	Cerrar el informe (F7)	Bericht schließen (F7)	Fermer le rapport (F7)	关闭报告（F7）

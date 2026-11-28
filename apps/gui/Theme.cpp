@@ -470,6 +470,9 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       if (name == QLatin1String ("sheet-add")) {
          line (12, 8.5, 12, 15.5);
       }
+   } else if (name == QLatin1String ("close")) {
+      line (7, 7, 17, 17);
+      line (17, 7, 7, 17);
    } else if (name == QLatin1String ("plus")) {
       line (12, 5, 12, 19);
       line (5, 12, 19, 12);

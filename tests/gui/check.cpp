@@ -1380,6 +1380,27 @@ static void screens (MainWindow &w)
       if (size.height () >= 900) CHECK (ok);
    }
    w.resize (1440, 900);
+   // The report: from the bar of figures, over the view, and away again.
+   {
+      QToolButton *report = nullptr;
+      for (auto *b : w.findChildren<QToolButton *> ("reportButton")) report = b;
+      QFrame *panel = nullptr;
+      for (auto *f : w.findChildren<QFrame *> ("reportPanel")) panel = f;
+      CHECK (report && panel && !panel->isVisible ());
+      if (report && panel) {
+         report->click ();
+         pump (200);
+         CHECK (panel->isVisible () && w.view ()->rect ().contains (panel->geometry ()));
+         w.grab ().save ("ui_66_report.png");
+         w.setTheme (Theme::Mode::Light);
+         pump (200);
+         w.grab ().save ("ui_67_report_light.png");
+         w.setTheme (Theme::Mode::Dark);
+         for (QAction *a : w.findChildren<QAction *> ()) if (a->shortcut () == QKeySequence (Qt::Key_F7)) a->trigger ();
+         pump (100);
+         CHECK (!panel->isVisible () && !report->isChecked ());
+      }
+   }
    w.setTheme (Theme::Mode::Light);
    pump (200);
    w.grab ().save ("ui_64_light.png");
@@ -1390,6 +1411,18 @@ static void screens (MainWindow &w)
    CHECK (fits ());
    w.setManualMode (false);
    pump (100);
+   // Parts that do not fit: the report button asks to be looked at.
+   {
+      QToolButton *report = nullptr;
+      for (auto *b : w.findChildren<QToolButton *> ("reportButton")) report = b;
+      CHECK (report && !report->property ("attention").toBool ());
+      w.setSheetSize (300, 200);
+      CHECK (nest ());
+      pump (200);
+      CHECK (report && report->property ("attention").toBool ());
+      w.grab ().save ("ui_68_report_attention.png");
+      w.setSheetSize (1000, 600);
+   }
 }
 
 // ---- bend lines from the DXF: kept on their part, drawn, engraved before cutting, saved

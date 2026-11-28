@@ -129,6 +129,8 @@ public:
    /// Takes every part off the sheets (un-nests): one empty sheet, the part list as it is. It is
    /// one step of undo. Returns how many placed parts were taken off.
    int clearSheets ();
+   /// Shows or hides the result report over the view.
+   void showReport (bool on);
    /// The sheets to try the job on (Compare sheet formats): what the stock has of the job's
    /// material, the current size if it is no commercial format, and the commercial formats.
    std::vector<struct SheetCandidate> sheetCandidates () const;
@@ -265,6 +267,8 @@ public:
 
 protected:
    bool eventFilter (QObject *watched, QEvent *event) override;
+   void placeReportPanel ();
+   void updateReportBadge ();
    void closeEvent (QCloseEvent *event) override;
    void dragEnterEvent (QDragEnterEvent *event) override;
    void dropEvent (QDropEvent *event) override;
@@ -415,6 +419,11 @@ private:
    QAction *importListAction_ {nullptr};
    QScrollArea *settingsScroll_ {nullptr};
    QToolButton *exportMenuButton_ {nullptr};
+   /// The result in words, unfolding over the view from the bar of figures (F7).
+   QToolButton *reportButton_ {nullptr};
+   QFrame *reportPanel_ {nullptr};
+   QWidget *reportBody_ {nullptr};
+   QAction *reportAction_ {nullptr};
    /// The options of the cut as chips (step 4), joined to their actions.
    QToolButton *routeChip_ {nullptr};
    QToolButton *remnantChip_ {nullptr};
