@@ -1,0 +1,34 @@
+PROJECT_NAME           = "Nestalis"
+OUTPUT_DIRECTORY       = "@DOXYGEN_OUTPUT_DIR@"
+
+INPUT                  = @DOXYGEN_INPUT_DIRS_STR@
+RECURSIVE              = YES
+FILE_PATTERNS          = *.cpp *.h *.hpp
+
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+EXTRACT_LOCAL_METHODS  = YES
+
+QUIET                  = YES
+WARNINGS               = YES
+
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HTML_OUTPUT            = html
+HTML_EXTRA_STYLESHEET  = "@CMAKE_SOURCE_DIR@/docs/themes/doxygen-awesome/doxygen-awesome.css" \
+                         "@CMAKE_SOURCE_DIR@/docs/themes/doxygen-awesome/doxygen-awesome-sidebar-only.css"
+HTML_EXTRA_FILES       = "@CMAKE_SOURCE_DIR@/docs/themes/doxygen-awesome/doxygen-awesome-darkmode-toggle.js"
+HTML_COLORSTYLE        = LIGHT
+HTML_DYNAMIC_MENUS     = YES
+HTML_DYNAMIC_SECTIONS  = YES
+SEARCHENGINE           = YES
+
+HAVE_DOT               = YES
+DOT_IMAGE_FORMAT       = svg
+DOT_TRANSPARENT        = YES
+DOT_CLEANUP            = NO
+UML_LOOK               = YES
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES

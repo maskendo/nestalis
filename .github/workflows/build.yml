@@ -1,0 +1,72 @@
+# Builds and tests Nestalis on Linux and Windows, and keeps the programs as artefacts:
+# an AppImage for Linux and a folder with Nestalis.exe and its Qt for Windows.
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux (AppImage)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build qtbase5-dev qtbase5-dev-tools qt5-qmake qt5-image-formats-plugins libqt5svg5
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNESTALIS_GUI_CHECKS=ON
+          cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Application checks (connection and newer features)
+        run: |
+          mkdir -p checks && cd checks
+          QT_QPA_PLATFORM=offscreen CONNECTION_ONLY=1 ../build/apps/gui/nestalis_gui_checks | tee checks.log
+          grep -q "RESULT: all correct" checks.log
+      - name: Command line
+        run: |
+          mkdir -p batch && cp "apps/gui/examples/03 Parts from a CAD drawing.dxf" batch/drawing.dxf
+          printf 'File;Qty\ndrawing.dxf;2\n' > batch/order.csv
+          build/apps/gui/Nestalis --batch batch/order.csv --out batch/output --sheet 1500x1000 --time 2
+          test -f batch/output/order_summary.json
+      - name: AppImage
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          APPIMAGETOOL="$PWD/appimagetool" packaging/linux/make-appimage.sh build dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nestalis-Linux
+          path: dist/Nestalis-x86_64.AppImage
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          arch: win64_msvc2019_64
+      - name: Build
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+      - name: Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build/apps/gui/Release/Nestalis.exe dist/
+          Copy-Item build/apps/gui/Release/*.dll dist/ -ErrorAction SilentlyContinue
+          windeployqt --release --no-translations dist/Nestalis.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nestalis-Windows
+          path: dist/

@@ -1,0 +1,156 @@
+#pragma once
+#include "Export.hpp"
+#include "Polygon.hpp"
+
+#include <string>
+#include <vector>
+
+namespace nestalis
+{
+
+/**
+ * @brief Settings of the cutting machine (laser, plasma, waterjet, router...).
+ *
+ * Lengths in mm, speeds in mm/min, times in seconds.
+ */
+/// In which order the contours are cut (always holes before the outline around them).
+enum class CutOrder {
+   Nearest, ///< the nearest contour next: the least travel
+   Columns, ///< in bands from left to right: the cut parts are left behind, the remnant last
+   SpreadHeat, ///< far from the last few contours cut, so the heat spreads over the sheet
+};
+
+struct NESTALIS_API CutParams {
+   double feed {3000.0}; ///< Cutting speed.
+   double rapid {20000.0}; ///< Travel speed with the head off.
+   double pierceSeconds {0.5}; ///< Time to pierce the material before each contour.
+   double leadIn {2.0}; ///< Length of the lead-in, which starts in the scrap (0 = none).
+   double costPerHour {60.0}; ///< Machine cost, for the estimate.
+   /// Width of the cut (kerf). The path runs half of it off the part, on the scrap side, so the
+   /// parts come out at their size. 0 = the path is the contour itself.
+   double kerf {0.0};
+   /// Micro-joints per part outline: short stretches left uncut so the part stays in the sheet
+   /// until it is taken out. 0 = none.
+   int tabs {0};
+   double tabWidth {0.6}; ///< Length of each micro-joint.
+   double tabMinSize {40.0}; ///< Only parts at least this big (bounding box, longer side) get them.
+   double markFeed {8000.0}; ///< Engraving speed (CutPlanner::prependMarks).
+   int markPower {15}; ///< Engraving power, % of full power (G-code S, 0-1000).
+   CutOrder order {CutOrder::Nearest};
+   /// Common-line cutting: where a contour runs along one already cut (parts placed one kerf
+   /// apart, so their compensated paths coincide), that stretch is not cut twice.
+   bool commonLine {false};
+   /// Changing sheets (unloading the cut one, loading the next, squaring it): seconds per sheet.
+   /// Not part of a sheet's plan; the job total adds it once per sheet.
+   double sheetChange {0.0};
+   /// Holes whose longer side is under this size (mm) are not cut but marked: a small cross on
+   /// their centre, engraved like the part numbers, to drill them later. Plasma and oxy-fuel
+   /// cannot cut a round hole much smaller than the thickness. 0 = every hole is cut.
+   double markHolesBelow {0.0};
+   /// Overcut: the cut goes on this far past the point where it entered the contour, so the
+   /// contour closes for sure and no nib is left (plasma, thick sheet). 0 = it stops there.
+   double overcut {0.0};
+};
+
+/// A point in mm, in sheet coordinates (Y down, as the layout).
+struct CutPoint {
+   double x {0.0};
+   double y {0.0};
+};
+
+/// One closed contour, cut in one go.
+struct NESTALIS_API CutContour {
+   int item {-1}; ///< Index of the part in the input; -1 for a straight separating cut (CutPlanner::appendLine).
+   int hole {-1}; ///< -1 for the outline of the part, else the index of the hole.
+   /// Pierce point (start of the lead-in), the contour all the way round, back to where it entered.
+   std::vector<CutPoint> path;
+   /// Per point: 1 if the beam is on along the segment that ends there (index 0 unused); 0 over
+   /// a micro-joint; 2 along a common line already cut with a neighbouring part (the head runs
+   /// over it with the beam off, at travel speed).
+   std::vector<char> cutting;
+   int tabs {0}; ///< Micro-joints left on it.
+   double length {0.0}; ///< Cut length, lead-in included, micro-joints excluded (mm).
+};
+
+/// One thing the machine does, with when it starts and ends (seconds from the start of the sheet).
+struct NESTALIS_API CutStep {
+   /// Bridge: over a micro-joint, beam off, at cutting speed. Mark: engraving at low power.
+   enum Kind { Rapid, Pierce, Cut, Bridge, Mark };
+   Kind kind {Rapid};
+   CutPoint from;
+   CutPoint to;
+   double t0 {0.0};
+   double t1 {0.0};
+   int contour {-1}; ///< Index in CutSheetPlan::contours (-1 for the travel back home).
+};
+
+/// Cutting plan of one sheet.
+struct NESTALIS_API CutSheetPlan {
+   std::vector<CutContour> contours; ///< In cutting order.
+   std::vector<CutStep> steps; ///< The whole job as a timeline; it ends back at the start point.
+   double cutLength {0.0}; ///< mm
+   double rapidLength {0.0}; ///< mm
+   int pierces {0};
+   double seconds {0.0};
+   /// Engraved strokes (part numbers...), marked before cutting, in marking order (mm).
+   std::vector<std::vector<CutPoint>> marks;
+   double markLength {0.0}; ///< mm
+   double sharedLength {0.0}; ///< mm of common lines, cut once instead of twice
+   int markedHoles {0}; ///< holes left for the drill: marked on their centre (CutParams::markHolesBelow)
+};
+
+/**
+ * @brief Cutting order, lead-ins, time estimate and G-code for a nested sheet.
+ *
+ * Rules, as on a real cutting machine:
+ *  - A contour that lies inside another one is cut first: the holes of a part before its
+ *    outline, and a part nested inside a hole of another before that hole. Otherwise the inner
+ *    piece would fall or shift once the outer contour frees it.
+ *  - Among the contours that may go next, the closest one to the head goes next, and it is
+ *    entered at its vertex nearest to the head (less travel with the head off).
+ *  - Each contour starts with a short lead-in from the scrap side (outside a part's outline,
+ *    inside a hole), so the pierce mark stays off the part.
+ *  - Outlines are cut clockwise and holes anticlockwise (seen on the machine, Y up), so that
+ *    the left side of the path (G41) is always the scrap.
+ *  - With a kerf, the path is offset by half of it towards the scrap (out of the outline, into
+ *    the holes), so the part keeps its size. Holes too small for the kerf are cut as drawn.
+ *  - Micro-joints, if asked for, are spread evenly round each outline (not on holes), away from
+ *    the lead-in; across them the beam is off.
+ */
+struct NESTALIS_API CutPlanner {
+   /**
+    * Plans the cuts of one sheet.
+    * @param parts  The placed parts, in internal units and sheet coordinates.
+    * @param start  Where the head starts and ends (mm, sheet coordinates).
+    */
+   static CutSheetPlan plan (const std::vector<Polygon> &parts, const CutParams &params, CutPoint start = {});
+
+   /**
+    * Adds a straight cut from @p a to @p b at the end of the job, before the head goes back to
+    * @p start: for instance the line that separates the reusable remnant from the rest of the
+    * sheet. It is entered from whichever end is closer to the head. Its contour has item -1.
+    */
+   /**
+    * Engraves @p strokes (polylines in sheet mm; closed ones repeat their first point at the end)
+    * before anything is cut: the parts must still be held by the sheet. Strokes are taken nearest
+    * first from @p start (a closed stroke starts at its vertex nearest the head), at
+    * CutParams::markFeed, beam on at CutParams::markPower. The rest of the plan moves later.
+    * A plan already marked (small holes, an earlier call) gets the new strokes together with
+    * the old ones, all in one pass.
+    */
+   static void prependMarks (CutSheetPlan &plan, std::vector<std::vector<CutPoint>> strokes, const CutParams &params, CutPoint start = {});
+
+   static void appendLine (CutSheetPlan &plan, CutPoint a, CutPoint b, const CutParams &params, CutPoint start = {});
+
+   /**
+    * G-code (RS-274: mm, absolute coordinates) for one or more sheets, with a programme stop
+    * (M0) between sheets. M3/M5 switch the beam or torch on and off; G4 waits for the pierce.
+    * Y is flipped so that the machine origin is the bottom-left corner of the sheet.
+    * The path already includes the kerf compensation (CutParams::kerf); no G41/G42 is used.
+    * @param names Optional, per sheet and per part of its plan: a name for the comments.
+    */
+   static std::string gcode (const std::vector<CutSheetPlan> &sheets, const CutParams &params, double sheetHeight,
+                             const std::string &title, const std::vector<std::vector<std::string>> *names = nullptr);
+};
+
+} // namespace nestalis

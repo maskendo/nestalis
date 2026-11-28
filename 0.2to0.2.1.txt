@@ -1,0 +1,8 @@
+1. Added translatePoly to Geometry.hpp and Geometry.cpp
+2. Added Ring for std::vector<Point>
+3. Output (results as SVG and GIF) for every test where possible
+	3.1 The GIF needs ImageMagick (installed and added to CMakeLists)
+	3.2 Added a legend explaining what the images/GIFs show
+4. Rework and tune InnerFit and OuterFit (to do)
+5. Rework and tune the tests (to do)
+6. Refactor the project structure (to do)

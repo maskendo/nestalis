@@ -1,0 +1,112 @@
+# Format Style Options - Created with Clang Power Tools
+---
+# Updated for clang-format version 19.1.5
+# https://clang.llvm.org/docs/ClangFormatStyleOptions.html
+
+#-------------------------------
+# THE BASICS
+Language: Cpp
+BasedOnStyle: WebKit
+
+PointerAlignment: Right
+DerivePointerAlignment: false
+
+ColumnLimit: 120
+
+#-------------------------------
+# TABS, WHITESPACE, INDENTATION...
+
+UseTab: Never
+TabWidth: 3
+
+IndentWidth: 3
+ContinuationIndentWidth: 6
+
+SpaceBeforeParens: Always
+Cpp11BracedListStyle: true
+
+AccessModifierOffset: -3
+ConstructorInitializerIndentWidth: 3
+
+IndentCaseLabels: true
+
+AlignAfterOpenBracket: Align
+AlignOperands: AlignAfterOperator
+
+#-------------------------------
+# VERTICAL SPACE, LINE BREAKS...
+
+MaxEmptyLinesToKeep: 2
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterUnion: true
+
+AllowShortLambdasOnASingleLine: None
+
+BreakBeforeBinaryOperators: None
+
+AllowAllArgumentsOnNextLine: true
+AllowAllParametersOfDeclarationOnNextLine: false
+BinPackArguments: true
+BinPackParameters: false
+ExperimentalAutoDetectBinPacking: false
+
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: InlineOnly
+
+ReflowComments: true
+
+#-----------
+# MACROS
+
+MacroBlockBegin: 'BEGIN_DELEGATE_MAP|BEGIN_MESSAGE_MAP'
+MacroBlockEnd: 'END_DELEGATE_MAP|END_MESSAGE_MAP'
+
+#-------------------------------
+# SORT INCLUDES
+
+IncludeBlocks: Regroup
+
+IncludeCategories:
+  - Regex: 'pch.h'
+    Priority: -10
+    SortPriority: -10
+    CaseSensitive: false
+  - Regex: 'stdafx'
+    Priority: -10
+    SortPriority: -10
+    CaseSensitive: false
+  - Regex: 'framework.h'
+    Priority: -10
+    SortPriority: -9
+    CaseSensitive: false
+  - Regex: '<.*\.[hH]'
+    Priority: 4
+    SortPriority: 4
+    CaseSensitive: false
+  - Regex: '<'
+    Priority: 5
+    SortPriority: 5
+    CaseSensitive: false
+  - Regex: '.*'
+    Priority: 1
+    SortPriority: 0
+    CaseSensitive: false
+
+IncludeIsMainSourceRegex: '.CPP'
+SortIncludes: true
+
+#-------------------------------
+# PENALTIES FOR EXCEPTIONS
+PenaltyBreakAssignment: 200
+PenaltyReturnTypeOnItsOwnLine: 200
+PenaltyExcessCharacter: 5
+
+#-------------------------------
+# NEW IN CLANG 14+
+# Automatically insert braces around single-line statements
+InsertBraces: True

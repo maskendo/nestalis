@@ -1,0 +1,259 @@
+# Nestalis
+
+**Free nesting and cutting software for sheet metal, wood, plastic and textile workshops.** Nestalis places parts on sheets with as little waste as possible, plans the cut, simulates it, writes the program for your machine's control and prints the documents the workshop needs. It runs on Linux and Windows, in English, Spanish, German, French and Chinese, and it is open source under the MIT licence.
+
+*Leer en español: [docs/README.es.md](docs/README.es.md).*
+
+It is made of two parts:
+
+- **The engine** (`include/`, `src/`): a C++20 library for nesting arbitrary shapes (no-fit polygons computed on an integer grid with Clipper2, a greedy placer and a sheet-by-sheet search), cutting plans, postprocessors and a CNC program reader. It has no GUI dependency.
+- **The desktop application** (`apps/gui/`): a Qt program that a workshop can use every day, from the part list to the machine.
+
+| Part | State |
+|---|---|
+| SVG and DXF import (`SvgParser`, `DxfImport`) | Works: lines, arcs, circles, polylines with bulges, ellipses, splines, texts with names and quantities |
+| NFP / IFP (`NfpEngine`) | Works, checked against a brute-force oracle |
+| Nesting (`NestingSolver`) | Works: several sheets, rotations, gaps, margins, parts inside the holes and hollows of others |
+| Optimisation (`NestingSolver`) | Works: sheet-by-sheet local search over order and rotations, on several threads |
+| Cutting plan (`CutPlan`) | Works: cutting order, lead-ins, kerf, micro-joints, overcut, common line, engraving, time and cost |
+| Postprocessors (`PostProcessor`) | 10 built in (ISO, GRBL, LinuxCNC, Mach3/4, Hypertherm, Fanuc, Sinumerik, router, DXF per sheet, HP-GL) and your own |
+| Program reader (`ProgramReader`) | Reads G-code, HP-GL and DXF programs back for the viewer |
+| Desktop application (`apps/gui`) | Works, in five languages |
+
+## Download and build
+
+Ready-made programs: `Nestalis.exe` for Windows (one file, no installation) and `Nestalis-x86_64.AppImage` for Linux (one file: `chmod +x` and double click; it needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, Mint 22 and later).
+
+To build it yourself:
+
+```bash
+cmake -B build -S .            # Release by default
+cmake --build build -j
+ctest --test-dir build
+```
+
+The desktop application needs Qt 6 or Qt 5.15 (Widgets and Network). If CMake does not find Qt it builds the rest and says so; point it to Qt with `-DCMAKE_PREFIX_PATH="C:/Qt/6.8.0/msvc2022_64"`.
+
+**Linux.** On Ubuntu, Debian or Mint:
+
+```bash
+sudo apt install build-essential cmake ninja-build qtbase5-dev qtbase5-dev-tools
+cmake -S . -B build -G Ninja
+cmake --build build
+./build/apps/gui/Nestalis
+sudo cmake --install build      # optional: program, icon and entry in the applications menu
+```
+
+On Fedora: `sudo dnf install gcc-c++ cmake ninja-build qt5-qtbase-devel`. To use a serial port (GRBL or DNC) the user must be in the `dialout` group (`sudo usermod -aG dialout $USER`); Nestalis says so when connecting otherwise.
+
+**AppImage:** `packaging/linux/make-appimage.sh build dist`, with [appimagetool](https://github.com/AppImage/appimagetool) in the `PATH`.
+
+**Windows.** With Visual Studio and Qt 5.15 or 6, or with MinGW. The `.exe` that is distributed is built with MinGW and static Qt: a single file, no DLLs.
+
+**Continuous integration.** `.github/workflows/build.yml` builds and tests on Linux and Windows on every change, runs the application checks and a command-line run, and keeps the AppImage and the Windows folder as artefacts.
+
+| CMake option | Default | What for |
+|---|---|---|
+| `NESTALIS_BUILD_GUI` | `ON` | Build the Qt application |
+| `NESTALIS_BUILD_SHARED` | `ON` | `ON` = shared library; `OFF` = static (single executable) |
+| `NESTALIS_BUILD_TESTS` | `ON` | Build the engine tests |
+| `NESTALIS_GUI_CHECKS` | `OFF` | Build `nestalis_gui_checks`, the automated checks of the application |
+
+## The desktop application
+
+The window reads from left to right, in the order of the work. Each block has a number:
+
+| Area | Block | What is done there |
+|---|---|---|
+| Left | **1 · Parts** | What you want to cut: import, draw, edit, quantities. |
+| Centre | View | The sheets as they are, in both modes. |
+| Right | **2 · Sheet** | Width, height, edge margin and gap between parts. |
+| | **3 · Placement** | **Automatic** (nesting) or **Manual** (by hand), with their options. |
+| | **4 · Result** | Parts placed, sheets, density, warnings, **Export SVG…** |
+| | **5 · Cut** | Machine time and cost, cutting path, simulation and the program. |
+
+Above it, a **ribbon** holds what is used most, in groups that follow the same order: File, Edit, Parts, Placement, View, Cut, Documents, Help and Theme. Its buttons are the same actions as the menus (File, Edit, Parts, Placement, View, Cut, Help), so text, shortcut and state always match. In a narrow window the small buttons keep only their icon, and then the big ones too, instead of cutting the text.
+
+- **Keyboard shortcuts** (F1) lists every shortcut, plus the keys of the view and of the simulation.
+- **Find a function** (Ctrl+K): a command palette. Type a few letters of what you want («remnant», «save», «measure») and press Enter. Case and accents do not matter, and letters in order with gaps work too: «spr» finds *Save project*. Functions that cannot be used right now come last, in grey.
+
+### Projects
+
+**Save project** (Ctrl+S) keeps the whole job in a `.nestalis` file (readable JSON): the part list and quantities, the sheet, margin and gap, rotations and optimisation time, the exact placement (nested or by hand), the machine with all its settings, the job data and the view options. Opening it (Ctrl+O, or dragging it onto the window) brings everything back without nesting again. Coordinates are kept in internal units: nothing is rounded.
+
+- **Autosave.** Every minute, with unsaved changes, a copy goes to the program's data folder. If Nestalis was not closed properly, it offers to **recover** the work at the next start.
+- **Open recent** remembers the last ten projects and drawings. The title shows the project's name, with a dot (•) when there are unsaved changes; Nestalis asks before losing them.
+- A project whose placement is damaged still opens with its part list, and says so.
+
+### 1 · Parts
+
+- **Open…** imports parts from **SVG or DXF** files (or drag them onto the window).
+  - **SVG:** each closed outline is a part, inner outlines are holes; quantities (`data-cantidad`) are kept.
+  - **DXF** (from any CAD): lines, arcs, circles, polylines (with bulges), ellipses and splines. Loose pieces are chained into closed outlines; an outline inside another is a hole, and one inside a hole is another part. A text inside a part names it, and «bracket x4», «4x bracket» or «bracket 4 pcs» ask for 4. Identical parts drawn several times become one with its quantity. Units come from the header (`$INSUNITS`). Lines on a layer for bend lines or marking (a name with BEND, FOLD, PLEG, BIEG, KANT, PLIAGE, MARK, ENGRAV, SCRIBE, ETCH…: «BEND_UP», «Plegado», «Biegelinien») are not outlines: they stay on their part as **bend lines**, to be engraved (see 5 · Cut). Open outlines and unexploded blocks are reported and ignored.
+- **Part library…** (Ctrl+B): **40 parametric shapes** of fabrication work. Choose the shape, type the sizes, see the part and add it with its name and quantity. Groups: plates (rectangle, grid of holes, slotted plate, chamfered plate, base plate, frame, perforated sheet, trapezoid, triangle), round (washer, open washer, ellipse, semicircle, eccentric, lightened wheel, ring sector, polygon), flanges and joints (flange, square flange, oval flange, lifting lug, corner plate), profiles and stiffeners (L bracket, slotted bar, gusset, T plate, U and Z parts, cross), mechanical (gear, chain sprocket ISO 606, keyed wheel DIN 6885, rack, link, lever) and decoration (star, arrow, heart, moon, drop). It has a search box; sizes that cannot be (a hole bigger than the part, bolts that touch) are refused with the reason.
+  - **My parts:** right click on a part of the list › **Save in my library** keeps it for any other job.
+- **Text to parts…** (Ctrl+Shift+T): each letter as a part (signs, 3D letters), or a plate with the text cut out.
+- **Image to part…** (Ctrl+Shift+I): traces the outline of a PNG, JPG, BMP, GIF or WebP (a logo, a drawing), with threshold, smoothing and real width.
+- **Draw…** opens the part editor (below); **Edit** (or double click) opens the selected part in it.
+- **Import part list (CSV)…** (in the **⋯** menu of the block, or with Open): the bill of materials of your ERP or CAD, one line per part with the file (DXF or SVG), the quantity and, if wanted, the name. `;`, comma or tab, with or without a header in any of the five languages (`File;Qty;Name`, `Archivo;Cantidad;Nombre`…). A column `Filler` (`Relleno`, `Füllteil`, `Remplissage`…) marks filler parts: anything but empty, `0` or `no`. Files are looked for next to the list. What cannot be loaded is reported with its line number; the rest is loaded.
+- **Multiply the quantities…** for several identical assemblies.
+- **Add the mirror image** (Ctrl+M): the left-hand and right-hand of the same bracket.
+- **Search the list** appears above the list from ten kinds of part on.
+- **This part's rotations** (right click): as the job, **only 0° and 180°** (rolling direction of brushed or grained sheet) or **not turned**.
+- **Filler part** (right click › *Filler part (only in the space left)*): stock parts, spare washers, small brackets for the shelf. Its copies go only into the space the other parts leave on the sheets they use, as many as fit and up to its quantity; no sheet is ever opened for them. The list shows «filler ·» under its name, and the Result block «Filler parts: 38 of 300 fitted in the space left»; the ones left out are no warning. Kept in the project, in the SVG part list (`data-relleno="1"`) and in the command line (`fillersLeft` in the summary).
+- **Examples** are files like any other. They come inside the program and are copied to **Documents › Nestalis › Examples**: `01 Assorted parts.svg` (42 parts, 486 pieces), `02 Complete nested job.nestalis` (the same, nested on five sheets, with work order and notes), `03 Parts from a CAD drawing.dxf` and `04 CNC program for the viewer.nc`. In the sources they are in `apps/gui/examples/`.
+
+### 2 · Sheet
+
+**Format** picks a commercial size (sheets from 2000 × 1000 to 6000 × 2000 mm, 2440 × 1220 boards, small laser beds) or type the width and height. It can change at any time; in manual mode the parts stay and those that no longer fit turn red.
+
+**Sheet and remnant stock** (Ctrl+Shift+A): the workshop's whole sheets and the remnants kept from other jobs, with material, thickness, size, quantity, location and a note. **Use in this job** takes its size and material; **Keep this job's remnant** records what the last sheet leaves; **Take off the job's sheets** discounts them. Remnants are listed before whole sheets of their material.
+
+**Compare sheet formats…** (Placement menu, or *Formats* on the ribbon): which sheet suits this job? It is nested on every commercial format and on what the stock has of its material and thickness (remnants first), one after the other in the background, and compared: sheets needed, parts that do not fit, utilisation, kilos and cost of the material (from the quote's material) and the remnant left. The cheapest sheet that takes every part and the one with the least waste are marked; a stock entry with fewer sheets than the job needs says so. **Use this sheet** takes its size (and, from the stock, its material) and nests again.
+
+### 3 · Placement
+
+**Automatic.** Choose the allowed rotations and the optimisation time and press **Nest** (F5). The first layout tries three ways at once (each part turned as it packs best at that moment, all as drawn, all a quarter turn round) and keeps the best; then better ones replace it as they are found. **Stop** keeps the best so far.
+
+**Manual.** Starts from what is on screen. Drag parts from the list onto the sheet (or **Place** puts the selected one in the first free spot) and drag placed parts to move them, also to another sheet. **R** turns 90° (Shift+R the other way), **Del** removes, **Esc** deselects. The **arrows** move it 1 mm (Shift: 10 mm, Ctrl: 0.1 mm) and **Ctrl+Shift+arrow** pushes it until it touches another part or the margin.
+
+- **Collision on:** parts never overlap. Dropped on something, a part slides to the nearest free spot, which may be inside the hole or hollow of another part, keeping gaps and margins exactly as the automatic nesting does.
+- **Collision off:** parts stay where dropped; overlaps and parts outside the sheet are marked red.
+- **Fill** (Ctrl+Shift+F) fills the free space of a sheet with copies of the selected part.
+
+**Clear the sheets (un-nest)** (Placement menu, the button over the view, or Ctrl+Shift+Del) takes every part off the sheets in one go and leaves one empty sheet of the same size, in either mode. The part list is not touched. It is one step of undo: Ctrl+Z puts everything back where it was.
+
+### View
+
+- **Undo and redo** (Ctrl+Z, Ctrl+Y) cover changes on the sheet (moving, turning, placing, a whole nesting as one step) and in the part list.
+- **Part names** (Ctrl+L), **dimensions** of the selected part (width, height, X/Y position from the machine origin, hole diameters), **measure** (M: two clicks, snapping to corners and edges).
+- Wheel to zoom, drag the background to move, double click (or F) to fit.
+
+### 4 · Result
+
+Parts placed against those asked for, sheets, density, the length used on the last sheet, the usable remnant, identical sheets («Identical sheets: 1 = 2»: one program for all of them) and warnings. **Export DXF…** (Ctrl+Shift+E) writes the sheets side by side for any CAD, in mm, on the layers SHEETS, MARGIN, PARTS, HOLES and LABELS. **Export SVG…** writes what is on screen.
+
+### 5 · Cut
+
+With parts on the sheet, Nestalis works out how the machine would cut them and keeps it up to date:
+
+- **Time, cost and pierces**, with a time chart per sheet and the **estimated finish time**.
+- **Cutting order:** shortest (least travel), by columns (the remnant is cut last) or spreading the heat over the sheet. Holes always go before the outline around them; lead-ins start in the scrap.
+- **Kerf:** the path is offset half the kerf towards the scrap, so parts come out at their size (or the control compensates with G41/G42, per postprocessor).
+- **Micro-joints:** short uncut stretches that hold the part in the sheet.
+- **Overcut:** the cut goes on a little past the entry point, so the part comes completely free (plasma, thick sheet).
+- **Holes to drill:** holes smaller than a size are not cut but marked with a cross on their centre, to drill later (plasma and oxy-fuel cannot cut holes smaller than the thickness).
+- **Common-line cutting** (Ctrl+Shift+L): edges shared by two parts placed one kerf apart are cut once.
+- **Remnant line** (Ctrl+Shift+R): a straight cut that separates the reusable remnant of each sheet.
+- **Engrave part numbers** (Ctrl+Shift+G) before cutting: the same numbers as the shop sheet and the labels.
+- **Bend lines** (Cut › *Engrave the bend lines*, on by default): the bend and marking lines a part brought from its DXF are engraved before cutting, at the engraving power and speed, in the same pass as the numbers, so the press brake operator finds them on the part. They turn and move with the part, show dashed on the view and in red on the shop sheet, go to the exported DXF on the layer BEND, and are kept in the project, in the SVG part list and in mirrored copies.
+- **Simulate** (F6): the job played over the sheets, from slow motion to ×3000, with the machine drawn on top (fibre and CO₂ laser, plasma, oxy-fuel, waterjet, router, knife, each with its own effect) and a **heat map**.
+- **Machine…**: speeds, pierce time, lead-in, kerf, micro-joints, engraving, sheet change time, holes to drill, overcut, cost per hour, postprocessor and output folder. Thirteen typical machines to start from; your own are saved as **workshop machines**. **Compare machines…** works out this same job on each of them.
+- **Documents:** **quote** in PDF (material and machine cost per part, margin), **shop sheet** in PDF for the operator (each sheet drawn with numbered parts, pierces, remnant, check boxes and the program to load), **labels** with a barcode for each part, and the **part list with costs** in CSV for Excel.
+
+### Postprocessors
+
+Each CNC control wants the program its own way. The postprocessor turns the cutting plan into its dialect; the plan is the same. **Cut › Postprocessors…** (Ctrl+Shift+O) shows the list with a live preview of the program for the current job.
+
+| Postprocessor | Extension | What changes |
+|---|---|---|
+| Generic ISO (RS-274) | .nc | M3/M5, G4 to pierce, M0 between sheets, M30 at the end. |
+| GRBL 1.1 · laser | .gcode | `;` comments, dynamic laser mode `M4 S…` (0–1000), no dwell. |
+| LinuxCNC / QtPlasmaC | .ngc | Between `%`, `G64 P0.05`, G2/G3 arcs, ends with M2. |
+| Mach3 / Mach4 · plasma | .tap | Line numbers, 4 decimals, arcs. |
+| Hypertherm EDGE Pro / Phoenix · plasma | .txt | Torch with M07/M08, two-digit codes, arcs and **compensation on the control (G41/G40)**. |
+| Fanuc · industrial laser | .nc | `%` and program number `O1000`, line numbers, `G04 X` in seconds, fixed decimals. |
+| Siemens Sinumerik | .mpf | `;` comments, `G71`, dwell with `G4 F`. |
+| CNC router (with Z axis) | .nc | Spindle, safe Z, cutting depth, **micro-joints as bridges** at a shallower depth. |
+| DXF per sheet · CypCut and controls with their own CAM | .dxf | Not G-code: one drawing per sheet with the placed parts, without lead-ins, on layers PARTS, HOLES, ENGRAVING and REMNANT. |
+| HP-GL · plotter and knife | .plt | `IN;SP1;PU…;PD…;` in 1/40 mm, pen 2 engraves, one file per sheet. |
+
+Everything can be adjusted: extension, line numbers, comments, decimals, codes, start and end, how the beam is switched on (with `{power}`), engraving, dwell (`{s}`, `{ms}`), G2/G3 arcs with their tolerance, compensation on the control, sheet change, one file per sheet and the Z axis. Built-in ones are not edited: **Duplicate** makes an editable copy, which can be exported and imported as `.json`. A project carries its own postprocessor with it.
+
+The program comments (header, sheets, parts, sheet change) are written in the language of the interface, in plain ASCII because older controls refuse anything else; in English when the interface is in Chinese.
+
+### Getting the program to the machine
+
+In a workshop the program is rarely streamed while the machine cuts: it goes to the control through a shared folder, a USB stick or, on older machines, a serial cable (DNC), and the operator loads it there. Lasers with their own control (CypCut and the like) import a DXF instead. Streaming line by line is for GRBL controls.
+
+- **Send to the machine** (F9): writes the job's programs (and, if wanted, the shop sheet) into the machine's folder, named with a pattern: `{job}`, `{wo}`, `{customer}`, `{material}`, `{thickness}`, `{machine}`, `{date}` (the fields have names in every language of the interface, and any of them works). Accents, spaces and symbols are removed so any control takes them; with one program per sheet `_sheet1`, `_sheet2`… is added, and **8-character names** suit older controls. Nothing is overwritten without asking.
+- **Connect to the machine** (Ctrl+Shift+K): **folder**; **USB / serial** and **network (TCP)** for GRBL, streamed with character-counting flow control, with pause, resume, stop, homing and unlock, the live position on the view, a console with GRBL's errors explained, and the sheet and time left; **DNC serial cable** for industrial controls (Fanuc, Siemens, plasma tables): the whole program with XON/XOFF, waiting for the control to ask for it if wanted; and a **virtual GRBL machine** to try everything without hardware.
+
+### Job data and traceability
+
+**File › Job details…** (Ctrl+I): work order, customer, job name, due date, notes for the operator and the **heat / batch number** of the material (EN 1090, EN 10204 3.1 certificate). They go in the program header and names, the shop sheet, the labels and the job log.
+
+### CNC program viewer
+
+**Cut › CNC program viewer…** (Ctrl+Shift+V), or open any `.nc`, `.gcode`, `.ngc`, `.tap`, `.mpf`, `.cnc`, `.iso` or `.plt`. It reads a program from Nestalis or any other software and draws it as the machine would: cut, engraving, micro-joints, travel and pierces, sheet by sheet. It gives the estimated time, metres of cut, pierces and dwells, and lists what it does not understand line by line («line 7: G73 is unknown: it has been ignored»). Code and drawing are linked both ways; it can play the program and send it to the machine as it is.
+
+### Job log
+
+Every program that leaves for the machine is recorded: exported, left in the machine's folder, or sent (with how it ended). Date, job, material, machine, postprocessor, sheets, parts, machine time and cost; filters by month, search, totals and export to CSV.
+
+### Command line (no window)
+
+For automation: the ERP drops a part list in a folder, a script calls Nestalis, and the output folder gets everything the workshop needs.
+
+```
+Nestalis --batch order.csv --out output --sheet 3000x1500 --time 60 --machine "Plasma"
+```
+
+- **Input:** a part list (CSV), an SVG or DXF drawing, or a `.nestalis` project (nested again if something is changed, or with `--nest`).
+- **Options:** `--sheet WIDTHxHEIGHT` (mm), `--margin`, `--spacing`, `--time` (optimisation seconds), `--machine` (a workshop machine or a typical one, by its name or part of it), `--sets N` (every quantity times N), `--labels`, `--lang`. Anything not given is as in the last session of the program.
+- **Output:** the project, the machine's programs (named as «Send to the machine» does), the shop sheet in PDF, the part list in CSV and a summary in JSON (`*_summary.json`: parts asked for and placed, filler parts left out, sheets, utilisation, machine time and cost, files). It is recorded in the job log.
+- **Exit code:** 0 everything placed and written; 2 some parts do not fit; 1 an error (explained in one line). No window opens, nothing is asked, and no recovery copy is left.
+- On Windows, to wait for it from a console: `start /wait Nestalis.exe --batch …` (or `Start-Process -Wait` in PowerShell). On Linux it also runs without a display.
+- `Nestalis --help` lists every option; `Nestalis --version` gives the version.
+
+### Languages
+
+English, Spanish, German, French and Chinese. **View › Language** (or **Language…** in the Help group of the ribbon); it applies when Nestalis opens again, which it offers to do at once. The first time, the system's language is used if it is one of those, otherwise English. For one session: `Nestalis --lang de`. Numbers and dates are written as in that language.
+
+The program is written in English; the translations are in `apps/gui/i18n/translations.tsv`, built into the executable: one row per text, columns `en es de fr zh` separated by tabs. Column `en` is the text as written in the code (`T ("…")`); `\n` is a new line, `%1`, `%2`… must be kept, and `&` marks the shortcut letter. An empty cell leaves the English text. To add a language: a new column with its code and a line in `I18n::languages ()` (`apps/gui/I18n.cpp`). Names saved by versions written in Spanish (typical machines and materials) are still recognised.
+
+Chinese uses the system font (Microsoft YaHei on Windows; on Linux whatever is installed, for example Noto Sans CJK).
+
+### Numbers with a point or a comma
+
+Every number field takes «1.5» and «1,5» as one and a half. (Qt, on a Spanish Windows, used to read the point as a thousands separator: «1.20 €/kg» became 120 €/kg.)
+
+### Look
+
+Everything visual is in `apps/gui/Theme.*` and `apps/gui/theme/nestalis.qss`: Qt's Fusion style, a **dark** and a **light** palette (button **Theme** on the ribbon, or View › Theme), and icons drawn in code. On Windows the font is Segoe UI; elsewhere [Inter](https://rsms.me/inter/) is built in (OFL 1.1).
+
+### Part editor
+
+- **Polygon:** click to mark points; close with a double click, Enter or a click on the first point. **Rectangle** and **Circle** by dragging. The first outline is the part; the next ones are holes.
+- **Edit points:** drag a point or a whole outline, double click on a side to add a point, right click to remove it.
+- **Random part** makes a valid part at random (for trying the program); **Open part…** and **Save part…** read and write a single part in SVG.
+- Grid with snapping, zoom with the wheel, Ctrl+Z to undo.
+
+## How the engine works
+
+**No-fit polygon convention** (the usual one, as in SVGnest):
+
+```
+outerNfp(A, B) = B ⊕ (−A) = { t : A + t overlaps B }
+innerNfp(A, C) =            { t : A + t lies inside C }
+```
+
+A position is valid if it is **not** inside any `outerNfp` (on its border the parts touch, which is allowed) and **is** inside the `innerNfp` of the sheet.
+
+**Placer** (`Nester::place` in `src/NestingSolver.cpp`). For each copy, in order: try the allowed rotations on each open sheet; the candidate positions are the inside of the sheet minus the NFPs of the parts already placed (NFPs keep legitimate holes, so a part may go inside another's hole or hollow); keep the four positions that leave the part's centre of gravity furthest left, and among them the one whose outline rests most against other parts or the edge; open a new sheet if it fits nowhere.
+
+**Search** (`NestingSolver::solve`). The first layout (biggest parts first, in three rotation variants) is shown at once. With a time or generation budget it is improved **sheet by sheet**: a local search over the order and rotations of the copies left fills the current sheet as well as possible (with a slight preference for big parts, so small ones are left to fill gaps later), then that sheet is fixed and the next one is filled. On the last sheet the shortest used length wins, to leave the biggest remnant. Trials run in parallel.
+
+**What is minimised** (`Solution::fitness`): unplaced parts first, then the number of sheets, then the length used on the last sheet. `Solution::density` is the area of the parts divided by the area really used. Without a budget the result is deterministic; with `maxGenerations` and a seed it is too, whatever the number of threads.
+
+**Cutting plan** (`CutPlanner` in `src/CutPlan.cpp`): what lies inside is cut first (holes before their outline, a part nested in a hole before the hole); the nearest available contour goes next (or the chosen order), entered at its nearest vertex; lead-ins start in the scrap; outlines are cut clockwise and holes anticlockwise (seen on the machine), so the scrap is always on the left, as G41 expects.
+
+## Tests
+
+- `tests/` (`nestalis_tests`, run by `ctest`): the engine. NFPs against an oracle of exact Boolean operations for thousands of positions; in every solution no part overlaps another or leaves the sheet; per-part rotations; the cutting plan (order, lead-ins, kerf, micro-joints, overcut, holes to drill, engraving, remnant line, common line); every postprocessor, read back by the program reader with the same metres, pierces and sheets as the plan.
+- `tests/test_robustness.cpp`: damaged input. The examples cut short in many places, with random bytes, with lines lost, and pure garbage, fed to the DXF, SVG and program readers; parts that make no sense fed to the nesting and the cutting plan. Nothing may hang or crash. (It found a real bug: a damaged SVG could hang the program for ever.)
+- `tests/gui/check.cpp` (`-DNESTALIS_GUI_CHECKS=ON`): the whole application driven from code, with a screenshot of each step, including the DNC link against a pseudo-terminal acting as the control and damaged projects. See `CONTRIBUTING.md`.
+
+## Licence
+
+MIT (`LICENSE`). The components it uses and their licences are listed in `THIRD_PARTY_NOTICES.md`.

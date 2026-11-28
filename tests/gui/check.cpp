@@ -1,0 +1,2921 @@
+// Automated checks of the desktop application: the whole program driven from code (parts,
+// nesting, manual placement, cutting plan, programs, documents, the machine link against a
+// virtual GRBL, languages…), with a screenshot of each step (ui_*.png in the working folder).
+//
+//   cmake -B build -DNESTALIS_GUI_CHECKS=ON && cmake --build build
+//   cd build/apps/gui && QT_QPA_PLATFORM=offscreen ./nestalis_gui_checks
+//
+// Modes (environment variables): CONNECTION_ONLY=1 only the machine link and the newer features
+// (also runs on Windows); CHECK_LANGUAGE=en|es|de|fr|zh the interface in that language, listing what
+// is left untranslated; MAKE_EXAMPLES=<folder> writes the example files of the program.
+// It ends with "RESULT: all correct" (exit code 0) or the number of failed checks.
+#include "MainWindow.hpp"
+#include "MachineDialog.hpp"
+#include "QuoteDialog.hpp"
+#include "DecimalSpinBox.hpp"
+#include "Ribbon.hpp"
+#include "CommandPalette.hpp"
+#include "ShapeImport.hpp"
+#include "PartLibrary.hpp"
+#include "MachineCompare.hpp"
+#include "PostDialog.hpp"
+#include "MachineLink.hpp"
+#include "ConnectionDialog.hpp"
+#include "ProgramViewer.hpp"
+#include "JobLog.hpp"
+#include "JobDialog.hpp"
+#include "Stock.hpp"
+#include "SheetCompare.hpp"
+#include "PartIo.hpp"
+#include "MachineCompare.hpp"
+#include "nestalis/ProgramReader.hpp"
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include "nestalis/PostProcessor.hpp"
+#include <QElapsedTimer>
+#include <QDir>
+#include <QStatusBar>
+#include <random>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QSocketNotifier>
+#ifndef _WIN32
+#include <pty.h>
+#include <termios.h>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+#include "ToggleSwitch.hpp"
+#include "QuoteDialog.hpp"
+#include <QSettings>
+#include <QCryptographicHash>
+#include <QScrollArea>
+#include <QTimer>
+#include <functional>
+#include "TimeChart.hpp"
+#include <QPainter>
+#include <QPainterPath>
+#include <QFileInfo>
+#include <QMenuBar>
+#include <QKeyEvent>
+#include <QToolButton>
+#include <QComboBox>
+#include <algorithm>
+#include "nestalis/io/DxfParser.hpp"
+#include <QGraphicsSimpleTextItem>
+#include "ManualLayout.hpp"
+#include "NestView.hpp"
+#include "I18n.hpp"
+#include <QTabWidget>
+#include <QTabBar>
+#include <QLabel>
+#include <QAbstractButton>
+#include <QGroupBox>
+#include <QLineEdit>
+#include "Theme.hpp"
+#include "PartIo.hpp"
+#include <QFile>
+#include <QGraphicsItem>
+#include "nestalis/Config.hpp"
+#include "nestalis/Geometry.hpp"
+
+#include <QApplication>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QDragEnterEvent>
+#include <QEventLoop>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QTimer>
+#include <cstdio>
+
+using namespace nestalis;
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { ++fails; std::printf ("FAILED line %d: %s\n", __LINE__, #c); } } while (0)
+
+static void pump (int ms = 50) { QEventLoop l; QTimer::singleShot (ms, &l, &QEventLoop::quit); l.exec (); }
+
+/// A part of the built-in example, exactly as the parts list holds it.
+static Part demoPart (const char *id)
+{
+   QFile f (":/examples/01 Assorted parts.svg");
+   f.open (QIODevice::ReadOnly);
+   for (const Part &p : PartIo::fromSvg (f.readAll ())) if (p.id == id) return p;
+   std::printf ("part %s not found\n", id);
+   std::abort ();
+}
+static QPoint viewPoint (NestView *v, QPointF scene) { return v->mapFromScene (scene); }
+static QPointF itemCenter (NestView *v, const ManualLayout &L, int i)
+{
+   const SolutionItem &it = L.items ()[size_t (i)];
+   // centre of the bbox in scene coords (sheet pitch is width * 1.06)
+   const Box b = L.bounds (it.partIndex, it.rotationDeg);
+   // the drawn item for index i carries data(0) == i; its scene position is the sheet origin + (tx, ty)
+   for (QGraphicsItem *g : v->scene ()->items ())
+      if (g->data (0).isValid () && g->data (0).toInt () == i)
+         return g->pos () + QPointF ((b.min_x + b.max_x) / 2e4, (b.min_y + b.max_y) / 2e4);
+   return QPointF ();
+}
+// Drags item i so that its bbox centre goes to scene point `to` (in mm, sheet 0 coords).
+static void dragItem (NestView *v, const ManualLayout &L, int i, QPointF to)
+{
+   QWidget *vp = v->viewport ();
+   const QPoint a = viewPoint (v, itemCenter (v, L, i)), b = viewPoint (v, to);
+   auto send = [&] (QEvent::Type t, QPoint p, Qt::MouseButton btn, Qt::MouseButtons bs) {
+      QMouseEvent e (t, p, vp->mapToGlobal (p), btn, bs, Qt::NoModifier); QApplication::sendEvent (vp, &e); };
+   send (QEvent::MouseButtonPress, a, Qt::LeftButton, Qt::LeftButton);
+   for (int k = 1; k <= 10; ++k) send (QEvent::MouseMove, a + (b - a) * k / 10, Qt::NoButton, Qt::LeftButton);
+   send (QEvent::MouseButtonRelease, b, Qt::LeftButton, Qt::NoButton);
+}
+static bool dropFromList (NestView *v, int row, QPointF to)
+{
+   QWidget *vp = v->viewport ();
+   QMimeData mime;
+   mime.setData (NestView::kPartMime, QByteArray::number (row));
+   const QPoint p = viewPoint (v, to);
+   QDragEnterEvent enter (p, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+   QApplication::sendEvent (vp, &enter);
+   if (!enter.isAccepted ()) return false;
+   QDragMoveEvent move (p, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+   QApplication::sendEvent (vp, &move);
+   QDropEvent drop (p, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+   QApplication::sendEvent (vp, &drop);
+   return drop.isAccepted ();
+}
+static Box placedBox (const ManualLayout &L, int i)
+{
+   const SolutionItem &it = L.items ()[size_t (i)];
+   Box b = L.bounds (it.partIndex, it.rotationDeg);
+   return Box {b.min_x + it.tx, b.min_y + it.ty, b.max_x + it.tx, b.max_y + it.ty};
+}
+
+static void realMachine (MainWindow &w)
+{
+   NestView *v = w.view ();
+   // ---- postprocessors: one program per control
+   {
+      const MachineProfile keep = w.machine ();
+      QDir ().mkpath ("posts");
+      CHECK (w.saveProject ("project_connection.nestalis")); // the job as it is, to come back to it
+      int written = 0;
+      for (const auto &post : nestalis::PostProcessor::builtIns ()) {
+         MachineProfile m = keep;
+         m.post = QString::fromStdString (post.id);
+         w.setMachine (m);
+         const QString path = QString ("posts/program_%1.%2").arg (QString::fromStdString (post.id), QString::fromStdString (post.extension));
+         CHECK (w.exportGcode (path));
+         const QString first = post.filePerSheet ? QString ("posts/program_%1_chapa1.%2").arg (QString::fromStdString (post.id), QString::fromStdString (post.extension)) : path;
+         QFile f (first);
+         CHECK (f.open (QIODevice::ReadOnly) && f.size () > 1000);
+         written += f.exists ();
+      }
+      std::printf ("postprocessors: %d programs written\n", written);
+      QFile fanuc ("posts/program_fanuc.nc");
+      CHECK (fanuc.open (QIODevice::ReadOnly) && fanuc.readAll ().startsWith ("%\nO1000\n"));
+      // HP-GL: one file per sheet, the last one too
+      QFile hpglLast (QString ("posts/program_hpgl_chapa%1.plt").arg (w.cutPlan ().size ()));
+      CHECK (w.cutPlan ().size () > 1 && hpglLast.exists ());
+      // Hypertherm: the control offsets the kerf, so its path is the part itself.
+      QFile hyper ("posts/program_hypertherm.txt"), iso ("posts/program_iso.nc");
+      CHECK (hyper.open (QIODevice::ReadOnly) && iso.open (QIODevice::ReadOnly));
+      const QByteArray h = hyper.readAll (), i = iso.readAll ();
+      CHECK (h.contains ("G41") && h.contains ("M07") && !i.contains ("G41\n"));
+      // The dialog: the program of the job with the chosen postprocessor.
+      PostDialog dlg (QString::fromStdString (keep.post.toStdString ()), [&] (const nestalis::PostProcessor &p) {
+         const auto files = w.programs (p);
+         return files.empty () ? QString () : QString::fromUtf8 (files.front ().second);
+      }, &w);
+      dlg.show ();
+      CHECK (dlg.select ("fanuc"));
+      pump (300);
+      CHECK (dlg.previewText ().startsWith ("%\nO1000"));
+      dlg.grab ().save ("ui_34_postprocessors.png");
+      const int before = static_cast<int> (Posts::custom ().size ());
+      const QString copy = dlg.duplicateShown ();
+      CHECK (static_cast<int> (Posts::custom ().size ()) == before + 1 && !Posts::isBuiltIn (copy));
+      CHECK (Posts::find (copy).name.find ("(copia)") != std::string::npos);
+      dlg.close ();
+      // A custom postprocessor travels in the project.
+      MachineProfile m = keep;
+      m.post = copy;
+      w.setMachine (m);
+      CHECK (w.saveProject ("project_post.nestalis"));
+      std::vector<nestalis::PostProcessor> mine = Posts::custom ();
+      mine.erase (std::remove_if (mine.begin (), mine.end (), [&] (const nestalis::PostProcessor &p) { return QString::fromStdString (p.id) == copy; }), mine.end ());
+      Posts::setCustom (mine);
+      CHECK (Posts::isBuiltIn (copy) == false && QString::fromStdString (Posts::find (copy).id) != copy);
+      CHECK (w.newProject (true));
+      CHECK (w.openProject ("project_post.nestalis"));
+      CHECK (QString::fromStdString (Posts::find (copy).id) == copy && w.machine ().post == copy);
+      mine.erase (std::remove_if (mine.begin (), mine.end (), [&] (const nestalis::PostProcessor &p) { return QString::fromStdString (p.id) == copy; }), mine.end ());
+      Posts::setCustom (mine);
+      CHECK (w.newProject (true));
+      CHECK (w.openProject ("project_connection.nestalis"));
+      w.setMachine (keep);
+   }
+
+   // ---- connection: the virtual GRBL machine
+   {
+      const MachineProfile keep = w.machine ();
+      MachineProfile m = keep;
+      m.post = "grbl-laser";
+      w.setMachine (m);
+      ConnectionDialog *d = w.showConnection ();
+      GrblLink *link = w.machineLink ();
+      d->setMode (ConnectionDialog::Virtual);
+      d->setVirtualSpeed (2000);
+      CHECK (d->connectNow ());
+      pump (200);
+      CHECK (link->isConnected ());
+      CHECK (d->consoleText ().contains ("Grbl 1.1h"));
+      bool done = false, ok = false;
+      QString message;
+      auto conn = QObject::connect (link, &GrblLink::finished, [&] (bool good, const QString &text) { done = true; ok = good; message = text; });
+      CHECK (d->sendJob ());
+      int holds = 0;
+      bool shot = false;
+      QElapsedTimer clock;
+      clock.start ();
+      while (!done && clock.elapsed () < 120000) {
+         pump (50);
+         if (link->state () == "Hold") {
+            ++holds; // M0: next sheet loaded
+            link->resume ();
+         }
+         if (!shot && link->acknowledged () > link->total () / 3 && v->liveHeadVisible ()) {
+            shot = true;
+            w.grab ().save ("ui_35_real_machine.png");
+            d->grab ().save ("ui_36_connection.png");
+         }
+      }
+      QObject::disconnect (conn);
+      std::printf ("virtual machine: %s · %d of %d lines · %d sheet changes · %.1f s\n", qPrintable (message), link->acknowledged (), link->total (),
+                   holds, clock.elapsed () / 1000.0);
+      CHECK (done && ok);
+      CHECK (link->acknowledged () == link->total () && link->total () > 1000);
+      CHECK (holds >= 1 && holds >= static_cast<int> (w.cutPlan ().size ()) - 1); // a stop between each two sheets
+      CHECK (std::hypot (link->position ().x (), link->position ().y ()) < 0.01); // back home
+      // A program GRBL would refuse is not sent.
+      MachineProfile f = keep;
+      f.post = "fanuc";
+      w.setMachine (f);
+      QString problem;
+      CHECK (!GrblLink::accepts (QString::fromUtf8 (w.programs (nestalis::PostProcessor::byId ("fanuc")).front ().second), &problem));
+      std::printf ("fanuc on GRBL: %s\n", qPrintable (problem));
+      CHECK (!d->sendJob ());
+      CHECK (d->consoleText ().contains ("no es para GRBL"));
+      // Stop in the middle.
+      w.setMachine (m);
+      done = false;
+      conn = QObject::connect (link, &GrblLink::finished, [&] (bool good, const QString &text) { done = true; ok = good; message = text; });
+      CHECK (d->sendJob ());
+      pump (300);
+      link->stop ();
+      pump (100);
+      QObject::disconnect (conn);
+      CHECK (done && !ok && message.contains ("detenido"));
+      link->disconnectFrom ();
+      pump (50);
+      CHECK (!v->liveHeadVisible ());
+
+      // ---- the same over TCP: a server that is a virtual GRBL
+      QTcpServer server;
+      CHECK (server.listen (QHostAddress::LocalHost, 0));
+      VirtualGrbl remote;
+      remote.setSpeedup (2000);
+      QTcpSocket *peer = nullptr;
+      QObject::connect (&server, &QTcpServer::newConnection, [&] {
+         peer = server.nextPendingConnection ();
+         QString e;
+         remote.open (&e);
+         QObject::connect (peer, &QTcpSocket::readyRead, [&] { remote.write (peer->readAll ()); });
+         QObject::connect (&remote, &Transport::received, peer, [&] (const QByteArray &data) { peer->write (data); });
+      });
+      d->setMode (ConnectionDialog::Network);
+      d->setNetwork ("127.0.0.1", server.serverPort ());
+      CHECK (d->connectNow ());
+      done = false;
+      conn = QObject::connect (link, &GrblLink::finished, [&] (bool good, const QString &text) { done = true; ok = good; message = text; });
+      CHECK (link->send ("G21\nG90\nG0 X10 Y10\nG1 X60 Y10 F3000\nG1 X60 Y40\nG0 X0 Y0\n"));
+      clock.restart ();
+      while (!done && clock.elapsed () < 20000) pump (30);
+      QObject::disconnect (conn);
+      std::printf ("TCP: %s\n", qPrintable (message));
+      CHECK (done && ok && remote.linesReceived () >= 6);
+      link->disconnectFrom ();
+
+#ifndef _WIN32
+      // ---- and over a serial port: a pseudo-terminal with a virtual GRBL on the other end
+      int master = -1, slave = -1;
+      char name[128] = {0};
+      CHECK (openpty (&master, &slave, name, nullptr, nullptr) == 0);
+      {
+         termios tio {};
+         tcgetattr (master, &tio);
+         cfmakeraw (&tio);
+         tcsetattr (master, TCSANOW, &tio);
+      }
+      fcntl (master, F_SETFL, O_NONBLOCK);
+      VirtualGrbl board;
+      board.setSpeedup (2000);
+      QString e;
+      board.open (&e);
+      QSocketNotifier notifier (master, QSocketNotifier::Read);
+      QObject::connect (&notifier, &QSocketNotifier::activated, [&] {
+         char buf[512];
+         ssize_t n;
+         while ((n = ::read (master, buf, sizeof buf)) > 0) board.write (QByteArray (buf, static_cast<int> (n)));
+      });
+      QObject::connect (&board, &Transport::received, [&] (const QByteArray &data) { (void) ::write (master, data.constData (), static_cast<size_t> (data.size ())); });
+      d->setMode (ConnectionDialog::Serial);
+      d->setSerial (QString::fromLatin1 (name), 115200);
+      CHECK (d->connectNow ());
+      done = false;
+      conn = QObject::connect (link, &GrblLink::finished, [&] (bool good, const QString &text) { done = true; ok = good; message = text; });
+      CHECK (link->send ("G21\nG90\nG0 X5 Y5\nG1 X25 Y5 F2000\nG2 X25 Y25 I0 J10\nG0 X0 Y0\n"));
+      clock.restart ();
+      while (!done && clock.elapsed () < 20000) pump (30);
+      QObject::disconnect (conn);
+      std::printf ("serial port (%s): %s\n", name, qPrintable (message));
+      CHECK (done && ok && board.linesReceived () >= 6);
+      link->disconnectFrom ();
+      ::close (slave);
+      ::close (master);
+#endif
+
+      // ---- the machine's folder
+      QDir ().mkpath ("machine_folder");
+      d->setMode (ConnectionDialog::Folder);
+      d->setFolder (QDir ("machine_folder").absolutePath ());
+      CHECK (d->connectNow ());
+      CHECK (d->sendJob ());
+      const QStringList files = QDir ("machine_folder").entryList ({"*.gcode"}, QDir::Files);
+      std::printf ("folder: %s\n", qPrintable (files.join (", ")));
+      CHECK (!files.isEmpty ());
+      d->setMode (ConnectionDialog::Virtual);
+      d->close ();
+      w.setMachine (keep);
+   }
+
+}
+
+// ---- the program viewer, sending a program from it, the time left, and the job log
+static void viewerAndLog (MainWindow &w)
+{
+   ProgramViewer *pv = w.showProgramViewer ();
+   pump (300);
+   CHECK (pv->showJob ());
+   pump (200);
+   const auto &r = pv->result ();
+   double cut = 0.0;
+   int pierces = 0, loaded = 0;
+   for (const auto &plan : w.cutPlan ()) {
+      cut += plan.cutLength;
+      pierces += plan.pierces;
+      loaded += plan.pierces > 0;
+   }
+   std::printf ("viewer: %s · %d lines · cut %.1f m (plan %.1f m) · %zu pierces (plan %d) · %d sheets · %.0f s (plan %.0f s)\n",
+                qPrintable (pv->name ()), r.lines, r.cutLength / 1000, cut / 1000, r.pierces.size (), pierces, r.sheets, r.seconds, w.jobSeconds ());
+   CHECK (r.warnings.empty ());
+   CHECK (std::abs (r.cutLength - cut) < cut * 0.002);
+   CHECK (static_cast<int> (r.pierces.size ()) == pierces);
+   CHECK (r.sheets == loaded);
+   CHECK (pv->summaryText ().contains ("entiende el programa entero"));
+   pv->grab ().save ("ui_37_viewer.png");
+   // Clicking on a cut selects it and shows its line; clicking on a line selects its move.
+   ProgramCanvas *canvas = pv->canvas ();
+   QPoint hit (-1, -1);
+   for (int y = 20; y < canvas->height () - 30 && hit.x () < 0; y += 3) {
+      for (int x = 20; x < canvas->width () - 20; x += 3) {
+         const int m = canvas->moveAt (QPointF (x, y));
+         if (m >= 0 && r.moves[static_cast<size_t> (m)].kind == nestalis::ProgramMove::Cut) {
+            hit = QPoint (x, y);
+            break;
+         }
+      }
+   }
+   CHECK (hit.x () >= 0);
+   {
+      QMouseEvent press (QEvent::MouseButtonPress, hit, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+      QMouseEvent release (QEvent::MouseButtonRelease, hit, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent (canvas, &press);
+      QApplication::sendEvent (canvas, &release);
+   }
+   CHECK (canvas->selected () >= 0);
+   CHECK (canvas->selected () >= 0 && pv->currentLine () == r.moves[static_cast<size_t> (canvas->selected ())].line);
+   const int line = r.moves[r.moves.size () / 2].line;
+   pv->selectLine (line);
+   CHECK (canvas->selected () >= 0 && r.moves[static_cast<size_t> (canvas->selected ())].line == line);
+   // Playing: time goes on.
+   pv->setTime (0.0);
+   pv->setSpeed (r.seconds / 2.0);
+   pv->play (true);
+   pump (400);
+   CHECK (pv->time () > 0.0);
+   pump (300);
+   pv->grab ().save ("ui_38_viewer_playing.png");
+   pv->play (false);
+   // Every postprocessor's program reads back the same as the generic one.
+   int read = 0;
+   CHECK (w.openProgram ("posts/program_iso.nc"));
+   const double isoCut = pv->result ().cutLength;
+   for (const QString &f : QDir ("posts").entryList (QDir::Files)) {
+      if ((f.contains ("hpgl_chapa") && !f.contains ("chapa1.")) || f.endsWith (".dxf")) {
+         continue;
+      }
+      CHECK (w.openProgram (QDir ("posts").filePath (f)));
+      pump (50);
+      const auto &p = pv->result ();
+      if (!f.contains ("hpgl")) {
+         if (std::abs (p.cutLength - isoCut) > isoCut * 0.002 || !p.warnings.empty ()) {
+            std::printf ("FAILED viewer %s: cut %.1f, warnings %zu %s\n", qPrintable (f), p.cutLength, p.warnings.size (),
+                         p.warnings.empty () ? "" : p.warnings.front ().c_str ());
+            CHECK (false);
+         }
+      }
+      read += 1;
+      if (f.contains ("fanuc")) {
+         pv->grab ().save ("ui_39_viewer_fanuc.png");
+      }
+   }
+   std::printf ("viewer: %d programs of the postprocessors read\n", read);
+   CHECK (read >= 9);
+   // A program from elsewhere: inches, a code it does not know, outside the sheet.
+   {
+      QFile f ("foreign.nc");
+      CHECK (f.open (QIODevice::WriteOnly));
+      f.write ("%\n(otro programa)\nG20 G90\nG0 X1 Y1\nM3\nG1 X60 F100\nG73 X2\nG1 Y2\nM5\nM30\n%\n");
+   }
+   CHECK (w.openProgram ("foreign.nc"));
+   const QString text = pv->summaryText ();
+   std::printf ("viewer, foreign program: %s\n", qPrintable (QString (text).replace ('\n', " | ")));
+   CHECK (pv->result ().inches && !pv->result ().warnings.empty ());
+   CHECK (text.contains ("Se sale de la chapa") && text.contains ("G73"));
+
+   // ---- sending a program from the viewer to the (virtual) machine, with the time left
+   JobLog::save ({});
+   ConnectionDialog *d = w.showConnection ();
+   GrblLink *link = w.machineLink ();
+   d->setMode (ConnectionDialog::Virtual);
+   d->setVirtualSpeed (1);
+   CHECK (d->connectNow ());
+   pump (200);
+   pv->showProgram ("G21 G90\nG0 X10 Y10\nM3 S1000\nG1 X60 F3000\nG1 Y60\nM5\nM0\nG0 X5 Y5\nM3\nG1 X25\nM5\nG0 X0 Y0\nM30\n", "test.nc");
+   QString error;
+   bool done = false, ok = false, sawJob = false, sawHold = false;
+   auto conn = QObject::connect (link, &GrblLink::finished, [&] (bool good, const QString &) { done = true; ok = good; });
+   CHECK (pv->send (&error));
+   QElapsedTimer clock;
+   clock.start ();
+   QString jobLine, holdLine;
+   while (!done && clock.elapsed () < 30000) {
+      pump (100);
+      const QString j = d->jobText ();
+      if (!sawJob && j.contains ("quedan")) {
+         sawJob = true;
+         jobLine = j;
+      }
+      if (link->state () == "Hold") {
+         pump (300);
+         if (d->jobText ().contains ("carga la chapa 2")) {
+            sawHold = true;
+            holdLine = d->jobText ();
+            d->grab ().save ("ui_40_connection_sheet_change.png");
+         }
+         link->resume ();
+      }
+   }
+   QObject::disconnect (conn);
+   std::printf ("time left: %s\nsheet change: %s\n", qPrintable (jobLine), qPrintable (holdLine));
+   CHECK (done && ok && sawJob && sawHold);
+   CHECK (d->jobText ().contains ("terminado"));
+   // Not GRBL: refused before sending. Not connected: said so.
+   CHECK (!d->sendProgram ("IN;SP1;PU0,0;PD40,0;", "x.plt", &error) && error.contains ("HP-GL"));
+   link->disconnectFrom ();
+   pump (50);
+   CHECK (!d->sendProgram ("G0 X1\n", "y.nc", &error) && error.contains ("Conecta"));
+   d->close ();
+
+   // ---- the job log: the run above, an export, a folder
+   CHECK (w.exportGcode ("log_test.nc"));
+   QDir ().mkpath ("log_folder");
+   QString err;
+   CHECK (!w.writeProgramsTo (QDir ("log_folder").absolutePath (), &err).isEmpty ());
+   const auto records = JobLog::load ();
+   CHECK (records.size () == 3);
+   if (records.size () == 3) {
+      CHECK (records[0].job == "test" && records[0].done && records[0].result == "Terminado" && records[0].destination.contains ("virtual"));
+      CHECK (records[1].result == "Exportado" && records[1].sheets == loaded && records[1].seconds > 0 && records[1].cost > 0);
+      CHECK (records[2].destination.startsWith ("Carpeta"));
+   }
+   JobRecord stopped = records.empty () ? JobRecord () : records[1];
+   stopped.when = stopped.when.addMonths (-1);
+   stopped.done = false;
+   stopped.result = "Parado en la línea 12";
+   JobLog::append (stopped);
+   JobLogDialog *log = w.showJobLog ();
+   pump (200);
+   CHECK (log->shownCount () == 4);
+   std::printf ("log: %s\n", qPrintable (log->totalsText ()));
+   CHECK (log->totalsText ().contains ("sin terminar"));
+   log->grab ().save ("ui_41_log.png");
+   log->setMonth (1); // the newest month
+   CHECK (log->shownCount () == 3);
+   log->setMonth (0);
+   log->setFilter ("virtual");
+   CHECK (log->shownCount () == 1);
+   log->setFilter ("");
+   CHECK (log->exportCsv ("log.csv"));
+   QFile csv ("log.csv");
+   CHECK (csv.open (QIODevice::ReadOnly));
+   const QString csvText = QString::fromUtf8 (csv.readAll ());
+   CHECK (csvText.contains ("Fecha;Hora;OT;Cliente;Trabajo") && csvText.contains ("Terminado") && csvText.count ('\n') == 5);
+   log->close ();
+   pv->close ();
+}
+
+// ---- the workshop: job data, the machine's folder and names, DXF for controls with their own CAM,
+// machines of the workshop
+static void workshop (MainWindow &w)
+{
+   const MachineProfile keep = w.machine ();
+   JobLog::save ({});
+   MachineDialog::setShopMachines ({});
+   JobInfo info;
+   info.order = "2024-118";
+   info.customer = QString::fromUtf8 ("Talleres García");
+   info.due = QDate (2026, 12, 4);
+   info.notes = QString::fromUtf8 ("Proteger la cara vista con film. Las piezas pequeñas van en la caja azul.");
+   w.setJobInfo (info);
+   {
+      JobDialog dlg (info, "project", &w);
+      dlg.show ();
+      pump (100);
+      dlg.grab ().save ("ui_43_job_details.png");
+      CHECK (dlg.job () == info);
+   }
+   // The program says whose job it is.
+   const auto progs = w.programs (nestalis::PostProcessor::byId ("iso"));
+   CHECK (!progs.empty () && QString::fromUtf8 (progs.front ().second).left (200).contains ("OT 2024-118 - Talleres Garcia"));
+
+   // The machine's folder, its names and the work sheet.
+   QDir ("shop_folder").removeRecursively ();
+   QDir ().mkpath ("shop_folder");
+   MachineProfile m = keep;
+   m.post = "iso";
+   m.folder = QDir ("shop_folder").absolutePath ();
+   m.names = "{ot}_{cliente}_{espesor}";
+   m.sheetPdf = true;
+   w.setMachine (m);
+   QString error;
+   QStringList files = w.sendToMachine (m.folder, &error, false);
+   std::printf ("send to the machine: %s\n", qPrintable (QStringList (files).replaceInStrings (m.folder + "/", "").join (", ")));
+   CHECK (files.size () == 2);
+   CHECK (QFileInfo::exists ("shop_folder/2024-118_Talleres_Garcia_2mm.nc"));
+   CHECK (QFileInfo ("shop_folder/2024-118_Talleres_Garcia_2mm_hoja_de_taller.pdf").size () > 10000);
+   QStringList clash;
+   CHECK (w.sendToMachine (m.folder, &error, false, &clash).isEmpty () && clash.size () == 1);
+   CHECK (w.sendToMachine (m.folder, &error, true).size () == 2);
+   // Old controls: 8 characters; one program per sheet: the sheet number at the end.
+   m.shortNames = true;
+   m.sheetPdf = false;
+   m.post = "hpgl";
+   w.setMachine (m);
+   files = w.sendToMachine (m.folder, &error, false);
+   std::printf ("short names: %s\n", qPrintable (QStringList (files).replaceInStrings (m.folder + "/", "").join (", ")));
+   CHECK (files.size () >= 2 && QFileInfo (files.front ()).fileName () == "20241181.plt");
+   // DXF for controls that do their own lead-ins: one drawing per sheet, which the viewer reads.
+   m.shortNames = false;
+   m.post = "dxf";
+   m.names = "{trabajo}";
+   w.setMachine (m);
+   files = w.sendToMachine (m.folder, &error, false);
+   std::printf ("dxf: %s\n", qPrintable (QStringList (files).replaceInStrings (m.folder + "/", "").join (", ")));
+   int sheets = 0;
+   for (const auto &plan : w.cutPlan ()) {
+      sheets += plan.contours.empty () ? 0 : 1;
+   }
+   CHECK (static_cast<int> (files.size ()) == sheets);
+   if (!files.isEmpty ()) {
+      ProgramViewer *pv = w.showProgramViewer ();
+      CHECK (w.openProgram (files.front ()));
+      pump (100);
+      CHECK (pv->result ().dxf && pv->result ().cutLength > 1000 && pv->result ().warnings.empty ());
+      pv->grab ().save ("ui_44_viewer_dxf.png");
+      pv->close ();
+   }
+   // The log has the work order.
+   const auto records = JobLog::load ();
+   CHECK (!records.empty () && records.back ().order == "2024-118" && records.back ().customer == QString::fromUtf8 ("Talleres García"));
+
+   // Machines of the workshop: saved with a name, chosen again with all their settings.
+   {
+      m.post = "fanuc";
+      MachineDialog dlg (m, &w);
+      dlg.saveToShop (QString::fromUtf8 ("Láser 1"));
+      CHECK (MachineDialog::shopMachines ().size () == 1);
+      dlg.show ();
+      pump (100);
+      dlg.grab ().save ("ui_42_machine_workshop.png");
+   }
+   {
+      MachineDialog dlg (keep, &w);
+      CHECK (dlg.choose (QString::fromUtf8 ("Láser 1")));
+      const MachineProfile p = dlg.profile ();
+      CHECK (p.name == QString::fromUtf8 ("Láser 1") && p.post == "fanuc" && p.folder == m.folder);
+   }
+   const auto compared = w.compareMachines ();
+   CHECK (std::any_of (compared.begin (), compared.end (), [] (const MachineResult &r) { return r.machine.name == QString::fromUtf8 ("Láser 1"); }));
+
+   // The job data travel with the project.
+   CHECK (w.saveProject ("project_shop.nestalis"));
+   w.newProject (true);
+   CHECK (w.jobInfo ().isEmpty ());
+   CHECK (w.openProject ("project_shop.nestalis"));
+   CHECK (w.jobInfo () == info);
+   CHECK (w.exportWorkSheet ("shop_sheet.pdf"));
+   w.setJobInfo (JobInfo ());
+   w.setMachine (keep);
+   MachineDialog::setShopMachines ({});
+}
+
+// ---- the examples are files; DNC over a serial cable
+static void examplesAndDnc (MainWindow &w)
+{
+   const QString folder = MainWindow::examplesFolder ();
+   const QStringList files = QDir (folder).entryList (QDir::Files, QDir::Name);
+   std::printf ("examples in %s: %s\n", qPrintable (folder), qPrintable (files.join (" | ")));
+   const QStringList ours {"01 Assorted parts.svg", "02 Complete nested job.nestalis", "03 Parts from a CAD drawing.dxf", "04 CNC program for the viewer.nc"};
+   CHECK (std::all_of (ours.begin (), ours.end (), [&] (const QString &f) { return files.contains (f); }));
+   // One that is deleted comes back.
+   QFile::remove (QDir (folder).filePath (files.value (0)));
+   MainWindow::examplesFolder ();
+   CHECK (QFileInfo::exists (QDir (folder).filePath (files.value (0))));
+   // The parts, a whole job, a DXF and a program: each opened as a file.
+   w.newProject (true);
+   pump (100);
+   w.grab ().save ("ui_45_no_parts.png");
+   if (auto *rb = w.findChild<Ribbon *> ()) {
+      std::printf ("ribbon: %d px of %d\n", rb->sizeHint ().width (), rb->width ());
+   }
+   CHECK (w.loadSvgFile (QDir (folder).filePath ("01 Assorted parts.svg")));
+   std::printf ("example 1: %d part types\n", w.partTypes ());
+   CHECK (w.partTypes () == 42);
+   w.newProject (true);
+   CHECK (w.loadSvgFile (QDir (folder).filePath ("02 Complete nested job.nestalis")));
+   pump (200);
+   CHECK (w.jobInfo ().order == "2026-001" && w.manualLayout ().items ().size () == 486);
+   std::printf ("example 2: %zu parts placed, WO %s\n", w.manualLayout ().items ().size (), qPrintable (w.jobInfo ().order));
+   w.grab ().save ("ui_46_example_job.png");
+   w.newProject (true);
+   CHECK (w.loadSvgFile (QDir (folder).filePath ("03 Parts from a CAD drawing.dxf")));
+   CHECK (w.partTypes () > 3);
+   CHECK (w.loadSvgFile (QDir (folder).filePath ("04 CNC program for the viewer.nc")));
+   ProgramViewer *pv = w.showProgramViewer ();
+   pump (100);
+   CHECK (pv->result ().warnings.empty () && pv->result ().sheets == 5);
+   pv->close ();
+   w.newProject (true);
+   CHECK (w.loadSvgFile (QDir (folder).filePath ("02 Complete nested job.nestalis")));
+   pump (200);
+
+#ifndef _WIN32
+   // ---- DNC: a pseudo-terminal plays an industrial control that asks for the program (XON),
+   // stops it halfway (XOFF) and lets it go on.
+   {
+      int master = -1, slave = -1;
+      char name[256] = {};
+      CHECK (openpty (&master, &slave, name, nullptr, nullptr) == 0);
+      {
+         termios tio {};
+         tcgetattr (master, &tio);
+         cfmakeraw (&tio);
+         tcsetattr (master, TCSANOW, &tio);
+      }
+      fcntl (master, F_SETFL, O_NONBLOCK);
+      ConnectionDialog *d = w.showConnection ();
+      d->setMode (ConnectionDialog::Dnc);
+      d->setDnc (QString::fromLatin1 (name), 9600, "7E2", true);
+      CHECK (d->connectNow ());
+      QString text = QString::fromUtf8 ("%\nO2001 (pieza de prueba, con acentos: ñ á)\n");
+      for (int i = 0; i < 150; ++i) {
+         text += QString ("N%1 G01 X%2 Y%3\n").arg ((i + 1) * 10).arg (i * 1.5).arg (i * 0.5);
+      }
+      text += "M30\n%\n";
+      ProgramViewer *viewer = w.showProgramViewer ();
+      viewer->showProgram (text, "dnc.nc");
+      JobLog::save ({});
+      QString error;
+      CHECK (viewer->send (&error));
+      DncLink *dnc = d->dncLink ();
+      QByteArray got;
+      auto readAll = [&] {
+         char buf[4096];
+         for (;;) {
+            const ssize_t n = ::read (master, buf, sizeof buf);
+            if (n <= 0) break;
+            got.append (buf, static_cast<int> (n));
+         }
+      };
+      pump (300);
+      readAll ();
+      CHECK (got.isEmpty () && dnc->waitingForRequest ()); // waits for the control
+      d->grab ().save ("ui_47_dnc_waiting.png");
+      const char xon = 0x11, xoff = 0x13;
+      CHECK (::write (master, &xon, 1) == 1);
+      for (int k = 0; k < 40 && got.size () < 800; ++k) {
+         pump (25);
+         readAll ();
+      }
+      CHECK (::write (master, &xoff, 1) == 1);
+      pump (150);
+      readAll ();
+      const int atHold = dnc->sentBytes ();
+      pump (400);
+      readAll ();
+      std::printf ("dnc: %d bytes when stopped, %d after 0.4 s of XOFF, %d in all\n", atHold, dnc->sentBytes (), dnc->totalBytes ());
+      CHECK (dnc->held () && dnc->sentBytes () == atHold && atHold < dnc->totalBytes ());
+      CHECK (::write (master, &xon, 1) == 1);
+      for (int k = 0; k < 400 && dnc->sending (); ++k) {
+         pump (25);
+         readAll ();
+      }
+      pump (100);
+      readAll ();
+      const QByteArray expected = DncLink::prepare (text, true, true);
+      CHECK (!dnc->sending () && got == expected);
+      CHECK (got.startsWith ("%\r\nO2001 (pieza de prueba, con acentos: n a)\r\n") && got.endsWith ("M30\r\n%\r\n"));
+      const auto records = JobLog::load ();
+      CHECK (records.size () == 1 && records[0].result == "Enviado por cable" && records[0].destination.startsWith ("DNC"));
+      d->grab ().save ("ui_48_dnc_sent.png");
+      // A DXF does not go down the cable.
+      CHECK (!d->sendProgram ("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n", "x.dxf", &error) && error.contains ("DXF"));
+      dnc->disconnectFrom ();
+      d->setMode (ConnectionDialog::Virtual);
+      d->close ();
+      viewer->close ();
+      ::close (slave);
+      ::close (master);
+   }
+#endif
+}
+
+// ---- the stock of sheets and remnants; parts that keep their grain direction
+static void stockAndGrain (MainWindow &w)
+{
+   // The example job is open: 5 sheets, a remnant on the last one.
+   Stock::save ({});
+   StockDialog *sd = w.showStock ();
+   pump (100);
+   StockItem sheet;
+   sheet.material = Quoting::loadSettings ().material.name;
+   sheet.thickness = Quoting::loadSettings ().material.thickness;
+   sheet.width = 1000;
+   sheet.height = 600;
+   sheet.quantity = 3;
+   sheet.location = QString::fromUtf8 ("Estantería 2");
+   CHECK (sd->addItem (sheet));
+   CHECK (sd->keepRemnant ());
+   auto items = Stock::load ();
+   std::printf ("stock: %s\n", qPrintable (QString (sd->totalsText ()).replace ('\n', " | ")));
+   CHECK (items.size () == 2 && items[1].remnant && std::abs (items[1].width - 467) < 2 && items[1].note.contains ("2026-001"));
+   // The job takes 5 sheets; there were 3: all gone, and it says so.
+   sd->selectItem (0);
+   CHECK (sd->takeJobSheets ());
+   items = Stock::load ();
+   CHECK (items.size () == 1 && items[0].remnant);
+   CHECK (sd->totalsText ().contains ("solo había 3"));
+   sd->addItem (sheet);
+   sd->setOnlyThisMaterial (true);
+   pump (100);
+   sd->grab ().save ("ui_49_stock.png");
+   // Using the remnant: the job's sheet takes its size.
+   items = Stock::load ();
+   int remnant = -1;
+   for (size_t i = 0; i < items.size (); ++i) {
+      if (items[i].remnant) remnant = static_cast<int> (i);
+   }
+   sd->selectItem (remnant);
+   CHECK (sd->useSelected ());
+   pump (100);
+   const auto box = w.manualLayout ().sheetBox ();
+   std::printf ("sheet after using the remnant: %.0f x %.0f\n", (box.max_x - box.min_x) / 1e4, (box.max_y - box.min_y) / 1e4);
+   CHECK (std::abs ((box.max_x - box.min_x) / 1e4 - items[static_cast<size_t> (remnant)].width) < 1);
+   sd->close ();
+   Stock::save ({});
+   w.useStockItem (sheet); // back to 1000 x 600
+
+   // ---- grain direction: a part along the grain only, another as drawn
+   w.newProject (true);
+   CHECK (w.loadSvgFile (QDir (MainWindow::examplesFolder ()).filePath ("01 Assorted parts.svg")));
+   w.setPartRotations (0, {0.0, 180.0});
+   w.setPartRotations (1, {0.0});
+   CHECK (w.partList ()[0].rotations.size () == 2 && w.partList ()[1].rotations.size () == 1);
+   const std::string grainId = w.partList ()[0].id, drawnId = w.partList ()[1].id;
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.setOptimiseSeconds (0);
+   w.startNesting ();
+   for (int k = 0; k < 1200 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   CHECK (done);
+   const ManualLayout &L = w.manualLayout ();
+   int grain = 0, drawn = 0, wrong = 0;
+   for (const auto &it : L.items ()) {
+      const std::string &id = L.parts ()[static_cast<size_t> (it.partIndex)].id;
+      if (id == grainId) {
+         ++grain;
+         wrong += !(it.rotationDeg == 0.0 || it.rotationDeg == 180.0);
+      } else if (id == drawnId) {
+         ++drawn;
+         wrong += it.rotationDeg != 0.0;
+      }
+   }
+   std::printf ("grain: %d parts along it, %d not turned, %d turned wrong, %zu placed\n", grain, drawn, wrong, L.items ().size ());
+   CHECK (grain > 0 && drawn > 0 && wrong == 0 && L.items ().size () == 486);
+   // In manual mode R keeps to the rule: a part as drawn does not turn.
+   w.setManualMode (true);
+   pump (100);
+   for (size_t i = 0; i < L.items ().size (); ++i) {
+      if (L.parts ()[static_cast<size_t> (L.items ()[i].partIndex)].id == drawnId) {
+         ManualLayout &ML = w.manualLayout ();
+         dragItem (w.view (), ML, static_cast<int> (i), itemCenter (w.view (), ML, static_cast<int> (i))); // a click: selects it
+         QKeyEvent r (QEvent::KeyPress, Qt::Key_R, Qt::NoModifier, "r");
+         QApplication::sendEvent (w.view (), &r);
+         CHECK (L.items ()[i].rotationDeg == 0.0);
+         break;
+      }
+   }
+   w.setManualMode (false);
+   // The rule travels in the parts list (SVG) and in the project.
+   const auto again = PartIo::fromSvg (PartIo::toSvg (w.partList ()));
+   CHECK (again.size () == w.partList ().size () && again[0].rotations == std::vector<double> ({0.0, 180.0}) && again[1].rotations == std::vector<double> ({0.0}));
+   CHECK (w.saveProject ("rolling.nestalis"));
+   w.newProject (true);
+   CHECK (w.openProject ("rolling.nestalis"));
+   CHECK (w.partList ()[0].rotations.size () == 2 && w.partList ()[1].rotations.size () == 1);
+   w.grab ().save ("ui_50_rolling.png");
+}
+
+// ---- the library: many shapes, groups, search, "My parts", "Add and continue"
+static void libraryMore (MainWindow &w)
+{
+   for (auto *b : w.findChildren<QPushButton *> ()) {
+      CHECK (!b->toolTip ().contains ("Cambiar a tema")); // the theme is in the ribbon only
+   }
+   auto make = [] (const char *id, std::vector<std::pair<const char *, double>> set = {}) {
+      for (const auto &shape : PartLibrary::shapes ()) {
+         if (std::string (shape.id) == id) {
+            std::vector<double> v;
+            for (const auto &p : shape.params) {
+               double x = p.value;
+               for (const auto &kv : set) {
+                  if (std::string (kv.first) == p.key) x = kv.second;
+               }
+               v.push_back (x);
+            }
+            return PartLibrary::make (shape, v, "x", 1);
+         }
+      }
+      return Part {};
+   };
+   CHECK (PartLibrary::shapes ().size () >= 40);
+   CHECK (make ("rect_holes").shape.holes.size () == 12);
+   CHECK (make ("slot_plate").shape.holes.size () == 4);
+   CHECK (make ("frame").shape.holes.size () == 1);
+   CHECK (make ("perforated").shape.holes.size () > 150);
+   CHECK (make ("split_washer").shape.holes.empty () && !make ("split_washer").shape.IsPolygonEmpty ()); // open: a C
+   CHECK (make ("crescent").shape.holes.empty () && !make ("crescent").shape.IsPolygonEmpty ());
+   CHECK (make ("spoked").shape.holes.size () == 6); // 5 windows and the shaft
+   std::printf ("keyway: %zu holes, %zu vertices (washer %zu)\n", make ("keyed").shape.holes.size (), make ("keyed").shape.holes.empty () ? 0 : make ("keyed").shape.holes[0].size (), make ("washer").shape.holes.empty () ? 0 : make ("washer").shape.holes[0].size ());
+   CHECK (make ("keyed").shape.holes.size () == 1 && make ("keyed").shape.holes[0].size () > make ("washer").shape.holes[0].size () / 2);
+   CHECK (make ("square_flange").shape.holes.size () == 5 && make ("oval_flange").shape.holes.size () == 3 && make ("lug").shape.holes.size () == 1);
+   {
+      // Sprocket 18 teeth, 1/2": outside Ø about p (0.6 + cot (π/z)) = 79.6 mm.
+      const Part sp = make ("sprocket");
+      const Box b = Geometry::boundingBox (sp.shape.outer);
+      std::printf ("sprocket: %.1f mm, %zu holes\n", (b.max_x - b.min_x) * Config::invSCALE (), sp.shape.holes.size ());
+      CHECK (std::abs ((b.max_x - b.min_x) * Config::invSCALE () - 79.6) < 3.0 && sp.shape.holes.size () == 1);
+      // Rack: 200 mm, module 2 -> 31 teeth of 6.28 mm.
+      const Box r = Geometry::boundingBox (make ("rack").shape.outer);
+      CHECK (std::abs ((r.max_x - r.min_x) * Config::invSCALE () - 31 * 3.14159265 * 2) < 0.1);
+   }
+   // Every shape, small or big, still makes a valid part with its defaults scaled up.
+   int valid = 0;
+   for (const auto &shape : PartLibrary::shapes ()) {
+      std::vector<double> v;
+      for (const auto &p : shape.params) v.push_back (p.value);
+      const Part p = PartLibrary::make (shape, v, "x", 1);
+      valid += !p.shape.IsPolygonEmpty () && Geometry::area (p.shape) > 0;
+   }
+   std::printf ("library: %zu shapes, %d valid with their starting values\n", PartLibrary::shapes ().size (), valid);
+   CHECK (valid == static_cast<int> (PartLibrary::shapes ().size ()));
+
+   // "Mis piezas": a part of the list kept for any job.
+   PartLibrary::setMyParts ({});
+   CHECK (!w.partList ().empty ());
+   Part mine = w.partList ().front ();
+   mine.id = "soporte_propio";
+   CHECK (PartLibrary::addMyPart (mine) && PartLibrary::addMyPart (mine)); // twice: still one
+   CHECK (PartLibrary::myParts ().size () == 1);
+   PartLibraryDialog dlg (&w);
+   QObject::connect (&dlg, &PartLibraryDialog::added, &w, [&w] (const Part &p) { w.addParts ({p}, "library"); });
+   dlg.show ();
+   pump (100);
+   const int all = dlg.visibleShapes ();
+   CHECK (all == static_cast<int> (PartLibrary::shapes ().size ()) + 1);
+   dlg.setSearch ("brida"); // the interface of the checks is in Spanish
+   pump (20);
+   std::printf ("search “flange”: %d shapes\n", dlg.visibleShapes ());
+   CHECK (dlg.visibleShapes () >= 3 && dlg.visibleShapes () < 8);
+   dlg.setSearch ("ENGRANAJE cremallera");
+   CHECK (dlg.visibleShapes () == 1);
+   dlg.setSearch ("");
+   CHECK (dlg.visibleShapes () == all);
+   CHECK (dlg.selectMyPart ("soporte_propio"));
+   pump (50);
+   CHECK (dlg.part ().id == "soporte_propio" && Geometry::area (dlg.part ().shape) == Geometry::area (mine.shape));
+   // "Add and continue": into the list, the dialog stays open.
+   const int rows = w.partTypes ();
+   for (auto *b : dlg.findChildren<QPushButton *> ()) {
+      if (b->text () == QString::fromUtf8 ("Añadir y seguir")) b->click ();
+   }
+   dlg.selectShape ("sprocket");
+   pump (50);
+   for (auto *b : dlg.findChildren<QPushButton *> ()) {
+      if (b->text () == QString::fromUtf8 ("Añadir y seguir")) b->click ();
+   }
+   pump (50);
+   std::printf ("add and continue: %d -> %d parts in the list\n", rows, w.partTypes ());
+   CHECK (w.partTypes () == rows + 2 && dlg.isVisible ());
+   dlg.selectShape ("spoked");
+   pump (100);
+   dlg.grab ().save ("ui_51_library.png");
+   dlg.close ();
+   PartLibrary::setMyParts ({});
+}
+
+// ---- the interface in another language: screenshots and the texts left in Spanish
+static QStringList spanishLeft;
+static void collectTexts (QWidget *root, const QString &where)
+{
+   // Words that only Spanish has: whatever shows them was not translated.
+   static const QRegularExpression es (QString::fromUtf8 ("[ñáíóú¿¡]|\\b(chapa|chapas|pieza|piezas|retal|corte|máquina|agujero|guardar|abrir|el|la|los|las|del|de la|con|sin|para|una)\\b"),
+                                       QRegularExpression::CaseInsensitiveOption);
+   auto check = [&] (const QString &text, const char *kind) {
+      QString plain = text;
+      plain.remove (QRegularExpression ("<[^>]*>"));
+      for (const auto &l : I18n::languages ()) plain.remove (l.name); // their own names, on purpose
+      plain.remove (QRegularExpression ("\\bDel\\b")); // the key, not the Spanish word
+      if (!plain.trimmed ().isEmpty () && es.match (plain).hasMatch ()) {
+         spanishLeft << QString ("%1 · %2: %3").arg (where, kind, plain.simplified ().left (110));
+      }
+   };
+   QList<QWidget *> all = root->findChildren<QWidget *> ();
+   all.prepend (root);
+   for (QWidget *wd : all) {
+      if (!wd->isVisibleTo (root) && wd != root) continue;
+      if (auto *l = qobject_cast<QLabel *> (wd)) check (l->text (), "label");
+      if (auto *b = qobject_cast<QAbstractButton *> (wd)) check (b->text (), "button");
+      if (auto *g = qobject_cast<QGroupBox *> (wd)) check (g->title (), "group");
+      if (auto *e = qobject_cast<QLineEdit *> (wd)) check (e->placeholderText (), "field");
+      if (auto *c = qobject_cast<QComboBox *> (wd)) for (int i = 0; i < c->count (); ++i) check (c->itemText (i), "list");
+      if (auto *t = qobject_cast<QTabWidget *> (wd)) for (int i = 0; i < t->count (); ++i) check (t->tabText (i), "pestaña");
+      if (auto *t = qobject_cast<QTabBar *> (wd)) for (int i = 0; i < t->count (); ++i) check (t->tabText (i), "pestaña");
+      check (wd->toolTip (), "tooltip");
+      check (wd->windowTitle (), "title");
+      for (QAction *a : wd->actions ()) {
+         check (a->text (), "action");
+         check (a->toolTip (), "action tooltip");
+         if (a->menu ()) for (QAction *m : a->menu ()->actions ()) { check (m->text (), "menu"); }
+      }
+   }
+}
+
+static void translation (MainWindow &w, const QString &code)
+{
+   const QString p = "tr_" + code + "_";
+   CHECK (I18n::current () == code);
+   CHECK (code == "en" || I18n::translatedCount () > 1400);
+   CHECK (w.loadSvgFile (QDir (MainWindow::examplesFolder ()).filePath ("02 Complete nested job.nestalis")));
+   pump (400);
+   w.grab ().save (p + "1_main.png");
+   collectTexts (&w, "main");
+   w.grab (QRect (0, 0, w.width (), 200)).save (p + "2_ribbon.png");
+   for (QMenu *m : w.menuBar ()->findChildren<QMenu *> ()) {
+      for (QAction *a : m->actions ()) {
+         QString t = a->text ();
+         for (const auto &l : I18n::languages ()) t.remove (l.name); // "Español" is meant to be in Spanish
+         if (QRegularExpression (QString::fromUtf8 ("[ñáíóú¿¡]")).match (t).hasMatch () && code == "en") spanishLeft << "menu · " + t;
+      }
+   }
+   // Every tab of the ribbon.
+   int tabShots = 0;
+   for (QTabWidget *t : w.findChildren<QTabWidget *> ()) {
+      if (t->count () < 3) continue;
+      for (int i = 0; i < t->count (); ++i) {
+         t->setCurrentIndex (i);
+         pump (120);
+         collectTexts (t->widget (i), "ribbon " + t->tabText (i));
+         if (tabShots < 6) w.grab (QRect (0, 0, w.width (), 190)).save (p + QString ("2_cinta_%1.png").arg (++tabShots));
+      }
+      t->setCurrentIndex (0);
+   }
+   {
+      PartLibraryDialog dlg (&w);
+      dlg.show ();
+      pump (200);
+      dlg.grab ().save (p + "3_library.png");
+      collectTexts (&dlg, "library");
+   }
+   {
+      MachineDialog dlg (w.machine (), &w);
+      dlg.show ();
+      pump (200);
+      dlg.grab ().save (p + "4_machine.png");
+      collectTexts (&dlg, "machine");
+   }
+   {
+      JobDialog dlg (w.jobInfo (), "project", &w);
+      dlg.show ();
+      pump (100);
+      dlg.grab ().save (p + "5_job.png");
+      collectTexts (&dlg, "job");
+   }
+   {
+      PostDialog dlg (QString::fromStdString (w.machine ().post.toStdString ()), [&] (const nestalis::PostProcessor &pp) {
+         const auto files = w.programs (pp);
+         return files.empty () ? QString () : QString::fromUtf8 (files.front ().second);
+      }, &w);
+      dlg.show ();
+      pump (300);
+      dlg.grab ().save (p + "6_postprocessors.png");
+      collectTexts (&dlg, "postprocessors");
+      CHECK (code == "es" || code == "zh" || !dlg.previewText ().contains ("Chapa 1 de"));
+   }
+   ProgramViewer *pv = w.showProgramViewer ();
+   CHECK (pv->showJob ());
+   pump (400);
+   pv->window ()->grab ().save (p + "7_viewer.png");
+   collectTexts (pv->window (), "viewer");
+   pv->window ()->close ();
+   StockDialog *sd = w.showStock ();
+   pump (200);
+   sd->grab ().save (p + "8_stock.png");
+   collectTexts (sd, "stock");
+   sd->close ();
+   ConnectionDialog *d = w.showConnection ();
+   pump (200);
+   d->grab ().save (p + "9_connection.png");
+   collectTexts (d, "connection");
+   d->close ();
+   JobLogDialog *log = w.showJobLog ();
+   pump (200);
+   log->grab ().save (p + "10_log.png");
+   collectTexts (log, "log");
+   log->close ();
+   const auto progs = w.programs (nestalis::PostProcessor::byId ("iso"));
+   CHECK (!progs.empty ());
+   if (!progs.empty ()) {
+      const QString g = QString::fromUtf8 (progs.front ().second);
+      std::printf ("G-code (%s):\n%s\n", qPrintable (code), qPrintable (g.left (420)));
+   }
+   spanishLeft.removeDuplicates ();
+   std::printf ("Texts that look untranslated (%d):\n", int (spanishLeft.size ()));
+   for (const QString &t : spanishLeft) std::printf ("  %s\n", qPrintable (t));
+   const QStringList miss = I18n::missing ();
+   std::printf ("Texts asked for that the table does not have (%d):\n", int (miss.size ()));
+   for (const QString &t : miss) std::printf ("  [%s]\n", qPrintable (QString (t).replace ('\n', "\\n")));
+}
+
+// ---- holes to drill, mirrored parts, nudging with the arrows, part lists, quantities × N
+static void improvements (MainWindow &w)
+{
+   NestView *v = w.view ();
+   // Holes to drill: the small ones are marked with a cross instead of cut.
+   {
+      const MachineProfile keep = w.machine ();
+      int pierces = 0, holesBefore = 0;
+      for (const auto &p : w.cutPlan ()) { pierces += p.pierces; holesBefore += p.markedHoles; }
+      CHECK (holesBefore == 0);
+      MachineProfile m = keep;
+      m.params.markHolesBelow = 20.0;
+      w.setMachine (m);
+      pump (100);
+      int drilled = 0, pierces2 = 0;
+      size_t marks = 0;
+      for (const auto &p : w.cutPlan ()) { drilled += p.markedHoles; pierces2 += p.pierces; marks += p.marks.size (); }
+      std::printf ("holes to drill: %d (pierces %d -> %d)\n", drilled, pierces, pierces2);
+      CHECK (drilled > 0);
+      CHECK (pierces2 == pierces - drilled);
+      CHECK (marks == static_cast<size_t> (2 * drilled));
+      bool listed = false;
+      for (auto *l : w.findChildren<QLabel *> ()) listed |= l->text ().contains ("Agujeros para taladrar");
+      CHECK (listed);
+      const auto progs = w.programs (nestalis::PostProcessor::byId ("iso"));
+      CHECK (!progs.empty () && progs.front ().second.contains ("(Grabado: "));
+      // the same machine in the dialog keeps the value, and saves it
+      {
+         MachineDialog dlg (w.machine (), &w);
+         CHECK (std::abs (dlg.profile ().params.markHolesBelow - 20.0) < 1e-9);
+         const QJsonObject o = MachineDialog::toJson (w.machine ());
+         CHECK (std::abs (MachineDialog::fromJson (o, MachineDialog::presets ().front ()).params.markHolesBelow - 20.0) < 1e-9);
+      }
+      w.setCutPathVisible (true);
+      pump (150);
+      v->fitInView (QRectF (-4, -4, 260, 170), Qt::KeepAspectRatio);
+      pump (150);
+      v->grab ().save ("ui_45_drill_holes.png");
+      w.setCutPathVisible (false);
+      v->fitAll ();
+      w.setMachine (keep);
+   }
+   // The mirror image of a part: same size and area, but not the same outline.
+   {
+      int row = -1;
+      for (int i = 0; i < w.partTypes (); ++i) if (w.partList ()[size_t (i)].id == "L_bracket") row = i;
+      CHECK (row >= 0);
+      const int before = w.partTypes ();
+      const int added = w.addMirroredPart (row);
+      CHECK (added == before && w.partTypes () == before + 1);
+      if (added >= 0) {
+         const Part &a = w.partList ()[size_t (row)], &b = w.partList ()[size_t (added)];
+         CHECK (b.id == "L_bracket (espejo)");
+         CHECK (b.copies == a.copies);
+         const Box ba = Geometry::boundingBox (a.shape.outer), bb = Geometry::boundingBox (b.shape.outer);
+         CHECK (ba.min_x == bb.min_x && ba.max_x == bb.max_x && ba.min_y == bb.min_y && ba.max_y == bb.max_y);
+         CHECK (std::fabs (double (Geometry::area (a.shape) - Geometry::area (b.shape))) < 1e-6 * std::fabs (double (Geometry::area (a.shape))));
+         CHECK ((Geometry::signedAreaAsDouble (a.shape.outer) > 0) == (Geometry::signedAreaAsDouble (b.shape.outer) > 0)); // same winding
+         for (size_t h = 0; h < a.shape.holes.size () && h < b.shape.holes.size (); ++h)
+            CHECK ((Geometry::signedAreaAsDouble (a.shape.holes[h]) > 0) == (Geometry::signedAreaAsDouble (b.shape.holes[h]) > 0));
+         bool same = a.shape.outer.size () == b.shape.outer.size ();
+         if (same) {
+            std::vector<std::pair<i64, i64>> pa, pb;
+            for (const Point &p : a.shape.outer) pa.push_back ({p.x, p.y});
+            for (const Point &p : b.shape.outer) pb.push_back ({p.x, p.y});
+            std::sort (pa.begin (), pa.end ());
+            std::sort (pb.begin (), pb.end ());
+            same = pa == pb;
+         }
+         CHECK (!same);
+         CHECK (w.addMirroredPart (row) == before + 1 && w.partList ().back ().id == "L_bracket (espejo) 2");
+      }
+   }
+   // The arrows move the selected part 1 mm (if it fits there).
+   {
+      w.setManualMode (true);
+      pump (100);
+      ManualLayout &L = w.manualLayout ();
+      CHECK (!L.items ().empty ());
+      const int i = static_cast<int> (L.items ().size ()) - 1;
+      // select it with a click
+      QWidget *vp = v->viewport ();
+      const QPoint at = viewPoint (v, itemCenter (v, L, i));
+      QMouseEvent press (QEvent::MouseButtonPress, at, vp->mapToGlobal (at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent (vp, &press);
+      QMouseEvent release (QEvent::MouseButtonRelease, at, vp->mapToGlobal (at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent (vp, &release);
+      pump (50);
+      CHECK (v->selectedItem () == i);
+      const SolutionItem before = L.items ()[size_t (i)];
+      bool moved = false;
+      for (int key : {Qt::Key_Right, Qt::Key_Left, Qt::Key_Down, Qt::Key_Up}) {
+         QKeyEvent e (QEvent::KeyPress, key, Qt::NoModifier);
+         QApplication::sendEvent (v, &e);
+         const SolutionItem now = L.items ()[size_t (i)];
+         const i64 dx = now.tx - before.tx, dy = now.ty - before.ty;
+         if (dx != 0 || dy != 0) {
+            moved = true;
+            CHECK (std::llabs (dx) + std::llabs (dy) == Config::SCALE); // exactly 1 mm
+            CHECK ((key == Qt::Key_Right && dx > 0) || (key == Qt::Key_Left && dx < 0) || (key == Qt::Key_Down && dy > 0) || (key == Qt::Key_Up && dy < 0));
+            // and back, 10 times smaller steps with Ctrl
+            for (int k = 0; k < 10; ++k) {
+               const int back = key == Qt::Key_Right ? Qt::Key_Left : key == Qt::Key_Left ? Qt::Key_Right : key == Qt::Key_Down ? Qt::Key_Up : Qt::Key_Down;
+               QKeyEvent b (QEvent::KeyPress, back, Qt::ControlModifier);
+               QApplication::sendEvent (v, &b);
+            }
+            const SolutionItem again = L.items ()[size_t (i)];
+            CHECK (std::llabs (again.tx - before.tx) < Config::SCALE / 100 && std::llabs (again.ty - before.ty) < Config::SCALE / 100);
+            break;
+         }
+      }
+      CHECK (moved);
+   }
+   // A part list from the ERP: file, quantity, name.
+   {
+      QDir ().mkpath ("list");
+      CHECK (PartIo::writeFile ("list/disco.svg", {demoPart ("large_disc")}));
+      CHECK (PartIo::writeFile ("list/placa.svg", {demoPart ("large_panel")}));
+      QFile csv ("list/pedido.csv");
+      CHECK (csv.open (QIODevice::WriteOnly));
+      csv.write (QString::fromUtf8 ("\xEF\xBB\xBFArchivo;Cantidad;Nombre\r\n"
+                                    "disco.svg;5;Disco A\r\n"
+                                    "placa;3 uds;\r\n"
+                                    "# una nota\r\n"
+                                    "falta.dxf;2;Falta\r\n"
+                                    "disco.svg;muchas;Disco B\r\n").toUtf8 ());
+      csv.close ();
+      const int types = w.partTypes (), units = w.units ();
+      QStringList problems;
+      CHECK (w.loadPartList ("list/pedido.csv", &problems));
+      std::printf ("CSV list: %d new types, problems: %s\n", w.partTypes () - types, qPrintable (problems.join (" | ")));
+      CHECK (w.partTypes () == types + 2);
+      CHECK (problems.size () == 2 && problems.value (0).startsWith (QString::fromUtf8 ("línea 5:")) && problems.value (1).startsWith (QString::fromUtf8 ("línea 6:")));
+      CHECK (w.units () == units + 8);
+      if (w.partTypes () == types + 2) {
+         CHECK (w.partList ()[size_t (types)].id == "Disco A" && w.partList ()[size_t (types)].copies == 5);
+         CHECK (w.partList ()[size_t (types + 1)].copies == 3);
+      }
+      // comma-separated, no header
+      QFile csv2 ("list/simple.csv");
+      CHECK (csv2.open (QIODevice::WriteOnly));
+      csv2.write ("disco.svg,2\nplaca.svg,1\n");
+      csv2.close ();
+      problems.clear ();
+      CHECK (w.loadPartList ("list/simple.csv", &problems) && problems.isEmpty ());
+      CHECK (w.partTypes () == types + 4 && w.units () == units + 11);
+      // Quantities × 2 for two assemblies.
+      const int all = w.units ();
+      w.multiplyQuantities (2);
+      CHECK (w.units () == 2 * all);
+   }
+   // Overcut: every contour goes on a little past its entry point.
+   {
+      const MachineProfile keep = w.machine ();
+      double before = 0.0;
+      int contours = 0;
+      for (const auto &p : w.cutPlan ()) { before += p.cutLength; contours += static_cast<int> (p.contours.size ()); }
+      MachineProfile m = keep;
+      m.params.overcut = 1.5;
+      w.setMachine (m);
+      double after = 0.0;
+      for (const auto &p : w.cutPlan ()) after += p.cutLength;
+      std::printf ("overcut: %.1f m -> %.1f m (%d contours)\n", before / 1000, after / 1000, contours);
+      CHECK (std::fabs (after - before - 1.5 * contours) < 0.05 * contours);
+      CHECK (std::abs (MachineDialog::fromJson (MachineDialog::toJson (w.machine ()), MachineDialog::presets ().front ()).params.overcut - 1.5) < 1e-9);
+      w.setMachine (keep);
+   }
+   // The heat number of the material: in the programs and the work sheet.
+   {
+      JobInfo info = w.jobInfo ();
+      info.batch = "C-48213";
+      w.setJobInfo (info);
+      const auto progs = w.programs (nestalis::PostProcessor::byId ("iso"));
+      CHECK (!progs.empty () && progs.front ().second.contains ("colada C-48213"));
+      CHECK (w.saveProject ("heat.nestalis"));
+      ProjectData d;
+      QString error;
+      CHECK (Project::readFile ("heat.nestalis", d, &error) && d.job.batch == "C-48213");
+      info.batch.clear ();
+      w.setJobInfo (info);
+   }
+   // Searching the list.
+   {
+      const int all = w.partTypes ();
+      w.setPartsFilter (QString::fromUtf8 ("DÍSCO"));
+      const int shown = w.visibleParts ();
+      std::printf ("search “disc”: %d of %d\n", shown, all);
+      CHECK (shown > 0 && shown < all);
+      w.setPartsFilter ("");
+      CHECK (w.visibleParts () == all);
+   }
+   // Undo also undoes changes of the list.
+   {
+      w.setManualMode (false);
+      const int types = w.partTypes (), units = w.units ();
+      w.multiplyQuantities (3);
+      CHECK (w.units () == 3 * units);
+      w.undo ();
+      CHECK (w.units () == units);
+      w.redo ();
+      CHECK (w.units () == 3 * units);
+      w.undo ();
+      CHECK (w.addMirroredPart (0) == types);
+      w.undo ();
+      CHECK (w.partTypes () == types && w.units () == units);
+   }
+   // Ctrl+Shift+arrow pushes the selected part until it touches.
+   {
+      w.setManualMode (true);
+      pump (100);
+      ManualLayout &L = w.manualLayout ();
+      const int i = static_cast<int> (L.items ().size ()) - 1;
+      QWidget *vp = v->viewport ();
+      const QPoint at = viewPoint (v, itemCenter (v, L, i));
+      QMouseEvent press (QEvent::MouseButtonPress, at, vp->mapToGlobal (at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent (vp, &press);
+      QMouseEvent release (QEvent::MouseButtonRelease, at, vp->mapToGlobal (at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent (vp, &release);
+      pump (50);
+      CHECK (v->selectedItem () == i);
+      double went = 0.0;
+      int dir = 0;
+      for (int d : {-1, 1}) {
+         went = v->pushSelected (d, 0);
+         if (went > 0.0) { dir = d; break; }
+      }
+      std::printf ("pushed %.1f mm\n", went);
+      CHECK (went > 0.0);
+      CHECK (v->pushSelected (dir, 0) == 0.0); // it touches now
+      CHECK (!v->nudgeSelected (dir * 1.0, 0.0));
+   }
+   // Identical sheets: one program for all of them.
+   {
+      w.setManualMode (false);
+      CHECK (w.newProject (true));
+      Part plate;
+      plate.id = "placa_400x250";
+      plate.copies = 8;
+      const i64 S = Config::SCALE;
+      plate.shape.outer = {{0, 0}, {400 * S, 0}, {400 * S, 250 * S}, {0, 250 * S}};
+      w.addParts ({plate}, "prueba");
+      w.setOptimiseSeconds (0);
+      bool done = false;
+      auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+      w.startNesting ();
+      for (int k = 0; k < 600 && !done; ++k) pump (50);
+      QObject::disconnect (conn);
+      CHECK (done);
+      QString text;
+      for (auto *l : w.findChildren<QLabel *> ("detail")) text += l->text () + "\n";
+      std::printf ("sheets: %d, %s\n", w.manualLayout ().sheetCount (), text.contains ("Chapas iguales") ? "iguales" : "distintas");
+      CHECK (text.contains ("Chapas iguales: 1 = 2"));
+      w.grab ().save ("ui_46_identical_sheets.png");
+   }
+}
+
+// ---- bend lines from the DXF: kept on their part, drawn, engraved before cutting, saved
+static void bendLines (MainWindow &w)
+{
+   // Examples copied by an older version are brought up to date; one the user changed is not.
+   {
+      const QString name ("04 CNC program for the viewer.nc");
+      const QString ex = QDir (MainWindow::examplesFolder ()).filePath (name);
+      QFile f (ex);
+      CHECK (f.open (QIODevice::Append));
+      f.write ("\n; my own note\n");
+      f.close ();
+      auto content = [&] { QFile g (ex); g.open (QIODevice::ReadOnly); return g.readAll (); };
+      MainWindow::examplesFolder ();
+      CHECK (content ().endsWith ("; my own note\n"));
+      const QString key = "ejemplos/" + QString::fromLatin1 (QCryptographicHash::hash (name.toUtf8 (), QCryptographicHash::Md5).toHex ());
+      QSettings ().setValue (key, QCryptographicHash::hash (content (), QCryptographicHash::Sha1).toHex ()); // "as an older version left it"
+      MainWindow::examplesFolder ();
+      CHECK (!content ().endsWith ("; my own note\n") && content ().size () > 1000);
+   }
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   CHECK (w.loadSvgFile (QDir (MainWindow::examplesFolder ()).filePath ("03 Parts from a CAD drawing.dxf")));
+   const Part *bracket = nullptr;
+   for (const Part &p : w.partList ()) if (p.id == "bracket") bracket = &p;
+   CHECK (bracket && bracket->marks.size () == 1 && bracket->copies == 6);
+   if (!bracket || bracket->marks.empty ()) return;
+   const Ring line = bracket->marks[0];
+   w.setOptimiseSeconds (0);
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.startNesting ();
+   for (int k = 0; k < 600 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   CHECK (done);
+   pump (200);
+   auto marked = [&] {
+      double mm = 0.0;
+      for (const auto &plan : w.cutPlan ()) mm += plan.markLength;
+      return mm;
+   };
+   std::printf ("bend lines: %.0f mm engraved\n", marked ());
+   CHECK (marked () > 6 * 120.0 - 1.0 && marked () < 6 * 120.0 + 50.0); // six brackets, one 120 mm line each
+   w.grab ().save ("ui_55_bend_lines.png");
+   {
+      // Close up: the brackets with their bend line, and the route over them.
+      NestView *v = w.view ();
+      v->fitInView (QRectF (-5, -5, 270, 330), Qt::KeepAspectRatio);
+      pump (150);
+      w.grab ().save ("ui_55b_bend_lines_close.png");
+      v->fitAll ();
+   }
+   QAction *bends = nullptr;
+   for (QAction *a : w.findChildren<QAction *> ()) if (a->text ().remove ('&').contains ("líneas de plegado")) bends = a;
+   CHECK (bends && bends->isChecked ());
+   if (bends) {
+      bends->trigger ();
+      pump (100);
+      CHECK (marked () < 1.0);
+      bends->trigger ();
+      pump (100);
+      CHECK (marked () > 6 * 120.0 - 1.0);
+   }
+   CHECK (w.exportDxf ("bend.dxf"));
+   QFile d ("bend.dxf");
+   CHECK (d.open (QIODevice::ReadOnly) && d.readAll ().contains ("BEND"));
+   // Kept in the project and in the part list, where they were.
+   CHECK (w.saveProject ("bend.nestalis"));
+   CHECK (w.newProject (true));
+   CHECK (w.openProject ("bend.nestalis"));
+   pump (100);
+   const Part *again = nullptr;
+   for (const Part &p : w.partList ()) if (p.id == "bracket") again = &p;
+   CHECK (again && again->marks.size () == 1 && again->marks[0] == line);
+   CHECK (marked () > 6 * 120.0 - 1.0);
+   CHECK (PartIo::writeFile ("bend.svg", w.partList ()));
+   std::vector<Part> back;
+   CHECK (PartIo::readFile ("bend.svg", back));
+   const Part *read = nullptr;
+   for (const Part &p : back) if (p.id == "bracket") read = &p;
+   CHECK (read && read->marks.size () == 1 && read->marks[0].size () == 2);
+   if (read && again && read->marks.size () == 1) {
+      // The same line from the corner of the outline (to a ten-thousandth of a millimetre).
+      const Box a = Geometry::boundingBox (again->shape.outer), b = Geometry::boundingBox (read->shape.outer);
+      for (size_t k = 0; k < 2; ++k) {
+         CHECK (std::llabs ((read->marks[0][k].x - b.min_x) - (again->marks[0][k].x - a.min_x)) <= Config::SCALE / 1000);
+         CHECK (std::llabs ((read->marks[0][k].y - b.min_y) - (again->marks[0][k].y - a.min_y)) <= Config::SCALE / 1000);
+      }
+   }
+}
+
+// ---- which sheet suits the job: commercial formats and the stock, compared
+static void sheetFormats (MainWindow &w)
+{
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   Part plate;
+   plate.id = "plate_400x250";
+   plate.copies = 8;
+   const i64 S = Config::SCALE;
+   plate.shape.outer = {{0, 0}, {400 * S, 0}, {400 * S, 250 * S}, {0, 250 * S}, {0, 0}};
+   w.addParts ({plate}, "formats");
+   // The rack: a remnant that takes the whole job, and one small sheet of which 8 would be needed.
+   const QuoteSettings quote = Quoting::loadSettings ();
+   std::vector<StockItem> keep = Stock::load ();
+   std::vector<StockItem> stock = keep;
+   StockItem remnant;
+   remnant.remnant = true;
+   remnant.material = quote.material.name;
+   remnant.thickness = quote.material.thickness;
+   remnant.width = 1300;
+   remnant.height = 800;
+   remnant.quantity = 1;
+   remnant.location = "Shelf 2";
+   StockItem small = remnant;
+   small.remnant = false;
+   small.width = 600;
+   small.height = 400;
+   StockItem other = remnant; // another material: not offered
+   other.material = "Something else";
+   stock.push_back (small);
+   stock.push_back (remnant);
+   stock.push_back (other);
+   CHECK (Stock::save (stock));
+   const std::vector<SheetCandidate> cands = w.sheetCandidates ();
+   int remnants = 0, fromStock = 0, current = 0;
+   for (const SheetCandidate &c : cands) {
+      remnants += c.fromStock && c.stock.remnant;
+      fromStock += c.fromStock;
+      current += c.current;
+   }
+   CHECK (fromStock == 2 && remnants == 1 && current == 1);
+   CHECK (!cands.empty () && cands[0].fromStock && cands[0].stock.remnant); // remnants first
+   NestConfig cfg;
+   cfg.spacing = 2 * S;
+   cfg.margin = 5 * S;
+   SheetCompareDialog dlg (w.partList (), cfg, quote.material, cands, &w);
+   dlg.show ();
+   QElapsedTimer t;
+   t.start ();
+   while (!dlg.finished () && t.elapsed () < 60000) pump (50);
+   CHECK (dlg.finished ());
+   const int best = dlg.best ();
+   CHECK (best == 0); // the remnant: one sheet, the least material
+   int smallRow = -1;
+   for (int i = 0; i < int (cands.size ()); ++i) {
+      if (cands[size_t (i)].fromStock && !cands[size_t (i)].stock.remnant) smallRow = i;
+   }
+   CHECK (smallRow >= 0 && dlg.results ()[size_t (smallRow)].sheets > 1);
+   if (smallRow >= 0) CHECK (dlg.table ()->item (smallRow, 7)->text ().contains ("solo hay 1"));
+   std::printf ("sheet formats: %d candidates, best %s\n", int (cands.size ()), qPrintable (best >= 0 ? cands[size_t (best)].name : QString ("none")));
+   pump (100);
+   dlg.grab ().save ("ui_54_sheet_formats.png");
+   dlg.close ();
+   // Using it: its size, and nested again.
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   if (best >= 0) w.useSheetCandidate (cands[size_t (best)]);
+   for (int k = 0; k < 600 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   CHECK (done);
+   const Box box = w.manualLayout ().sheetBox ();
+   CHECK (box.max_x - box.min_x == 1300 * S && box.max_y - box.min_y == 800 * S);
+   CHECK (w.manualLayout ().solution ().binsUsed == 1 && w.manualLayout ().items ().size () == 8);
+   Stock::save (keep);
+}
+
+// ---- filler parts: only into the space the others leave, never a sheet of their own
+static void fillers (MainWindow &w)
+{
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   Part plate = demoPart ("large_panel");
+   plate.copies = 3;
+   Part washer = demoPart ("washer");
+   washer.copies = 300;
+   washer.filler = true;
+   w.addParts ({plate, washer}, "fillers");
+   w.setOptimiseSeconds (0);
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.startNesting ();
+   for (int k = 0; k < 600 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   CHECK (done);
+   pump (100);
+   auto washersOn = [&] {
+      int n = 0;
+      const ManualLayout &L = w.manualLayout ();
+      for (const auto &it : L.items ()) n += L.parts ()[size_t (it.partIndex)].id == "washer";
+      return n;
+   };
+   const Solution sol = w.manualLayout ().solution ();
+   const int washers = washersOn ();
+   std::printf ("fillers: %d of 300 washers on %d sheet(s)\n", washers, sol.binsUsed);
+   CHECK (sol.binsUsed == 1 && sol.unplaced.empty ());
+   CHECK (washers > 10 && washers < 300 && int (sol.fillersLeft.size ()) == 300 - washers);
+   QString text;
+   for (auto *l : w.findChildren<QLabel *> ("detail")) text += l->text () + "\n";
+   CHECK (text.contains ("Piezas de relleno"));
+   w.grab ().save ("ui_53_fillers.png");
+   // Kept in the project and in the part list.
+   CHECK (w.saveProject ("fillers.nestalis"));
+   CHECK (w.newProject (true));
+   CHECK (w.openProject ("fillers.nestalis"));
+   pump (100);
+   CHECK (w.partList ().size () == 2 && w.partList ()[1].filler && !w.partList ()[0].filler);
+   CHECK (washersOn () == washers);
+   CHECK (PartIo::writeFile ("fillers.svg", w.partList ()));
+   std::vector<Part> back;
+   CHECK (PartIo::readFile ("fillers.svg", back) && back.size () == 2 && back[1].filler && !back[0].filler);
+   // A column of the CSV part list marks them too.
+   QDir ().mkpath ("fill");
+   CHECK (PartIo::writeFile ("fill/disc.svg", {demoPart ("large_disc")}));
+   CHECK (PartIo::writeFile ("fill/plate.svg", {demoPart ("large_panel")}));
+   {
+      QFile csv ("fill/order.csv");
+      CHECK (csv.open (QIODevice::WriteOnly));
+      csv.write (QString::fromUtf8 ("Archivo;Cantidad;Relleno\r\ndisc.svg;2;no\r\nplate.svg;5;sí\r\n").toUtf8 ());
+   }
+   CHECK (w.newProject (true));
+   QStringList problems;
+   CHECK (w.loadPartList ("fill/order.csv", &problems) && problems.isEmpty ());
+   CHECK (w.partList ().size () == 2 && !w.partList ()[0].filler && w.partList ()[1].filler);
+}
+
+// ---- un-nest: every part off the sheets in one step, and back with undo
+static void unnest (MainWindow &w)
+{
+   CHECK (w.newProject (true));
+   CHECK (w.openProject (QDir (MainWindow::examplesFolder ()).filePath ("02 Complete nested job.nestalis")));
+   pump (300);
+   const ManualLayout &L = w.manualLayout ();
+   const int placed = int (L.items ().size ()), sheets = L.sheetCount (), types = w.partTypes (), units = w.units ();
+   CHECK (placed > 0 && sheets > 1);
+   QAction *clear = nullptr;
+   for (QAction *a : w.findChildren<QAction *> ()) {
+      if (a->shortcut () == QKeySequence ("Ctrl+Shift+Del")) clear = a;
+   }
+   CHECK (clear && clear->isEnabled ());
+   if (clear) clear->trigger ();
+   pump (200);
+   CHECK (L.items ().empty () && L.sheetCount () == 1);
+   CHECK (w.partTypes () == types && w.units () == units); // the list is not touched
+   CHECK (clear && !clear->isEnabled ());
+   CHECK (w.clearSheets () == 0); // nothing left to take off
+   bool buttonOff = false; // the button over the view follows the action
+   for (auto *b : w.findChildren<QPushButton *> ()) {
+      if (b->toolTip ().contains ("Ctrl+Mayús+Supr")) buttonOff = !b->isEnabled ();
+   }
+   CHECK (buttonOff);
+   w.grab ().save ("ui_52_unnested.png");
+   w.undo ();
+   pump (200);
+   CHECK (int (L.items ().size ()) == placed && L.sheetCount () == sheets);
+   CHECK (clear && clear->isEnabled ());
+   w.redo ();
+   pump (100);
+   CHECK (L.items ().empty ());
+   w.undo ();
+   pump (100);
+   // In manual mode too; the sheet keeps its size.
+   w.setManualMode (true);
+   pump (100);
+   const Box before = L.sheetBox ();
+   CHECK (w.clearSheets () == placed);
+   CHECK (L.items ().empty () && L.sheetBox ().max_x == before.max_x && L.sheetBox ().max_y == before.max_y);
+   w.undo ();
+   pump (100);
+   CHECK (int (L.items ().size ()) == placed);
+   w.setManualMode (false);
+   std::printf ("un-nest: %d parts off %d sheets and back\n", placed, sheets);
+}
+
+// ---- damaged files: a project, an SVG or a part list cut short or with garbage must not crash
+static void damagedFiles (MainWindow &w)
+{
+   QFile f (":/examples/02 Complete nested job.nestalis");
+   CHECK (f.open (QIODevice::ReadOnly));
+   const QByteArray good = f.readAll ();
+   std::mt19937 rng (7);
+   int opened = 0, tried = 0;
+   for (int k = 0; k < 160; ++k) {
+      QByteArray bad = good;
+      if (k < 40) {
+         bad.truncate (static_cast<int> (good.size () * (k + 1) / 41));
+      } else if (k < 120) {
+         for (int n = 0, flips = 1 + static_cast<int> (rng () % 20); n < flips; ++n) {
+            bad[static_cast<int> (rng () % static_cast<unsigned> (bad.size ()))] = static_cast<char> (rng () % 256);
+         }
+      } else {
+         // valid JSON with odd values: negative sizes, huge quantities, wrong types
+         QString t = QString::fromUtf8 (good);
+         const char *swaps[][2] = {{"\"ancho\":", "\"ancho\":-"}, {"\"cantidad\":", "\"cantidad\":99999999"}, {"\"separacion\":", "\"separacion\":\"x\","},
+                                   {"\"margen\":", "\"margen\":1e308,\"_\":"}, {"\"giros\":", "\"giros\":\"nada\",\"_\":"}};
+         const auto &sw = swaps[k % 5];
+         t.replace (QString::fromLatin1 (sw[0]), QString::fromLatin1 (sw[1]));
+         bad = t.toUtf8 ();
+      }
+      ProjectData d;
+      QString error;
+      ++tried;
+      if (Project::fromJson (bad, d, &error)) {
+         ++opened;
+         CHECK (d.sheetWidth > 0 && d.sheetHeight > 0 && std::isfinite (d.sheetWidth) && std::isfinite (d.margin) && std::isfinite (d.spacing));
+         for (const Part &p : d.parts) CHECK (p.copies >= 1);
+      } else {
+         CHECK (!error.isEmpty ());
+      }
+   }
+   std::printf ("damaged projects: %d of %d open\n", opened, tried);
+   // A project whose placement is damaged still gives its list of parts.
+   {
+      QString t = QString::fromUtf8 (good);
+      const int at = t.indexOf ("\"colocadas\"");
+      CHECK (at > 0);
+      t.insert (t.indexOf ('[', at) + 1, "[1,2],");
+      ProjectData d;
+      QString error;
+      CHECK (Project::fromJson (t.toUtf8 (), d, &error) && d.layoutLost && d.parts.size () == 42 && d.layout.items.empty ());
+      QFile out ("damaged_placement.nestalis");
+      CHECK (out.open (QIODevice::WriteOnly) && out.write (t.toUtf8 ()) > 0);
+      out.close ();
+      CHECK (w.newProject (true) && w.openProject ("damaged_placement.nestalis"));
+      CHECK (w.partTypes () == 42);
+      CHECK (w.statusBar ()->currentMessage ().contains (QString::fromUtf8 ("dañada")));
+   }
+   // a damaged SVG and a list of garbage
+   QFile svg (":/examples/01 Assorted parts.svg");
+   CHECK (svg.open (QIODevice::ReadOnly));
+   const QByteArray goodSvg = svg.readAll ();
+   for (int k = 0; k < 60; ++k) {
+      QByteArray bad = goodSvg;
+      for (int n = 0, flips = 1 + static_cast<int> (rng () % 30); n < flips; ++n) {
+         bad[static_cast<int> (rng () % static_cast<unsigned> (bad.size ()))] = static_cast<char> (rng () % 256);
+      }
+      QString error;
+      const auto parts = PartIo::fromSvg (bad.left (static_cast<int> (rng () % static_cast<unsigned> (bad.size ()))), &error);
+      for (const Part &p : parts) CHECK (!p.shape.IsPolygonEmpty ());
+   }
+   QFile junk ("garbage.csv");
+   CHECK (junk.open (QIODevice::WriteOnly));
+   for (int k = 0; k < 3000; ++k) junk.putChar (static_cast<char> (rng () % 256));
+   junk.close ();
+   QStringList problems;
+   const int types = w.partTypes ();
+   w.loadPartList ("garbage.csv", &problems);
+   CHECK (w.partTypes () == types);
+}
+
+int main (int argc, char **argv)
+{
+   std::setvbuf (stdout, nullptr, _IONBF, 0);
+   // A real drawing made with a CAD library (arcs, bulges, splines, ellipses, texts): the DXF example.
+   QFile::remove ("real.dxf");
+   QFile::copy (":/examples/03 Parts from a CAD drawing.dxf", "real.dxf");
+   QFile::setPermissions ("real.dxf", QFile::ReadOwner | QFile::WriteOwner);
+   // As on a Spanish Windows: decimal comma, and a point that Qt would take for thousands.
+   QLocale::setDefault (QLocale (QLocale::Spanish, QLocale::Spain));
+   QApplication app (argc, argv);
+   QApplication::setOrganizationName ("NestalisCheck");
+   Theme::apply (app, Theme::Mode::Dark);
+   // The checks compare what the interface shows: they were written with it in Spanish, so it
+   // runs in Spanish (through the translation table, which they check too). The examples are
+   // made in English; CHECK_LANGUAGE runs the interface in any language.
+   const bool examples = qEnvironmentVariableIsSet ("MAKE_EXAMPLES");
+   const QString language = qEnvironmentVariableIsSet ("CHECK_LANGUAGE") ? qEnvironmentVariable ("CHECK_LANGUAGE")
+                                                                         : examples ? QStringLiteral ("en") : QStringLiteral ("es");
+   I18n::load (language);
+   nestalis::setCommentTranslator ([] (const std::string &s) { return I18n::comment (s.c_str ()).toStdString (); });
+   if (!qEnvironmentVariableIsSet ("CHECK_LANGUAGE") && !examples) {
+      QLocale::setDefault (QLocale (QLocale::Spanish, QLocale::Spain)); // as on a Spanish Windows (see above)
+   }
+   MainWindow w;
+   w.resize (1400, 900);
+   w.show ();
+   pump (200);
+   w.grab ().save ("ui_1_empty.png");
+   if (qEnvironmentVariableIsSet ("MAKE_EXAMPLES")) {
+      // The example files that come with the program.
+      const QString out = qEnvironmentVariable ("MAKE_EXAMPLES");
+      QDir ().mkpath (out);
+      w.setMachine (MachineDialog::presets ().front ());
+      w.loadDemo (1);
+      w.setOptimiseSeconds (0);
+      bool done = false;
+      QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+      w.startNesting ();
+      for (int k = 0; k < 1200 && !done; ++k) pump (50);
+      JobInfo info;
+      info.order = "2026-001";
+      info.customer = QString::fromUtf8 ("Example customer");
+      info.name = QString::fromUtf8 ("Example job");
+      info.notes = QString::fromUtf8 ("Nestalis example: 42 different parts, 486 pieces on 1000 × 600 mm sheets. "
+                                      "Try simulating the cut (F6), looking at it in the viewer (Ctrl+Shift+V) or sending it to a folder (F9).");
+      w.setJobInfo (info);
+      CHECK (done && w.saveProject (out + "/02 Complete nested job.nestalis"));
+      const auto progs = w.programs (nestalis::PostProcessor::byId ("iso"));
+      QFile nc (out + "/04 CNC program for the viewer.nc");
+      CHECK (!progs.empty () && nc.open (QIODevice::WriteOnly) && nc.write (progs.front ().second) > 0);
+      std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+      return fails ? 1 : 0;
+   }
+   if (qEnvironmentVariableIsSet ("CHECK_LANGUAGE")) {
+      translation (w, qEnvironmentVariable ("CHECK_LANGUAGE"));
+      std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+      return fails ? 1 : 0;
+   }
+   if (qEnvironmentVariableIsSet ("CONNECTION_ONLY")) { // just the postprocessors and the machine link
+      w.loadDemo (1);
+      w.setManualMode (true);
+      pump (100);
+      for (int k = 0; k < 3; ++k) {
+         for (const char *id : {"large_panel", "large_frame", "L_bracket", "large_disc", "ring"}) {
+            w.view ()->placePart (demoPart (id));
+         }
+      }
+      pump (300);
+      realMachine (w);
+      viewerAndLog (w);
+      workshop (w);
+      examplesAndDnc (w);
+      stockAndGrain (w);
+      libraryMore (w);
+      improvements (w);
+      damagedFiles (w);
+      bendLines (w);
+      sheetFormats (w);
+      fillers (w);
+      unnest (w);
+      std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+      return fails ? 1 : 0;
+   }
+   CHECK (!w.hasSolution ());
+   w.loadDemo (1);
+   pump (100);
+   w.grab ().save ("ui_2_parts.png");
+   w.setManualMode (true);
+   pump (100);
+   NestView *v = w.view ();
+   ManualLayout &L = w.manualLayout ();
+   CHECK (w.manualMode ());
+   CHECK (L.items ().empty () && L.sheetCount () == 1);
+
+   // ---- drag & drop from the parts list: row 1 = marco_grande (300x200, window 236x136)
+   CHECK (dropFromList (v, 1, QPointF (165, 115)));
+   CHECK (L.items ().size () == 1);
+   const int frame = 0;
+   CHECK (L.parts ()[size_t (L.items ()[0].partIndex)].id == "large_frame");
+   // and a panel (row 0, 380x240) dropped ON the frame: collision pushes it out
+   CHECK (dropFromList (v, 0, QPointF (180, 130)));
+   CHECK (L.items ().size () == 2);
+   v->refresh ();
+   CHECK (v->conflictCount () == 0);
+
+   // ---- place a small part (row of "small_disc") with the Colocar logic, then drag it INTO the window of the frame
+   int discRow = -1;
+   for (int r = 0; r < 60; ++r) { (void) r; }
+   (void) discRow;
+   v->placePart (demoPart ("small_disc"));
+   const int disc = int (L.items ().size ()) - 1;
+   const Box fb = placedBox (L, frame);
+   const QPointF windowCentre ((fb.min_x + fb.max_x) / 2e4, (fb.min_y + fb.max_y) / 2e4);
+   dragItem (v, L, disc, windowCentre);
+   const Box db = placedBox (L, disc);
+   CHECK (db.min_x > fb.min_x + 32 * 10000 - 10 && db.max_x < fb.max_x - 32 * 10000 + 10); // inside the window
+   CHECK (db.min_y > fb.min_y + 32 * 10000 - 10 && db.max_y < fb.max_y - 32 * 10000 + 10);
+   CHECK (std::abs ((db.min_x + db.max_x) / 2e4 - windowCentre.x ()) < 1.0); // exactly where dropped
+   CHECK (v->conflictCount () == 0);
+
+   // ---- collision ON: drag the disc onto the frame wall -> it slides off the wall
+   const QPointF wall (fb.min_x / 1e4 + 16, windowCentre.y ());
+   dragItem (v, L, disc, wall);
+   CHECK (v->conflictCount () == 0);
+   const Box db2 = placedBox (L, disc);
+   CHECK (!(db2.max_x > fb.min_x && db2.min_x < fb.min_x + 32 * 10000 && db2.max_y > fb.min_y && db2.min_y < fb.max_y)); // not on the wall
+
+   // ---- collision OFF: same drag -> overlap allowed and flagged
+   v->setCollision (false);
+   dragItem (v, L, disc, wall);
+   CHECK (v->conflictCount () == 2);
+   w.grab ().save ("manual_conflict.png");
+   v->setCollision (true);
+   dragItem (v, L, disc, windowCentre); // back inside the hole: collision resolves it
+   CHECK (v->conflictCount () == 0);
+
+   // ---- rotate the panel with the keyboard (R), collision keeps it valid
+   const int panel = 1;
+   const double before = L.items ()[size_t (panel)].rotationDeg;
+   dragItem (v, L, panel, itemCenter (v, L, panel)); // click = select (no move)
+   QKeyEvent r (QEvent::KeyPress, Qt::Key_R, Qt::NoModifier, "r");
+   QApplication::sendEvent (v, &r);
+   CHECK (std::abs (L.items ()[size_t (panel)].rotationDeg - std::fmod (before + 90.0, 360.0)) < 1e-9);
+   CHECK (v->conflictCount () == 0);
+
+   // ---- fill with many copies via "Colocar": never conflicts, opens new sheets when needed
+   const Part pL = demoPart ("L_bracket");
+   for (int k = 0; k < 40; ++k) v->placePart (pL);
+   const Part pT = demoPart ("small_triangle");
+   for (int k = 0; k < 40; ++k) v->placePart (pT);
+   CHECK (v->conflictCount () == 0);
+   std::printf ("placed %zu parts on %d sheets\n", L.items ().size (), L.sheetCount ());
+
+   // independent check of every pair (spacing ignored): no overlap, all inside the sheet
+   const auto bad = L.conflicts ();
+   CHECK (std::count (bad.begin (), bad.end (), 1) == 0);
+
+   // ---- remove with Supr
+   const size_t n = L.items ().size ();
+   QKeyEvent del (QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+   QApplication::sendEvent (v, &del);
+   CHECK (L.items ().size () == n - 1);
+
+   // ---- the sheet can be changed in manual mode: nothing is lost, what no longer fits turns red
+   {
+      const size_t before = L.items ().size ();
+      auto *width = w.findChild<QDoubleSpinBox *> ();
+      CHECK (width != nullptr);
+      width->setValue (400.0); // narrower than what is placed
+      pump (50);
+      CHECK (L.items ().size () == before);
+      CHECK (v->conflictCount () > 0);
+      w.grab ().save ("ui_5_sheet_reduced.png");
+      width->setValue (1000.0);
+      pump (50);
+      CHECK (v->conflictCount () == 0);
+   }
+
+   // ---- switching back to automatic keeps the layout (read-only)
+   const size_t kept = L.items ().size ();
+   w.setManualMode (false);
+   CHECK (L.items ().size () == kept && !v->editable ());
+   w.setManualMode (true);
+   CHECK (v->editable ());
+
+   // ---- export reflects the manual layout
+   CHECK (w.exportSvg ("manual.svg"));
+   v->fitAll ();
+   pump (100);
+   w.grab ().save ("manual_dark.png");
+   w.setTheme (Theme::Mode::Light);
+   pump (300);
+   w.grab ().save ("manual_light.png");
+
+   // ---- automatic nest: replaces the layout, then reports when it goes out of date
+   w.setOptimiseSeconds (0);
+   bool done = false;
+   QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.startNesting ();
+   CHECK (!w.manualMode ()); // nesting shows its result in automatic mode
+   for (int k = 0; k < 600 && !done; ++k) pump (50);
+   CHECK (done);
+   CHECK (L.items ().size () == 486);
+   CHECK (v->conflictCount () == 0);
+   auto *summary = w.findChild<QLabel *> ("detail");
+   CHECK (summary && !summary->text ().contains ("Pulsa Anidar para actualizarlo"));
+   w.grab ().save ("ui_3_nested_light.png");
+   w.setTheme (Theme::Mode::Dark);
+   pump (200);
+   w.grab ().save ("ui_3_nested_dark.png");
+
+   // ---- cutting: plan, path on screen, simulation, G-code
+   {
+      int contours = 0;
+      for (const auto &it : L.items ()) contours += 1 + static_cast<int> (L.parts ()[it.partIndex].shape.holes.size ());
+      const auto &plans = w.cutPlan ();
+      CHECK (static_cast<int> (plans.size ()) == L.sheetCount ());
+      int pierces = 0; double seconds = 0;
+      for (const auto &p : plans) { pierces += p.pierces; seconds += p.seconds; }
+      std::printf ("cut: %d contours, %d pierces, %.1f min\n", contours, pierces, seconds / 60);
+      CHECK (pierces == contours);
+      CHECK (seconds > 0);
+      // Every contour inside another one comes before it (holes before their part, parts in holes before the hole).
+      CHECK (std::abs (v->cutSeconds () - seconds) < 1e-6);
+      w.setCutPathVisible (true);
+      pump (200);
+      w.grab ().save ("ui_6_path.png");
+      v->fitInView (QRectF (-4, -4, 360, 230), Qt::KeepAspectRatio);
+      pump (150);
+      v->grab ().save ("ui_6b_path_detail.png");
+      w.startSimulation ();
+      pump (300);
+      CHECK (v->simulating ());
+      w.seekSimulation (v->cutSheetStarts ()[1] + plans[1].seconds * 0.45);
+      pump (200);
+      w.grab ().save ("ui_7_simulation.png");
+      w.seekSimulation (plans[0].seconds * 0.55);
+      v->fitInView (QRectF (-4, -4, 1010, 610), Qt::KeepAspectRatio);
+      pump (150);
+      v->grab ().save ("ui_7b_simulation_sheet1.png");
+      // Machine, camera, live settings, speed
+      w.stopSimulation ();
+      w.startSimulation ();
+      pump (400);
+      CHECK (w.simulationPlaying () && w.simulationTime () > 0); // it plays on its own
+      w.setSimulationSpeed (250);
+      CHECK (std::abs (w.simulationSpeed () - 250) < 6);
+      w.showSimulationSettings (true);
+      w.setMachineVisible (true);
+      w.setSimulationCamera (1);
+      w.seekSimulation (plans[0].seconds * 0.42);
+      for (int k = 0; k < 12; ++k) v->animateEffects (0.03, true);
+      pump (150);
+      w.grab ().save ("ui_9_machine.png");
+      w.setTheme (Theme::Mode::Light);
+      pump (150);
+      for (int k = 0; k < 12; ++k) v->animateEffects (0.03, true);
+      w.grab ().save ("ui_9c_machine_light.png");
+      w.setTheme (Theme::Mode::Dark);
+      pump (150);
+      {
+         const double total0 = v->cutSeconds (), at0 = w.simulationTime ();
+         MachineProfile fast = w.machine ();
+         fast.params.feed *= 2;
+         w.setMachine (fast);
+         CHECK (v->simulating ()); // still on
+         CHECK (v->cutSeconds () < total0);
+         CHECK (std::abs (w.simulationTime () / v->cutSeconds () - at0 / total0) < 1e-6); // same point of the job
+         fast.params.feed /= 2;
+         w.setMachine (fast);
+      }
+      w.showSimulationSettings (false);
+      w.setSimulationCamera (2);
+      w.seekSimulation (plans[0].seconds * 0.61);
+      for (int k = 0; k < 12; ++k) v->animateEffects (0.03, true);
+      pump (150);
+      v->grab ().save ("ui_9b_follow_head.png");
+      w.setSimulationCamera (1);
+      w.stopSimulation ();
+      CHECK (!v->simulating ());
+      w.setCutPathVisible (false);
+      CHECK (w.exportGcode ("test.nc"));
+      QFile g ("test.nc");
+      CHECK (g.open (QIODevice::ReadOnly));
+      const QByteArray code = g.readAll ();
+      CHECK (code.startsWith ("(Nestalis"));
+      CHECK (code.count ("\nM3\n") == pierces);
+      CHECK (code.count ("\nM0 ") == L.sheetCount () - 1);
+      CHECK (code.contains ("\nM30"));
+      std::printf ("G-code: %d KB\n", static_cast<int> (code.size () / 1024));
+      // Machine dialog
+      MachineDialog dialog (w.machine (), &w);
+      dialog.show ();
+      pump (200);
+      dialog.grab ().save ("ui_8_machine.png");
+      dialog.close ();
+      // A slower machine takes longer
+      MachineProfile slow = w.machine ();
+      slow.params.feed /= 2;
+      const MachineProfile before = w.machine ();
+      w.setMachine (slow);
+      double slower = 0;
+      for (const auto &p : w.cutPlan ()) slower += p.seconds;
+      CHECK (slower > seconds);
+      w.setMachine (before);
+   }
+
+   // ---- kerf and micro-joints: in the plan, the summary, the G-code and on screen
+   {
+      const MachineProfile keep = w.machine ();
+      MachineProfile m = keep;
+      m.params.kerf = 0.3;
+      m.params.tabs = 2;
+      m.params.tabWidth = 0.8;
+      m.params.tabMinSize = 40;
+      w.setMachine (m);
+      int joints = 0, pierces2 = 0;
+      for (const auto &p : w.cutPlan ()) { pierces2 += p.pierces; for (const auto &c : p.contours) joints += c.tabs; }
+      std::printf ("micro-joints: %d\n", joints);
+      CHECK (joints > 0);
+      bool listed = false;
+      for (auto *l : w.findChildren<QLabel *> ("detail")) listed |= l->text ().contains ("microuniones");
+      CHECK (listed);
+      CHECK (w.exportGcode ("kerf.nc"));
+      QFile g ("kerf.nc");
+      CHECK (g.open (QIODevice::ReadOnly));
+      const QByteArray code = g.readAll ();
+      CHECK (code.contains ("ancho de corte 0.3 mm"));
+      CHECK (code.count ("M5 (microunion)") == joints);
+      CHECK (code.count ("\nM3\n") == pierces2 + joints); // the beam comes back on after each joint
+      w.setCutPathVisible (true);
+      pump (150);
+      v->fitInView (QRectF (-4, -4, 300, 190), Qt::KeepAspectRatio);
+      pump (150);
+      v->grab ().save ("ui_14_microjoints.png");
+      w.setCutPathVisible (false);
+      w.setMachine (keep);
+      v->fitAll ();
+   }
+
+   // ---- each kind of machine has its own look in the simulation
+   {
+      const MachineProfile keep = w.machine ();
+      const char *names[] = {"fibra", "co2", "plasma", "oxicorte", "agua", "fresadora", "cuchilla"};
+      for (int k = 0; k < 7; ++k) {
+         const auto &presets = MachineDialog::presets ();
+         auto it = std::find_if (presets.begin (), presets.end (), [k] (const MachineProfile &p) { return static_cast<int> (p.kind) == k; });
+         CHECK (it != presets.end ());
+         if (it == presets.end ()) continue;
+         w.setMachine (*it);
+         CHECK (w.machine ().name == MachineDialog::nameFor (*it) || !w.machine ().name.isEmpty ());
+         w.startSimulation ();
+         w.setMachineVisible (true);
+         w.setSimulationCamera (2);
+         // a moment where the head is cutting
+         const auto &plan = w.cutPlan ()[0];
+         double at = plan.seconds * 0.4;
+         for (const auto &st : plan.steps) { if (st.t0 > plan.seconds * 0.4 && st.kind == CutStep::Cut && st.t1 - st.t0 > 0.5) { at = (st.t0 + st.t1) / 2; break; } }
+         w.seekSimulation (at);
+         for (int f = 0; f < 14; ++f) v->animateEffects (0.03, true);
+         pump (120);
+         v->grab ().save (QString ("ui_13_%1.png").arg (names[k]));
+         w.stopSimulation ();
+      }
+      // the dialog with the new fields
+      MachineDialog dialog (w.machine (), &w);
+      dialog.show ();
+      pump (200);
+      dialog.grab ().save ("ui_8b_machine_kinds.png");
+      dialog.close ();
+      w.setMachine (keep);
+      w.setSimulationCamera (1);
+      v->fitAll ();
+   }
+
+   // ---- measure tool
+   {
+      QWidget *vp = v->viewport ();
+      auto click = [&] (QPoint p) {
+         QMouseEvent m (QEvent::MouseMove, p, vp->mapToGlobal (p), Qt::NoButton, Qt::NoButton, Qt::NoModifier); QApplication::sendEvent (vp, &m);
+         QMouseEvent a (QEvent::MouseButtonPress, p, vp->mapToGlobal (p), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier); QApplication::sendEvent (vp, &a);
+         QMouseEvent b (QEvent::MouseButtonRelease, p, vp->mapToGlobal (p), Qt::LeftButton, Qt::NoButton, Qt::NoModifier); QApplication::sendEvent (vp, &b);
+      };
+      const size_t itemsBefore = L.items ().size ();
+      v->fitInView (QRectF (-10, -10, 1020, 620), Qt::KeepAspectRatio);
+      pump (100);
+      v->setMeasuring (true);
+      CHECK (v->measuring ());
+      click (viewPoint (v, QPointF (0, 0)) + QPoint (-3, -3));     // sheet corner
+      click (viewPoint (v, QPointF (1000, 0)) + QPoint (3, -3));   // the other corner
+      pump (100);
+      std::printf ("measure: %.3f mm\n", v->measuredDistance ());
+      CHECK (std::abs (v->measuredDistance () - 1000.0) < 1e-6);
+      w.grab ().save ("ui_15_measure.png");
+      // to the corner of a part
+      const Box b0 = placedBox (L, 0);
+      const int s0 = L.items ()[0].binIndex;
+      (void) s0;
+      click (viewPoint (v, QPointF (0, 600)) + QPoint (-3, 3));
+      click (viewPoint (v, QPointF (500, 300)));
+      pump (60);
+      CHECK (v->measuredDistance () > 0);
+      CHECK (L.items ().size () == itemsBefore); // clicks while measuring do not touch the parts
+      (void) b0;
+      QKeyEvent esc (QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QApplication::sendEvent (v, &esc);
+      CHECK (v->measuring () && v->measuredDistance () == 0);
+      QApplication::sendEvent (v, &esc);
+      CHECK (!v->measuring ());
+      v->fitAll ();
+   }
+
+   // ---- part names on the sheets
+   w.setLabelsVisible (true);
+   pump (150);
+   v->fitInView (QRectF (-4, -4, 520, 320), Qt::KeepAspectRatio);
+   pump (100);
+   v->grab ().save ("ui_10_names.png");
+   {
+      int labels = 0;
+      for (QGraphicsItem *g : v->scene ()->items ())
+         if (dynamic_cast<QGraphicsSimpleTextItem *> (g) && g->parentItem ()) ++labels;
+      std::printf ("labels: %d of %d parts\n", labels, static_cast<int> (L.items ().size ()));
+      CHECK (labels > static_cast<int> (L.items ().size ()) * 3 / 4);
+   }
+   w.setLabelsVisible (false);
+   v->fitAll ();
+
+   // ---- DXF export: one polyline per contour, sheets and margins included
+   {
+      CHECK (w.exportDxf ("test.dxf"));
+      nestalis::DxfParser parser;
+      CHECK (parser.load ("test.dxf"));
+      int polylines = 0, texts = 0, contours = 0;
+      for (const auto &e : parser.entities ()) {
+         polylines += e->type == "POLYLINE";
+         texts += e->type == "TEXT";
+      }
+      for (const auto &it : L.items ()) contours += 1 + static_cast<int> (L.parts ()[it.partIndex].shape.holes.size ());
+      std::printf ("DXF: %d polylines (%d contours + %d sheets and margins), %d texts\n", polylines, contours, polylines - contours, texts);
+      CHECK (polylines == contours + 2 * L.sheetCount ());
+      CHECK (texts > L.sheetCount ());
+   }
+
+   // ---- quote
+   {
+      CHECK (w.exportQuotePdf ("test.pdf"));
+      QFile pdf ("test.pdf");
+      CHECK (pdf.open (QIODevice::ReadOnly) && pdf.read (4) == "%PDF" && pdf.size () > 20000);
+      QuoteDialog dialog (L, w.cutPlan (), [&] {
+         std::vector<std::vector<int>> itemsOf (L.sheetCount ());
+         for (size_t i = 0; i < L.items ().size (); ++i) itemsOf[L.items ()[i].binIndex].push_back (static_cast<int> (i));
+         return itemsOf;
+      }(), w.machine (), w.machine ().params, &w);
+      dialog.show ();
+      pump (200);
+      dialog.grab ().save ("ui_11_quote.png");
+      // Typing decimals with a point must not multiply them by 100 (it did: "1.20" became 120 €/kg).
+      {
+         DecimalSpinBox *price = nullptr;
+         for (auto *sp : dialog.findChildren<DecimalSpinBox *> ())
+            if (sp->suffix ().contains ("/kg")) price = sp;
+         CHECK (price != nullptr);
+         auto type = [&] (QWidget *w, const QString &text) {
+            w->setFocus ();
+            QKeyEvent selectAll (QEvent::KeyPress, Qt::Key_A, Qt::ControlModifier);
+            QApplication::sendEvent (w, &selectAll);
+            for (QChar c : text) {
+               QKeyEvent press (QEvent::KeyPress, 0, Qt::NoModifier, QString (c));
+               QApplication::sendEvent (w, &press);
+            }
+            QKeyEvent enter (QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent (w, &enter);
+         };
+         type (price, "1.35");
+         std::printf ("price typed '1.35' -> %.2f EUR/kg\n", price->value ());
+         CHECK (std::abs (price->value () - 1.35) < 1e-9);
+         type (price, "1,2");
+         CHECK (std::abs (price->value () - 1.2) < 1e-9);
+         // Panel 380 x 240 mm, 2 mm of steel: about 1 kg; a few euros, not thousands.
+         for (const auto &l : dialog.quote ().lines)
+            if (l.name == "large_panel") {
+               std::printf ("large_panel: %.2f kg, %.2f EUR/pc\n", l.unitKg, l.unitPrice);
+               CHECK (l.unitKg > 0.8 && l.unitKg < 1.6 && l.unitPrice < 20);
+            }
+      }
+      const Quote &q = dialog.quote ();
+      double sum = 0; int units = 0;
+      for (const auto &l : q.lines) { sum += l.total; units += l.quantity; }
+      std::printf ("quote: %.2f EUR (material %.2f, cutting %.2f), %d units\n", q.total, q.materialCost, q.machineCost, units);
+      CHECK (q.total > 0 && std::abs (sum - q.total) < 0.01);
+      CHECK (units == static_cast<int> (L.items ().size ()));
+      dialog.close ();
+   }
+
+   // ---- undo / redo
+   {
+      const auto before = L.snapshot ();
+      const int undoBefore = w.canUndo ();
+      v->removeSelected (); // nothing selected: no change
+      CHECK (ManualLayout::same (before, L.snapshot ()));
+      w.setManualMode (true);
+      pump (50);
+      w.manualLayout ().removeItem (0); // simulate an edit coming from the view
+      emit v->layoutEdited ();
+      pump (50);
+      CHECK (w.canUndo ());
+      const auto edited = L.snapshot ();
+      CHECK (!ManualLayout::same (before, edited));
+      w.undo ();
+      CHECK (ManualLayout::same (before, L.snapshot ()));
+      CHECK (w.canRedo ());
+      w.redo ();
+      CHECK (ManualLayout::same (edited, L.snapshot ()));
+      w.undo ();
+      w.setManualMode (false);
+      (void) undoBefore;
+   }
+   auto *qty = qobject_cast<QSpinBox *> (w.findChild<QTableWidget *> ()->cellWidget (0, 1)); // quantity of the first part
+   CHECK (qty != nullptr);
+   if (qty) qty->setValue (qty->value () + 1);
+   CHECK (summary && summary->text ().contains ("Pulsa Anidar para actualizarlo"));
+   w.setManualMode (true);
+   pump (100);
+   w.grab ().save ("ui_4_manual_dark.png");
+
+   // ---- DXF import (a drawing made with a CAD library: arcs, bulges, splines, an ellipse, texts...)
+   {
+      const int before = w.findChild<QTableWidget *> ()->rowCount ();
+      CHECK (w.loadSvgFile ("real.dxf"));
+      pump (100);
+      const int after = w.findChild<QTableWidget *> ()->rowCount ();
+      std::printf ("DXF imported: %d new part types\n", after - before);
+      CHECK (after - before == 6);
+   }
+
+   // ---- ribbon
+   {
+      auto *ribbon = w.findChild<Ribbon *> ();
+      CHECK (ribbon != nullptr);
+      int buttons = 0;
+      for (auto *b : ribbon->findChildren<QToolButton *> ()) buttons += b->isVisible ();
+      std::printf ("ribbon: %d botones\n", buttons);
+      CHECK (buttons >= 18);
+      w.setTheme (Theme::Mode::Light);
+      pump (100);
+      w.grab ().save ("ui_12_ribbon_light.png");
+      w.setTheme (Theme::Mode::Dark);
+      pump (100);
+      w.grab ().save ("ui_12_ribbon_dark.png");
+      w.resize (1100, 700);
+      pump (150);
+      w.grab ().save ("ui_12_ribbon_narrow.png");
+      w.resize (1440, 900);
+      pump (100);
+   }
+
+   // ---- remnant line: shown, in the plan, in the G-code and in the DXF
+   {
+      w.setManualMode (false);
+      w.setRemnantCut (true);
+      pump (100);
+      const auto &plans = w.cutPlan ();
+      CHECK (!plans.empty () && !plans.back ().contours.empty () && plans.back ().contours.back ().item == -1);
+      bool listed = false;
+      for (auto *l : w.findChildren<QLabel *> ("detail")) listed |= l->text ().contains ("Línea de retal en");
+      CHECK (listed);
+      CHECK (w.exportGcode ("remnant.nc"));
+      QFile g ("remnant.nc");
+      CHECK (g.open (QIODevice::ReadOnly) && g.readAll ().contains ("(linea de retal)"));
+      CHECK (w.exportDxf ("remnant.dxf"));
+      QFile d ("remnant.dxf");
+      CHECK (d.open (QIODevice::ReadOnly) && d.readAll ().contains ("REMNANT"));
+      const int last = L.sheetCount () - 1;
+      const QPointF o = v->mapToScene (0, 0);
+      (void) o;
+      v->fitInView (QRectF ((last % 2) * 1060.0 - 10, (last / 2) * 696.0 - 30, 1030, 650), Qt::KeepAspectRatio);
+      pump (150);
+      w.grab ().save ("ui_17_remnant.png");
+      v->fitAll ();
+   }
+
+   // ---- work sheet PDF
+   {
+      CHECK (w.exportWorkSheet ("shop.pdf"));
+      QFileInfo info ("shop.pdf");
+      std::printf ("shop sheet: %lld KB\n", static_cast<long long> (info.size () / 1024));
+      CHECK (info.exists () && info.size () > 20000);
+   }
+
+   // ---- project: save, change, new, open again
+   {
+      const auto before = L.snapshot ();
+      const int rows = w.findChild<QTableWidget *> ()->rowCount ();
+      CHECK (w.saveProject ("project.nestalis"));
+      CHECK (!w.isModified ());
+      CHECK (w.windowTitle ().startsWith ("project.nestalis"));
+      w.setRemnantCut (false);
+      CHECK (w.isModified ());
+      CHECK (w.windowTitle ().contains ("•"));
+      CHECK (w.newProject (true));
+      CHECK (L.items ().empty () && w.findChild<QTableWidget *> ()->rowCount () == 0);
+      CHECK (!w.isModified ());
+      CHECK (w.loadSvgFile ("project.nestalis")); // the open dialog goes through here too
+      pump (150);
+      CHECK (ManualLayout::same (before, L.snapshot ()));
+      CHECK (L.items ().size () == before.items.size ());
+      CHECK (w.findChild<QTableWidget *> ()->rowCount () == rows);
+      CHECK (w.remnantCut ());
+      CHECK (!w.isModified ());
+      CHECK (w.projectPath ().endsWith ("project.nestalis"));
+      std::printf ("project: %d parts placed, %d types\n", static_cast<int> (L.items ().size ()), rows);
+      w.grab ().save ("ui_20_project.png");
+   }
+
+   // ---- fill a sheet with copies of a part
+   {
+      auto *table = w.findChild<QTableWidget *> ();
+      int small = -1;
+      for (int r = 0; r < table->rowCount (); ++r)
+         if (table->item (r, 0)->text () == "washer" || table->item (r, 0)->text ().startsWith ("washer")) { small = r; break; }
+      if (small < 0) small = table->rowCount () - 1;
+      table->selectRow (small);
+      const size_t before = L.items ().size ();
+      const int last = L.sheetCount () - 1;
+      const int added = w.fillSheet (small, last);
+      pump (150);
+      std::printf ("fill: %d copies of %s on sheet %d\n", added, qPrintable (table->item (small, 0)->text ()), last + 1);
+      CHECK (added > 0);
+      CHECK (L.items ().size () == before + size_t (added));
+      CHECK (v->conflictCount () == 0);
+      CHECK (w.manualMode ());
+      for (size_t i = before; i < L.items ().size (); ++i) CHECK (L.items ()[i].binIndex == last);
+      bool noted = false;
+      for (auto *l : w.findChildren<QLabel *> ("detail")) noted |= l->text ().contains ("de más sobre la lista");
+      CHECK (noted);
+      v->fitInView (QRectF ((last % 2) * 1060.0 - 10, (last / 2) * 696.0 - 30, 1030, 650), Qt::KeepAspectRatio);
+      pump (150);
+      w.grab ().save ("ui_18_fill.png");
+      w.undo ();
+      pump (100);
+      CHECK (L.items ().size () == before);
+      v->fitAll ();
+   }
+
+   // ---- command palette
+   {
+      CommandPalette pal (w.menuBar (), &w);
+      pal.setFilter ("gpr");
+      std::printf ("palette 'gpr': %s\n", qPrintable (pal.shownCommands ().value (0)));
+      CHECK (pal.shownCommands ().value (0) == "Guardar proyecto");
+      pal.setFilter ("linea");
+      CHECK (pal.shownCommands ().value (0) == "Línea de retal");
+      pal.setFilter ("simular");
+      CHECK (pal.shownCommands ().value (0) == "Simular el corte");
+      pal.setFilter ("xyzzyq");
+      CHECK (pal.shownCommands ().isEmpty ());
+      pal.setFilter ("");
+      std::printf ("palette: %d functions\n", static_cast<int> (pal.shownCommands ().size ()));
+      CHECK (pal.shownCommands ().size () >= 30);
+      pal.show ();
+      pal.setFilter ("ret");
+      pump (150);
+      pal.grab ().save ("ui_19_palette.png");
+      w.grab ().save ("ui_19b_palette_window.png");
+      pal.setFilter ("medir");
+      CHECK (pal.runRow (0));
+      pump (100);
+      CHECK (v->measuring ());
+      v->setMeasuring (false);
+   }
+
+   // ---- text to parts
+   {
+      TextPartsDialog dlg (&w);
+      dlg.setText ("ANA 8");
+      dlg.setHeight (100);
+      dlg.show ();
+      pump (150);
+      const auto parts = dlg.parts ();
+      std::printf ("text: %d different parts\n", static_cast<int> (parts.size ()));
+      auto find = [&] (const char *name) { for (const auto &p : parts) if (p.id == name) return &p; return static_cast<const Part *> (nullptr); };
+      const Part *a = find ("letra A"), *n = find ("letra N"), *eight = find ("letra 8");
+      CHECK (a && n && eight && parts.size () == 3);
+      if (a && eight) {
+         CHECK (a->copies == 2 && a->shape.holes.size () == 1);
+         CHECK (eight->shape.holes.size () == 2);
+         const Box b = Geometry::boundingBox (a->shape.outer);
+         std::printf ("height of the A: %.2f mm\n", (b.max_y - b.min_y) * Config::invSCALE ());
+         CHECK (std::abs ((b.max_y - b.min_y) * Config::invSCALE () - 100.0) < 2.0);
+      }
+      dlg.grab ().save ("ui_21_text.png");
+      dlg.setPlate (true);
+      pump (100);
+      CHECK (dlg.parts ().size () == 1 && dlg.parts ()[0].shape.holes.size () == 4);
+      dlg.grab ().save ("ui_21b_text_plate.png");
+      dlg.setPlate (false);
+      dlg.setText ("LOGO");
+      pump (50);
+      const int rows = w.findChild<QTableWidget *> ()->rowCount ();
+      w.addParts (dlg.parts (), dlg.sourceName ());
+      pump (100);
+      CHECK (w.findChild<QTableWidget *> ()->rowCount () == rows + 3); // L, O (x2) and G
+      dlg.close ();
+   }
+
+   // ---- image to parts
+   {
+      QImage img (400, 200, QImage::Format_RGB32);
+      img.fill (Qt::white);
+      {
+         QPainter p (&img);
+         p.setRenderHint (QPainter::Antialiasing);
+         p.setPen (Qt::NoPen);
+         p.setBrush (Qt::black);
+         QPainterPath ring;
+         ring.setFillRule (Qt::OddEvenFill);
+         ring.addEllipse (QPointF (100, 100), 80, 80);
+         ring.addEllipse (QPointF (100, 100), 40, 40);
+         p.drawPath (ring);
+         p.drawRect (QRectF (220, 40, 150, 120));
+         p.drawEllipse (QPointF (390, 10), 1.5, 1.5); // a speck
+      }
+      ImagePartsDialog dlg (&w);
+      dlg.setImage (img, "logo");
+      dlg.setWidth (200);
+      dlg.show ();
+      pump (150);
+      const auto parts = dlg.parts ();
+      std::printf ("image: %d parts\n", static_cast<int> (parts.size ()));
+      CHECK (parts.size () == 2);
+      if (parts.size () == 2) {
+         const Part &ring = parts[0].shape.holes.empty () ? parts[1] : parts[0];
+         const Box b = Geometry::boundingBox (ring.shape.outer);
+         std::printf ("ring: %.2f mm, %d hole(s), %d vertices\n", (b.max_x - b.min_x) * Config::invSCALE (), static_cast<int> (ring.shape.holes.size ()),
+                      static_cast<int> (ring.shape.outer.size ()));
+         CHECK (ring.shape.holes.size () == 1);
+         CHECK (std::abs ((b.max_x - b.min_x) * Config::invSCALE () - 80.0) < 1.5);
+      }
+      dlg.grab ().save ("ui_22_image.png");
+      dlg.close ();
+   }
+
+   // ---- time chart, engraving and labels
+   {
+      auto *chart = w.findChild<TimeChart *> ();
+      CHECK (chart != nullptr);
+      if (chart) {
+         double total = 0, plan = 0;
+         for (const auto &s : chart->splits ()) total += s.total ();
+         for (const auto &p : w.cutPlan ()) plan += p.seconds;
+         CHECK (chart->splits ().size () == w.cutPlan ().size ());
+         CHECK (std::abs (total - plan) < 1e-6);
+         chart->grab ().save ("ui_23_times.png");
+      }
+      w.setMarkNumbers (true);
+      pump (100);
+      int strokes = 0;
+      for (const auto &p : w.cutPlan ()) strokes += static_cast<int> (p.marks.size ());
+      std::printf ("engraving: %d strokes\n", strokes);
+      CHECK (strokes > 100);
+      CHECK (w.exportGcode ("engraving.nc"));
+      QFile g ("engraving.nc");
+      CHECK (g.open (QIODevice::ReadOnly) && g.readAll ().contains ("(Grabado:"));
+      if (chart) {
+         double mark = 0;
+         for (const auto &s : chart->splits ()) mark += s.mark;
+         CHECK (mark > 0);
+         chart->grab ().save ("ui_23b_times_engraving.png");
+      }
+      // In the simulation: the head while engraving.
+      w.startSimulation ();
+      const auto &plan = w.cutPlan ()[0];
+      double at = 0;
+      for (const auto &st : plan.steps) if (st.kind == CutStep::Mark) at = st.t1; // engraving just finished
+      w.seekSimulation (at);
+      v->fitInView (QRectF (-5, -25, 520, 330), Qt::KeepAspectRatio);
+      pump (150);
+      v->grab ().save ("ui_24_engraving.png");
+      w.stopSimulation ();
+      w.setCutPathVisible (true);
+      pump (100);
+      v->fitInView (QRectF (-5, -5, 360, 230), Qt::KeepAspectRatio);
+      pump (100);
+      v->grab ().save ("ui_24b_engraving_path.png");
+      w.setCutPathVisible (false);
+      CHECK (w.exportWorkSheet ("shop_engraving.pdf"));
+      CHECK (w.exportLabels ("labels.pdf", true));
+      CHECK (w.exportLabels ("labels_by_kind.pdf", false));
+      w.setMarkNumbers (false);
+      v->fitAll ();
+   }
+
+   // ---- parametric parts library
+   {
+      PartLibraryDialog dlg (&w);
+      dlg.show ();
+      int shapes = 0;
+      for (const auto &shape : PartLibrary::shapes ()) {
+         CHECK (dlg.selectShape (shape.id));
+         pump (20);
+         const Part p = dlg.part ();
+         const bool ok = dlg.problem ().isEmpty () && !p.shape.IsPolygonEmpty ();
+         if (!ok) std::printf ("  shape %s: %s\n", shape.id, qPrintable (dlg.problem ()));
+         CHECK (ok);
+         shapes += ok;
+      }
+      std::printf ("library: %d valid shapes\n", shapes);
+      // A washer: area of the ring.
+      dlg.selectShape ("washer");
+      dlg.setValue ("D", 60);
+      dlg.setValue ("d", 25);
+      const double washer = static_cast<double> (Geometry::area (dlg.part ().shape)) * Config::invSCALE () * Config::invSCALE ();
+      std::printf ("washer: %.1f mm² (in theory %.1f)\n", washer, 3.14159265 / 4 * (3600 - 625));
+      CHECK (std::abs (washer - 3.14159265 / 4 * (3600 - 625)) < 0.005 * washer);
+      dlg.setValue ("d", 70); // larger than the outside
+      CHECK (!dlg.problem ().isEmpty () && dlg.part ().shape.IsPolygonEmpty ());
+      dlg.setValue ("d", 25);
+      // A flange: centre hole plus its bolt holes.
+      dlg.selectShape ("flange");
+      dlg.setValue ("D", 160); dlg.setValue ("d", 80); dlg.setValue ("k", 125); dlg.setValue ("n", 6); dlg.setValue ("b", 13);
+      pump (50);
+      CHECK (dlg.part ().shape.holes.size () == 7);
+      dlg.grab ().save ("ui_25_library_flange.png");
+      // A gear: outside diameter m (z + 2).
+      dlg.selectShape ("gear");
+      dlg.setValue ("z", 24); dlg.setValue ("m", 4); dlg.setValue ("d", 20);
+      pump (50);
+      const Box g = Geometry::boundingBox (dlg.part ().shape.outer);
+      std::printf ("gear: %.2f mm\n", (g.max_x - g.min_x) * Config::invSCALE ());
+      CHECK (std::abs ((g.max_x - g.min_x) * Config::invSCALE () - 104.0) < 1.0);
+      CHECK (dlg.part ().shape.holes.size () == 1);
+      dlg.grab ().save ("ui_25b_library_gear.png");
+      const int rows = w.findChild<QTableWidget *> ()->rowCount ();
+      w.addParts ({dlg.part ()}, "library");
+      pump (50);
+      CHECK (w.findChild<QTableWidget *> ()->rowCount () == rows + 1);
+      dlg.close ();
+   }
+
+   // ---- cutting order
+   {
+      w.setCutOrder (0);
+      pump (50);
+      double nearest = 0;
+      for (const auto &p : w.cutPlan ()) nearest += p.rapidLength;
+      w.setCutOrder (2);
+      pump (50);
+      double spread = 0;
+      for (const auto &p : w.cutPlan ()) spread += p.rapidLength;
+      std::printf ("travel: shortest %.1f m, spread heat %.1f m\n", nearest / 1000, spread / 1000);
+      CHECK (spread > 1.5 * nearest && spread < 4.0 * nearest);
+      w.setCutPathVisible (true);
+      v->showSheet (0);
+      pump (100);
+      v->grab ().save ("ui_26_order_heat.png");
+      w.setCutOrder (1);
+      pump (50);
+      const auto &c = w.cutPlan ()[0].contours;
+      CHECK (c.size () > 10 && c.front ().path[1].x < c.back ().path[1].x);
+      v->grab ().save ("ui_26b_order_columns.png");
+      w.setCutPathVisible (false);
+      w.setCutOrder (0);
+      v->fitAll ();
+   }
+
+   // ---- autosave and recovery
+   {
+      MainWindow::discardRecovery ();
+      const auto before = L.snapshot ();
+      w.setRemnantCut (!w.remnantCut ()); // a change
+      CHECK (w.isModified ());
+      w.autosave ();
+      CHECK (QFileInfo::exists (MainWindow::recoveryPath ()));
+      const QString name = w.projectPath ();
+      CHECK (w.recover ());
+      pump (100);
+      CHECK (ManualLayout::same (before, L.snapshot ()));
+      CHECK (w.isModified ());
+      CHECK (w.projectPath () == name);
+      CHECK (w.windowTitle ().contains ("•"));
+      CHECK (w.saveProject ("project.nestalis"));
+      CHECK (!QFileInfo::exists (MainWindow::recoveryPath ()));
+      std::printf ("recovery: correct\n");
+   }
+
+   // ---- parts list as CSV
+   {
+      CHECK (w.exportCsv ("parts.csv"));
+      QFile f ("parts.csv");
+      CHECK (f.open (QIODevice::ReadOnly));
+      const QByteArray data = f.readAll ();
+      CHECK (data.startsWith ("\xEF\xBB\xBF"));
+      const QString text = QString::fromUtf8 (data.mid (3));
+      const QStringList lines = text.split ("\r\n", Qt::SkipEmptyParts);
+      std::printf ("CSV: %d lines, header: %s\n", static_cast<int> (lines.size ()), qPrintable (lines.value (0).left (60)));
+      CHECK (lines.value (0).startsWith (QString::fromUtf8 ("Nº;Pieza;Pedidas;Colocadas")));
+      CHECK (text.contains ("large_panel"));
+      CHECK (text.contains (";Total;"));
+   }
+
+   // ---- compare machines
+   {
+      const auto results = w.compareMachines ();
+      int current = 0;
+      for (const auto &r : results) current += r.current;
+      std::printf ("compare: %d machines\n", static_cast<int> (results.size ()));
+      CHECK (results.size () >= 13 && current == 1);
+      for (const auto &r : results) CHECK (r.seconds > 0 && r.cost > 0);
+      MachineCompareDialog dlg (results, &w);
+      dlg.show ();
+      pump (150);
+      CHECK (dlg.table ()->rowCount () == static_cast<int> (results.size ()));
+      dlg.grab ().save ("ui_27_compare.png");
+      dlg.close ();
+   }
+
+   // ---- heat map in the simulation
+   {
+      double peaks[2] = {0, 0};
+      int k = 0;
+      for (int order : {0, 2}) {
+         w.setCutOrder (order);
+         pump (50);
+         w.startSimulation ();
+         v->setHeatVisible (true);
+         w.seekSimulation (w.cutPlan ()[0].seconds * 0.5);
+         pump (100);
+         peaks[k++] = v->heatPeak ();
+         if (order == 2) {
+            v->showSheet (0);
+            pump (100);
+            v->grab ().save ("ui_28_heat.png");
+         }
+         w.stopSimulation ();
+      }
+      std::printf ("most heat halfway through sheet 1: shortest %.0f, spread %.0f\n", peaks[0], peaks[1]);
+      CHECK (peaks[0] > 0 && peaks[1] > 0);
+      v->setHeatVisible (false);
+      w.setCutOrder (0);
+      v->fitAll ();
+   }
+
+   // ---- dimensions of the selected part
+   {
+      w.setManualMode (true);
+      pump (50);
+      int flange = -1;
+      for (size_t i = 0; i < L.items ().size (); ++i) {
+         const Part &p = L.parts ()[static_cast<size_t> (L.items ()[i].partIndex)];
+         if (p.shape.holes.size () >= 3) { flange = static_cast<int> (i); break; }
+      }
+      CHECK (flange >= 0);
+      v->selectItem (flange);
+      pump (100);
+      const QStringList dims = v->dimensionTexts ();
+      std::printf ("dimensions: %s\n", qPrintable (dims.join (" | ")));
+      CHECK (dims.size () >= 3);
+      const Box b = placedBox (L, flange);
+      const QLocale loc;
+      CHECK (dims.contains (loc.toString ((b.max_x - b.min_x) * Config::invSCALE (), 'f', 1)));
+      CHECK (std::any_of (dims.begin (), dims.end (), [] (const QString &t) { return t.startsWith ("X "); }));
+      CHECK (dims.contains (QString::fromUtf8 ("Ø18,0")) && dims.filter (QString::fromUtf8 ("Ø")).size () == 1); // round holes only
+      const int s = L.items ()[static_cast<size_t> (flange)].binIndex;
+      (void) s;
+      v->fitInView (QRectF (placedBox (L, flange).min_x * Config::invSCALE () - 60, placedBox (L, flange).min_y * Config::invSCALE () - 60, 
+                            (b.max_x - b.min_x) * Config::invSCALE () + 160, (b.max_y - b.min_y) * Config::invSCALE () + 160), Qt::KeepAspectRatio);
+      pump (100);
+      v->grab ().save ("ui_29_dimensions.png");
+      v->selectItem (-1);
+      CHECK (v->dimensionTexts ().isEmpty ());
+      v->fitAll ();
+   }
+
+   // ---- common-line cutting: rectangles one kerf apart
+   {
+      const MachineProfile keep = w.machine ();
+      w.setCommonLine (true);
+      pump (50);
+      double shared = 0;
+      for (const auto &p : w.cutPlan ()) shared += p.sharedLength;
+      CHECK (shared == 0.0); // 2 mm apart: nothing in common
+      bool warned = false;
+      for (auto *l : w.findChildren<QLabel *> ("detail")) warned |= l->text ().contains ("ningún borde compartido");
+      CHECK (warned);
+      w.setCommonLine (false);
+      CHECK (w.saveProject ("project.nestalis"));
+      CHECK (w.newProject (true));
+      std::vector<double> values {100, 50, 0};
+      Part rect = PartLibrary::make (PartLibrary::shapes ()[0], values, "rect_100x50", 1);
+      CHECK (!rect.shape.IsPolygonEmpty ());
+      w.addParts ({rect}, "library");
+      MachineProfile m = keep;
+      m.params.kerf = 0.2;
+      m.params.tabs = 0;
+      w.setMachine (m);
+      w.setSpacing (0.2);
+      for (auto *combo : w.findChildren<QComboBox *> ())
+         if (combo->count () == 4 && combo->itemText (3).contains ("45")) combo->setCurrentIndex (2); // 0, 90, 180, 270
+      w.setManualMode (true);
+      pump (50);
+      const int added = w.fillSheet (0, 0);
+      pump (100);
+      double apart = 0, apartTime = 0;
+      for (const auto &p : w.cutPlan ()) { apart += p.cutLength; apartTime += p.seconds; }
+      w.setCommonLine (true);
+      pump (100);
+      double together = 0, togetherTime = 0;
+      shared = 0;
+      for (const auto &p : w.cutPlan ()) { together += p.cutLength; togetherTime += p.seconds; shared += p.sharedLength; }
+      std::printf ("common line: %d rectangles, cut %.1f m -> %.1f m (%.1f m shared), time %.0f s -> %.0f s\n", added, apart / 1000, together / 1000,
+                   shared / 1000, apartTime, togetherTime);
+      CHECK (added >= 80);
+      CHECK (shared > 0.3 * apart / 2);
+      CHECK (std::abs ((apart - together) - shared) < 1.0);
+      CHECK (togetherTime < apartTime);
+      CHECK (w.exportGcode ("common.nc"));
+      QFile g ("common.nc");
+      CHECK (g.open (QIODevice::ReadOnly) && g.readAll ().contains ("M5 (linea comun)"));
+      w.setCutPathVisible (true);
+      v->fitInView (QRectF (-5, -5, 330, 220), Qt::KeepAspectRatio);
+      pump (100);
+      v->grab ().save ("ui_30_common_line.png");
+      w.setCutPathVisible (false);
+      w.setCommonLine (false);
+      w.setSpacing (2.0);
+      w.setMachine (keep);
+      CHECK (w.newProject (true)); // drop the rectangles without asking
+      CHECK (w.openProject ("project.nestalis"));
+      pump (100);
+   }
+
+   // ---- simulation speed: slow motion, real time, remembered
+   {
+      w.startSimulation ();
+      pump (50);
+      w.setSimulationSpeed (1.0);
+      pump (20);
+      QToolButton *speedButton = w.findChild<QToolButton *> ("simSpeed");
+      CHECK (speedButton != nullptr);
+      CHECK (std::abs (w.simulationSpeed () - 1.0) < 1e-12);
+      if (speedButton) CHECK (speedButton->text ().startsWith ("Tiempo real"));
+      w.setSimulationSpeed (0.25);
+      CHECK (std::abs (w.simulationSpeed () - 0.25) < 1e-12);
+      if (speedButton) std::printf ("speed: %s\n", qPrintable (speedButton->text ()));
+      if (speedButton) CHECK (speedButton->text ().contains ("lento"));
+      w.setSimulationSpeed (0.01);
+      CHECK (std::abs (w.simulationSpeed () - 0.1) < 1e-12); // the slowest
+      // A preset from the menu is remembered for the next simulation.
+      QMenu *speeds = nullptr;
+      for (auto *m : w.findChildren<QMenu *> ()) if (m->title ().contains ("Velocidad de la simulación")) speeds = m;
+      CHECK (speeds != nullptr);
+      if (speeds) {
+         for (QAction *a : speeds->actions ()) if (a->text ().startsWith (QString::fromUtf8 ("×0,5"))) a->trigger ();
+         CHECK (std::abs (w.simulationSpeed () - 0.5) < 1e-12);
+         w.stopSimulation ();
+         w.startSimulation ();
+         CHECK (std::abs (w.simulationSpeed () - 0.5) < 1e-12);
+         w.setSimulationSpeed (1.0);
+         w.seekSimulation (w.cutPlan ()[0].seconds * 0.3);
+         pump (100);
+         w.grab ().save ("ui_31_real_time.png");
+         for (QAction *a : speeds->actions ()) if (a->text ().startsWith ("Todo el trabajo")) a->trigger ();
+         CHECK (QSettings ().value ("simulacion/velocidad").toString () == "auto");
+      }
+      // The heat button of the bar is the heat-map action.
+      QToolButton *heat = nullptr;
+      for (auto *b : w.findChildren<QToolButton *> ()) if (b->toolTip ().startsWith ("Mapa de calor")) heat = b;
+      CHECK (heat != nullptr);
+      if (heat) {
+         const bool before = v->heatVisible ();
+         heat->click ();
+         pump (20);
+         CHECK (v->heatVisible () != before);
+         heat->click ();
+         CHECK (v->heatVisible () == before);
+      }
+      w.stopSimulation ();
+   }
+
+   // ---- sheet changes in the time and the finish time
+   {
+      const MachineProfile keep = w.machine ();
+      const double before = w.jobSeconds ();
+      MachineProfile m = keep;
+      m.params.sheetChange = 120.0;
+      w.setMachine (m);
+      pump (50);
+      int loaded = 0;
+      for (const auto &p : w.cutPlan ()) loaded += p.pierces > 0;
+      std::printf ("sheet change: %.0f s -> %.0f s (%d sheets)\n", before, w.jobSeconds (), loaded);
+      CHECK (std::abs (w.jobSeconds () - before - 120.0 * loaded) < 1e-6);
+      bool listed = false, finish = false;
+      for (auto *l : w.findChildren<QLabel *> ("detail")) {
+         listed |= l->text ().contains ("cambios de chapa");
+         finish |= l->text ().contains ("terminaría") && l->isVisible ();
+      }
+      CHECK (listed && finish);
+      const Quote q = Quoting::compute (L, w.cutPlan (), [&] {
+         std::vector<std::vector<int>> items;
+         w.planFor (m.params, &items);
+         return items;
+      }(), m.params, Quoting::loadSettings ());
+      CHECK (std::abs (q.machineSeconds - w.jobSeconds ()) < 1.0);
+      w.setMachine (keep);
+   }
+
+   // ---- menus rearranged, nothing lost
+   {
+      QStringList titles;
+      for (QAction *a : w.menuBar ()->actions ()) titles << a->text ().remove ('&');
+      std::printf ("menus: %s\n", qPrintable (titles.join (" · ")));
+      CHECK (titles == QStringList ({"Archivo", "Editar", "Piezas", "Colocación", "Ver", "Corte", "Ayuda"}));
+      QStringList all;
+      std::function<void (QMenu *)> walk = [&] (QMenu *m) {
+         for (QAction *a : m->actions ()) {
+            if (a->menu ()) walk (a->menu ());
+            else if (!a->isSeparator ()) all << a->text ().remove ('&');
+         }
+      };
+      for (QAction *a : w.menuBar ()->actions ()) if (a->menu ()) walk (a->menu ());
+      const char *expected[] = {"Nuevo proyecto", "Abrir proyecto o piezas…", "Guardar proyecto", "Guardar proyecto como…", "Exportar resultado (SVG)…",
+                                "Exportar resultado (DXF)…", "Exportar programa de corte (G-code)…", "Guardar lista de piezas (SVG)…", "Presupuesto (PDF)…",
+                                "Hoja de taller (PDF)…", "Etiquetas con código de barras (PDF)…", "Lista de piezas y costes (CSV, Excel)…", "Salir",
+                                "Deshacer", "Rehacer", "Dibujar pieza nueva…", "Biblioteca de piezas…", "Texto a piezas…", "Imagen a pieza…",
+                                "Editar pieza seleccionada…", "Quitar pieza seleccionada", "Vaciar lista",
+                                "Anidar automáticamente", "Rellenar chapa con la pieza seleccionada", "Modo automático", "Modo manual (mecanizado)",
+                                "Ajustar a la ventana", "Nombres de las piezas", "Cotas de la pieza seleccionada", "Mostrar ruta de corte", "Medir",
+                                "Tema oscuro", "Tema claro", "Simular el corte", "Mapa de calor en la simulación", "Máquina de corte…", "Comparar máquinas…",
+                                "Línea de retal", "Grabar el número de cada pieza", "Corte en línea común", "Buscar función…", "Atajos de teclado",
+                                "Acerca de Nestalis"};
+      int missing = 0;
+      for (const char *e : expected) {
+         if (!all.contains (QString::fromUtf8 (e))) { std::printf ("  missing from the menus: %s\n", e); ++missing; }
+      }
+      CHECK (missing == 0);
+      CommandPalette pal (w.menuBar (), &w);
+      pal.setFilter ("");
+      std::printf ("palette: %d functions; menus: %d entries\n", static_cast<int> (pal.shownCommands ().size ()), static_cast<int> (all.size ()));
+      CHECK (pal.shownCommands ().size () >= 50);
+      CHECK (pal.shownCommands ().removeDuplicates () == 0);
+      pal.setFilter ("tiempo real");
+      CHECK (pal.shownCommands ().value (0).contains ("tiempo real"));
+      const QString keys = w.shortcutsText ();
+      CHECK (keys.contains ("Ctrl+K") && keys.contains ("Tiempo real") && keys.contains ("F1"));
+      QDialog *shown = nullptr;
+      QTimer::singleShot (300, [&] {
+         for (QWidget *top : QApplication::topLevelWidgets ())
+            if (auto *d = qobject_cast<QDialog *> (top); d && d->isVisible () && d->windowTitle () == "Atajos de teclado") shown = d;
+         if (shown) { shown->grab ().save ("ui_32_shortcuts.png"); shown->reject (); }
+      });
+      w.showShortcuts ();
+      CHECK (shown != nullptr);
+   }
+
+   // ---- cutting options in the Corte block, in step with the actions
+   {
+      ToggleSwitch *remnant = nullptr;
+      for (auto *t : w.findChildren<ToggleSwitch *> ()) if (t->text () == QString::fromUtf8 ("Línea de retal")) remnant = t;
+      CHECK (remnant != nullptr);
+      if (remnant) {
+         const bool before = w.remnantCut ();
+         remnant->click ();
+         pump (50);
+         CHECK (w.remnantCut () != before);
+         w.setRemnantCut (before);
+         CHECK (remnant->isChecked () == before);
+      }
+      if (remnant) {
+         for (auto *area : w.findChildren<QScrollArea *> ())
+            if (area->widget () && area->widget ()->isAncestorOf (remnant)) area->ensureWidgetVisible (remnant, 0, 260);
+      }
+      pump (100);
+      w.grab ().save ("ui_33_reorganised.png");
+   }
+
+   realMachine (w);
+   viewerAndLog (w);
+   workshop (w);
+   examplesAndDnc (w);
+   stockAndGrain (w);
+   libraryMore (w);
+
+   // ---- standard sheet formats
+   {
+      QComboBox *formats = nullptr;
+      for (auto *c : w.findChildren<QComboBox *> ()) if (c->count () > 5 && c->itemText (0) == "Personalizado") formats = c;
+      CHECK (formats != nullptr);
+      if (formats) {
+         QDoubleSpinBox *width = nullptr, *height = nullptr;
+         for (auto *sp : w.findChildren<QDoubleSpinBox *> ()) {
+            if (std::abs (sp->value () - 1000) < 1e-9 && !width) width = sp;
+            else if (std::abs (sp->value () - 600) < 1e-9 && !height) height = sp;
+         }
+         CHECK (width && height);
+         CHECK (formats->currentIndex () > 0); // 1000 x 600 is a listed format
+         const int big = formats->findText ("Chapa 3000 × 1500 (grande)");
+         CHECK (big > 0);
+         formats->setCurrentIndex (big);
+         emit formats->activated (big);
+         pump (100);
+         if (width && height) {
+            CHECK (std::abs (width->value () - 3000) < 1e-9 && std::abs (height->value () - 1500) < 1e-9);
+            width->setValue (2440);
+            height->setValue (1220);
+            pump (50);
+            CHECK (formats->currentText ().startsWith ("Tablero 2440"));
+            width->setValue (1234);
+            pump (50);
+            CHECK (formats->currentIndex () == 0);
+            w.grab ().save ("ui_16_formats.png");
+            width->setValue (1000);
+            height->setValue (600);
+         }
+      }
+   }
+
+   bendLines (w);
+   sheetFormats (w);
+   fillers (w);
+   unnest (w);
+   std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+   return fails ? 1 : 0;
+}

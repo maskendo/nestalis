@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Nestalis
+GenericName=Sheet metal nesting
+GenericName[es]=Anidado de piezas en chapa
+GenericName[de]=Blech-Verschachtelung
+GenericName[fr]=Imbrication de tôles
+GenericName[zh]=板材排样
+Comment=Nest parts on sheets, plan the CNC cut and send it to the machine
+Comment[es]=Anidado de piezas en chapa, corte CNC y envío a la máquina
+Comment[de]=Teile auf Blechen verschachteln, den CNC-Schnitt planen und an die Maschine senden
+Comment[fr]=Imbriquer des pièces sur des tôles, préparer la découpe CNC et l’envoyer à la machine
+Comment[zh]=在板材上排样零件、规划数控切割并发送到机床
+Exec=Nestalis %F
+Icon=nestalis
+Terminal=false
+Categories=Graphics;Engineering;
+Keywords=nesting;CNC;laser;plasma;G-code;sheet metal;cutting;
+Keywords[es]=nesting;anidado;CNC;láser;plasma;G-code;chapa;corte;
+MimeType=image/svg+xml;image/vnd.dxf;

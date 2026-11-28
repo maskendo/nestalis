@@ -1,0 +1,30 @@
+# Changes
+
+## 0.2.0 · English base
+
+- The program, its engine, the examples, the documentation and the tooling are now written in **English**; Spanish, German, French and Chinese are translations (`apps/gui/i18n/translations.tsv`, columns `en es de fr zh`). The first start uses the system's language if it is one of those five, otherwise English.
+- Names saved by earlier versions in Spanish (typical machines, materials, postprocessors) are still recognised and shown in the language of the interface. Project files, the job log and the stock open as before.
+- Example files renamed: `01 Assorted parts.svg`, `02 Complete nested job.nestalis`, `03 Parts from a CAD drawing.dxf`, `04 CNC program for the viewer.nc` (in `apps/gui/examples/`).
+- Layers of the exported DXF and of the «DXF per sheet» postprocessor: SHEETS, MARGIN, PARTS, HOLES, LABELS, ENGRAVING, REMNANT. The program viewer still reads the old engraving layer (`GRABADO`).
+- Program names: the default pattern is `{job}`, and one program per sheet adds `_sheet1`, `_sheet2`… The fields keep working in every language (`{trabajo}`, `{auftrag}`, `{travail}`…).
+- Command line: the summary is `<name>_summary.json`, with the keys `input`, `machine`, `postprocessor`, `partsRequested`, `partsPlaced`, `sheets`, `utilization`, `machineSeconds`, `machineCost` and `files`.
+- Application checks: `CONNECTION_ONLY`, `CHECK_LANGUAGE`, `MAKE_EXAMPLES`; they end with `RESULT: all correct`.
+- The Spanish manual is in `docs/README.es.md`.
+- **Filler parts**: marked in the list (or with a `Filler` column in the CSV part list), they go only into the space the other parts leave, as many as fit, and never open a sheet. Engine: `Part::filler`, `Solution::fillersLeft`.
+- **Compare sheet formats**: the job nested on every commercial format and on the stock's sheets and remnants of its material, compared by sheets, utilisation and the cost of the material; "Use this sheet".
+- **Bend lines**: lines on a bend or marking layer of the DXF stay on their part (`Part::marks`) and are engraved before cutting; drawn in the view and on the shop sheet, exported on the layer BEND, kept in projects and part lists. The DXF example has one.
+- Editing a part in the editor keeps its turning rule (it used to be lost).
+- **Clear the sheets (un-nest)** (Placement menu, a button over the view, Ctrl+Shift+Del): every part off the sheets in one step, the part list untouched; Ctrl+Z puts them back.
+
+## 0.1.0 · first public version
+
+Nesting engine (NFP with Clipper2, sheet-by-sheet search on several threads) and a desktop application for Linux and Windows.
+
+- **Parts:** SVG and DXF from any CAD, part lists in CSV (ERP, CAD), a library of 40 parametric shapes, text and image to part, editor, mirror part, per-part rotations (rolling direction).
+- **Nesting:** automatic (optimised for a given time) or manual with collision, fill gaps, push until touching, several sheets, usable remnant, identical sheets, sheet and remnant stock.
+- **Cutting:** cutting order (shortest, by columns, spreading the heat), lead-ins, kerf compensation, micro-joints, overcut, common line, remnant line, engraved numbers, small holes marked for drilling, time and cost, simulation with heat map, machine comparison.
+- **Programs:** 10 built-in postprocessors (ISO, GRBL, LinuxCNC, Mach3/4, Hypertherm, Fanuc, Sinumerik, router, DXF per sheet, HP-GL) and your own; CNC program viewer; sending to the machine's folder, live to GRBL (USB or network) or by serial DNC.
+- **Workshop:** job details (work order, customer, due date, heat number), shop sheet and labels in PDF, quote, job log, workshop machines.
+- **Production:** a windowless mode from the command line (`--batch`) to automate nesting from the ERP.
+- **Languages:** Spanish, English, German, French and Chinese.
+- **Robustness:** engine tests, tests with damaged files, a complete check of the application (`nestalis_gui_checks`), autosave and recovery, damaged projects that open with their part list.

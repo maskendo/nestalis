@@ -1,0 +1,5704 @@
+#include "MainWindow.hpp"
+#include "I18n.hpp"
+#include "DecimalSpinBox.hpp"
+
+#include "NestJob.hpp"
+#include "NestView.hpp"
+#include "PartEditor.hpp"
+#include "PartIo.hpp"
+#include "PartLabel.hpp"
+#include "PartLibrary.hpp"
+#include "MachineCompare.hpp"
+#include "PostDialog.hpp"
+#include "MachineLink.hpp"
+#include "ConnectionDialog.hpp"
+#include "ProgramViewer.hpp"
+#include "JobDialog.hpp"
+#include <QCursor>
+#include <QProcess>
+#include "Stock.hpp"
+#include "QuoteDialog.hpp"
+#include "Ribbon.hpp"
+#include "WorkSheet.hpp"
+#include "CommandPalette.hpp"
+#include "ShapeImport.hpp"
+#include "TimeChart.hpp"
+#include "Labels.hpp"
+#include "SheetCompare.hpp"
+#include "PartLabel.hpp"
+#include "nestalis/io/DxfImport.hpp"
+#include "Theme.hpp"
+#include "ToggleSwitch.hpp"
+#include "nestalis/Config.hpp"
+#include "nestalis/Geometry.hpp"
+
+#include <QAction>
+#include <functional>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QInputDialog>
+#include <QDateTime>
+#include <QStandardPaths>
+#include <QCloseEvent>
+#include <cstdio>
+#include <QActionGroup>
+#include <QApplication>
+#include <QButtonGroup>
+#include <QComboBox>
+#include <QCryptographicHash>
+#include <QDataStream>
+#include <QDoubleSpinBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QFileInfo>
+#include <QFrame>
+#include <QGridLayout>
+#include <QScrollBar>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLocale>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QPainter>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QDesktopServices>
+#include <QSaveFile>
+#include <QUrl>
+#include <QScrollArea>
+#include <QSettings>
+#include <QShortcut>
+#include <QSlider>
+#include <QSpinBox>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QStatusBar>
+#include <QStyle>
+#include <QStyledItemDelegate>
+#include <QTableWidget>
+#include <QTextStream>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <cmath>
+#include <map>
+#include <tuple>
+
+using namespace nestalis;
+
+namespace
+{
+const double kScale = static_cast<double> (Config::SCALE);
+
+QString T (const char *utf8)
+{
+   return I18n::text (utf8); // in the language of the interface
+}
+
+i64 toInternal (double mm)
+{
+   return static_cast<i64> (std::llround (mm * kScale));
+}
+
+/// A label whose text shrinks to fit its width instead of being cut ("486 / 503" in a narrow tile).
+class FitLabel : public QLabel
+{
+public:
+   using QLabel::QLabel;
+
+protected:
+   void paintEvent (QPaintEvent *) override
+   {
+      QPainter p (this);
+      const QRect r = contentsRect ();
+      QFont f = font ();
+      while (QFontMetrics (f).horizontalAdvance (text ()) > r.width () && f.pointSizeF () > 7.0) {
+         f.setPointSizeF (f.pointSizeF () - 0.5);
+      }
+      p.setFont (f);
+      p.setPen (palette ().color (QPalette::WindowText));
+      p.drawText (r, static_cast<int> (alignment ()), text ());
+   }
+};
+
+/// "1 h 05 min", "12 min 30 s", "45 s".
+QString duration (double seconds)
+{
+   const long s = std::lround (seconds);
+   if (s >= 3600) {
+      return QString::fromUtf8 ("%1 h %2 min").arg (s / 3600).arg ((s % 3600) / 60, 2, 10, QLatin1Char ('0'));
+   }
+   if (s >= 60) {
+      return QString::fromUtf8 ("%1 min %2 s").arg (s / 60).arg (s % 60, 2, 10, QLatin1Char ('0'));
+   }
+   return QString::fromUtf8 ("%1 s").arg (s);
+}
+
+/// "12:30" or "1:05:00", for the simulation clock.
+QString clock (double seconds)
+{
+   const long s = std::lround (std::max (0.0, seconds));
+   return s >= 3600 ? QString::fromLatin1 ("%1:%2:%3").arg (s / 3600).arg ((s % 3600) / 60, 2, 10, QLatin1Char ('0')).arg (s % 60, 2, 10, QLatin1Char ('0'))
+                    : QString::fromLatin1 ("%1:%2").arg (s / 60).arg (s % 60, 2, 10, QLatin1Char ('0'));
+}
+
+QString number (double value, int decimals)
+{
+   return QLocale ().toString (value, 'f', decimals); // as written in the language of the interface
+}
+
+/// Narrower than this, what is left of a sheet is scrap, not a remnant (mm).
+constexpr double kMinRemnant = 50.0;
+
+QString mm (double value)
+{
+   return QString::number (value, 'f', std::fabs (value - std::round (value)) < 1e-9 ? 0 : 1);
+}
+
+/// Small preview of a part for the table.
+QIcon partIcon (const Part &part, const QColor &color)
+{
+   const int size = 40;
+   QPixmap pixmap (size, size);
+   pixmap.fill (Qt::transparent);
+
+   const QPainterPath path = NestView::toPath (part.shape);
+   const QRectF bounds = path.boundingRect ();
+   if (bounds.width () > 0 && bounds.height () > 0) {
+      QPainter painter (&pixmap);
+      painter.setRenderHint (QPainter::Antialiasing, true);
+      const double s = (size - 6) / std::max (bounds.width (), bounds.height ());
+      painter.translate (size / 2.0, size / 2.0);
+      painter.scale (s, s);
+      painter.translate (-bounds.center ());
+      QPen pen (color.darker (220));
+      pen.setCosmetic (true);
+      painter.setPen (pen);
+      painter.setBrush (color);
+      painter.drawPath (path);
+   }
+   return QIcon (pixmap);
+}
+
+/// "3 tipos  ·  12 unidades", in singular where it is one.
+QString partsCount (int types, int units)
+{
+   return (types == 1 ? T ("1 type") : T ("%1 types").arg (types)) + T ("  ·  ") + (units == 1 ? T ("1 unit") : T ("%1 units").arg (units));
+}
+
+QString sizeText (const Part &part)
+{
+   const Box b = Geometry::boundingBox (part.shape.outer);
+   return T ("%1 × %2").arg (QLocale ().toString ((b.max_x - b.min_x) / kScale, 'f', 1)).arg (QLocale ().toString ((b.max_y - b.min_y) / kScale, 'f', 1));
+}
+
+/// Paints a part row: preview, name and, below it, the size in a quieter colour.
+class PartDelegate : public QStyledItemDelegate
+{
+public:
+   using QStyledItemDelegate::QStyledItemDelegate;
+
+   void paint (QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+   {
+      QStyleOptionViewItem opt (option);
+      initStyleOption (&opt, index);
+      const QString name = opt.text;
+      opt.text.clear ();
+      const QWidget *widget = option.widget;
+      QStyle *style = widget ? widget->style () : QApplication::style ();
+      style->drawControl (QStyle::CE_ItemViewItem, &opt, painter, widget); // background, selection and icon
+
+      const QRect text = style->subElementRect (QStyle::SE_ItemViewItemText, &opt, widget).adjusted (2, 0, -2, 0);
+      const Theme::Palette &c = Theme::colors ();
+      QFont nameFont = opt.font;
+      nameFont.setWeight (QFont::DemiBold);
+      QFont sizeFont = opt.font;
+      sizeFont.setPointSizeF (opt.font.pointSizeF () * 0.88);
+      const QFontMetrics nfm (nameFont), sfm (sizeFont);
+      const int total = nfm.height () + sfm.height ();
+      const int top = text.top () + (text.height () - total) / 2;
+
+      painter->save ();
+      painter->setFont (nameFont);
+      painter->setPen (c.text);
+      painter->drawText (QRect (text.left (), top, text.width (), nfm.height ()), Qt::AlignLeft | Qt::AlignVCenter,
+                         nfm.elidedText (name, Qt::ElideRight, text.width ()));
+      painter->setFont (sizeFont);
+      painter->setPen (c.muted);
+      painter->drawText (QRect (text.left (), top + nfm.height (), text.width (), sfm.height ()), Qt::AlignLeft | Qt::AlignVCenter,
+                         sfm.elidedText (index.data (Qt::UserRole).toString (), Qt::ElideRight, text.width ()));
+      painter->restore ();
+   }
+};
+
+/// Parts list that can be dragged onto the sheet in manual mode (the payload is the row).
+class PartsTable : public QTableWidget
+{
+public:
+   using QTableWidget::QTableWidget;
+
+protected:
+   QStringList mimeTypes () const override { return {QString::fromLatin1 (NestView::kPartMime)}; }
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+   QMimeData *mimeData (const QList<QTableWidgetItem *> &items) const override
+#else
+   QMimeData *mimeData (const QList<QTableWidgetItem *> items) const override
+#endif
+   {
+      if (items.isEmpty ()) {
+         return nullptr;
+      }
+      auto *data = new QMimeData;
+      data->setData (QString::fromLatin1 (NestView::kPartMime), QByteArray::number (items.first ()->row ()));
+      return data;
+   }
+};
+
+QDoubleSpinBox *mmSpin (double min, double max, double value, int decimals = 1)
+{
+   auto *spin = new DecimalSpinBox;
+   spin->setRange (min, max);
+   spin->setDecimals (decimals);
+   spin->setValue (value);
+   spin->setSuffix (T (" mm"));
+   spin->setSingleStep (decimals == 0 ? 50.0 : 0.5);
+   return spin;
+}
+
+QPushButton *iconButton (const QString &text, const char *icon, const QString &tip = QString ())
+{
+   auto *button = new QPushButton (text);
+   Theme::setIcon (button, QString::fromLatin1 (icon));
+   button->setIconSize (QSize (16, 16));
+   button->setCursor (Qt::PointingHandCursor);
+   button->setToolTip (tip);
+   return button;
+}
+
+/// A rounded card whose caption carries the step number of the workflow ("1 PARTS").
+QFrame *makeCard (int step, const QString &title, QVBoxLayout *&layout, QHBoxLayout **titleRow = nullptr)
+{
+   auto *card = new QFrame;
+   card->setObjectName (QStringLiteral ("card"));
+   layout = new QVBoxLayout (card);
+   layout->setContentsMargins (12, 10, 12, 12);
+   layout->setSpacing (8);
+   auto *row = new QHBoxLayout;
+   row->setSpacing (8);
+   auto *badge = new QLabel (QString::number (step));
+   badge->setObjectName (QStringLiteral ("step"));
+   auto *caption = new QLabel (title.toUpper ());
+   caption->setObjectName (QStringLiteral ("cardTitle"));
+   row->addWidget (badge);
+   row->addWidget (caption);
+   row->addStretch (1);
+   layout->addLayout (row);
+   if (titleRow) {
+      *titleRow = row;
+   }
+   return card;
+}
+
+/// Small label above its input.
+QVBoxLayout *makeField (const QString &label, QWidget *input)
+{
+   auto *box = new QVBoxLayout;
+   box->setSpacing (3);
+   auto *caption = new QLabel (label);
+   caption->setObjectName (QStringLiteral ("fieldLabel"));
+   box->addWidget (caption);
+   box->addWidget (input);
+   return box;
+}
+
+QLabel *hintLabel (const QString &text = QString ())
+{
+   auto *label = new QLabel (text);
+   label->setObjectName (QStringLiteral ("hint"));
+   label->setWordWrap (true);
+   return label;
+}
+} // namespace
+
+// ==================================================================================== construction
+
+/// A machine program, by its extension: opened in the program viewer.
+static bool isCncProgram (const QString &path)
+{
+   static const char *const extensions[] = {".nc", ".gcode", ".gc", ".ngc", ".tap", ".mpf", ".cnc", ".iso", ".plt", ".hpgl"};
+   for (const char *e : extensions) {
+      if (path.endsWith (QLatin1String (e), Qt::CaseInsensitive)) {
+         return true;
+      }
+   }
+   return false;
+}
+
+MainWindow::MainWindow (QWidget *parent)
+   : QMainWindow (parent)
+{
+   setWindowTitle (T ("Nestalis"));
+   setWindowIcon (QIcon (QStringLiteral (":/theme/logo.png")));
+   resize (1440, 900);
+   setMinimumSize (1080, 640);
+   machine_ = MachineDialog::load ();
+   setAcceptDrops (true);
+   // (the view does not exist yet: its machine kind is set once it does, below)
+
+   auto *splitter = new QSplitter;
+   QWidget *parts = buildPartsPanel ();
+   QWidget *workspace = buildWorkspace ();
+   QWidget *settings = buildSettingsPanel ();
+   splitter->addWidget (parts);
+   splitter->addWidget (workspace);
+   splitter->addWidget (settings);
+   splitter->setStretchFactor (0, 0);
+   splitter->setStretchFactor (1, 1);
+   splitter->setStretchFactor (2, 0);
+   splitter->setChildrenCollapsible (false);
+   splitter->setHandleWidth (1);
+   splitter->setSizes ({360, 720, 360});
+   auto *central = new QWidget;
+   auto *centralLayout = new QVBoxLayout (central);
+   centralLayout->setContentsMargins (0, 0, 0, 0);
+   centralLayout->setSpacing (0);
+   centralLayout->addWidget (splitter, 1);
+   setCentralWidget (central);
+
+   link_ = new GrblLink (this);
+   buildMenus ();
+   arrangeMenus ();
+   view_->setMachineKind (static_cast<int> (machine_.kind));
+   ribbon_ = buildRibbon ();
+   centralLayout->insertWidget (0, ribbon_);
+   // The window is never narrower than its three columns need: below that they would overlap.
+   setMinimumWidth (std::max (minimumWidth (), splitter->minimumSizeHint ().width () + 2));
+
+   coords_ = new QLabel;
+   statusBar ()->addPermanentWidget (coords_);
+   // The real machine: its state in the status bar, its position on the view.
+   machineStatus_ = new QLabel;
+   machineStatus_->setTextFormat (Qt::RichText);
+   machineStatus_->hide ();
+   statusBar ()->addPermanentWidget (machineStatus_);
+   const auto showMachine = [this] {
+      const bool on = link_->isConnected ();
+      machineStatus_->setVisible (on);
+      if (on) {
+         QString text = T ("● Machine: %1").arg (GrblLink::stateText (link_->state ()));
+         if (link_->streaming ()) {
+            text += T (" · line %1 of %2").arg (link_->acknowledged ()).arg (link_->total ());
+         }
+         machineStatus_->setText (QStringLiteral ("<span style='color:%1'>%2</span>").arg (Theme::colors ().accent.name (), text.toHtmlEscaped ()));
+      }
+      view_->setLiveHead (link_->sheet (), QPointF (link_->position ().x (), layout_.sheetBox ().max_y / kScale - link_->position ().y ()), on);
+   };
+   // A job sent to the machine goes into the log when it ends, with how it ended.
+   connect (link_, &GrblLink::finished, this, [this] (bool ok, const QString &message) {
+      if (streaming_) {
+         streaming_->result = ok ? T ("Finished") : message;
+         streaming_->done = ok;
+         JobLog::append (*streaming_);
+         streaming_.reset ();
+         if (jobLog_ && jobLog_->isVisible ()) {
+            jobLog_->reload ();
+         }
+      }
+   });
+   connect (link_, &GrblLink::stateChanged, this, showMachine);
+   connect (link_, &GrblLink::connectedChanged, this, showMachine);
+   // An ok comes for every line, hundreds a second: the screen is updated a few times a second.
+   machineUi_ = new QTimer (this);
+   machineUi_->setSingleShot (true);
+   machineUi_->setInterval (150);
+   connect (machineUi_, &QTimer::timeout, this, showMachine);
+   const auto later = [this] {
+      if (!machineUi_->isActive ()) {
+         machineUi_->start ();
+      }
+   };
+   connect (link_, &GrblLink::positionChanged, this, later);
+   connect (link_, &GrblLink::progress, this, later);
+
+   // The layout on screen starts as one empty sheet with the current settings.
+   layout_.reset ({}, currentBin (), toInternal (spacing_->value ()), toInternal (margin_->value ()), nullptr);
+   view_->setLayout (&layout_);
+   view_->setCollision (collision_->isChecked ());
+
+   connect (Theme::notifier (), &Theme::Notifier::changed, this, &MainWindow::onThemeChanged);
+   onThemeChanged ();
+   updateViewHeader ();
+   updateSelectionTools ();
+   statusBar ()->showMessage (T ("Wheel: zoom  ·  Drag the background: move the view  ·  Double click: fit"), 8000);
+   autosaveTimer_ = new QTimer (this);
+   autosaveTimer_->setInterval (60 * 1000);
+   connect (autosaveTimer_, &QTimer::timeout, this, &MainWindow::autosave);
+   autosaveTimer_->start ();
+   QTimer::singleShot (0, this, [] { examplesFolder (); }); // the examples, where they can be found
+   connect (rotations_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, &MainWindow::updateWindowTitle);
+   connect (optimise_, QOverload<int>::of (&QSpinBox::valueChanged), this, &MainWindow::updateWindowTitle);
+   savedHash_ = contentHash ();
+   updateWindowTitle ();
+}
+
+MainWindow::~MainWindow ()
+{
+   if (job_) {
+      job_->stop ();
+      job_->wait ();
+   }
+}
+
+QWidget *MainWindow::buildPartsPanel ()
+{
+   auto *panel = new QWidget;
+   panel->setObjectName (QStringLiteral ("sidebar"));
+   panel->setAttribute (Qt::WA_StyledBackground, true);
+   panel->setMinimumWidth (320);
+   auto *v = new QVBoxLayout (panel);
+   v->setContentsMargins (14, 14, 14, 14);
+   v->setSpacing (12);
+
+   // ---- application header
+   auto *header = new QHBoxLayout;
+   header->setSpacing (10);
+   auto *logo = new QLabel;
+   logo->setPixmap (QPixmap (QStringLiteral (":/theme/logo.png")).scaled (72, 72, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+   logo->setScaledContents (true);
+   logo->setFixedSize (36, 36);
+   auto *titles = new QVBoxLayout;
+   titles->setSpacing (0);
+   auto *appName = new QLabel (T ("Nestalis"));
+   appName->setObjectName (QStringLiteral ("appName"));
+   auto *tagline = new QLabel (T ("Nesting of parts on sheets"));
+   tagline->setObjectName (QStringLiteral ("appTagline"));
+   titles->addWidget (appName);
+   titles->addWidget (tagline);
+   // The theme is changed from the ribbon (Tema) or Ver › Tema claro / oscuro.
+   header->addWidget (logo);
+   header->addLayout (titles, 1);
+   v->addLayout (header);
+
+   // ---- step 1: parts
+   QVBoxLayout *card = nullptr;
+   QHBoxLayout *titleRow = nullptr;
+   auto *partsCard = makeCard (1, T ("Parts"), card, &titleRow);
+
+   partsMore_ = new QToolButton;
+   partsMore_->setObjectName (QStringLiteral ("more"));
+   partsMore_->setProperty ("themeIcon", QStringLiteral ("more"));
+   partsMore_->setIcon (Theme::icon (QStringLiteral ("more")));
+   partsMore_->setPopupMode (QToolButton::InstantPopup);
+   partsMore_->setToolTip (T ("More list options"));
+   partsMore_->setCursor (Qt::PointingHandCursor);
+   auto *moreMenu = new QMenu (partsMore_);
+   QAction *saveListAction = moreMenu->addAction (T ("Save part list…"));
+   QAction *importListAction = moreMenu->addAction (T ("Import part list (CSV)…"));
+   importListAction->setToolTip (T ("A list with the file of each part and its quantity, as the ERP or the CAD gives it"));
+   QAction *multiplyAction = moreMenu->addAction (T ("Multiply the quantities…"));
+   multiplyAction->setToolTip (T ("To make several identical assemblies: every quantity times the same number"));
+   moreMenu->addSeparator ();
+   QAction *clearAction = moreMenu->addAction (T ("Clear list"));
+   partsMore_->setMenu (moreMenu);
+   titleRow->addWidget (partsMore_);
+
+   partsSummary_ = new QLabel;
+   partsSummary_->setObjectName (QStringLiteral ("cardSubtitle"));
+   card->addWidget (partsSummary_);
+
+   auto *addRow = new QHBoxLayout;
+   addRow->setSpacing (6);
+   openButton_ = iconButton (T ("Open…"), "open",
+                             T ("Imports parts from SVG or DXF files (you can also drag them onto the window).\nIn a "
+                                "DXF, a text inside a part gives it its name; “bracket x4” asks for 4 units."));
+   drawButton_ = iconButton (T ("Draw…"), "draw", T ("Draw a new part, or make a random one"));
+   addRow->addWidget (openButton_, 1);
+   addRow->addWidget (drawButton_, 1);
+   card->addLayout (addRow);
+
+   // List, or a friendly empty state when there is nothing yet.
+   partsStack_ = new QStackedWidget;
+   auto *empty = new QWidget;
+   auto *ev = new QVBoxLayout (empty);
+   ev->setContentsMargins (8, 24, 8, 24);
+   ev->setSpacing (8);
+   ev->addStretch (1);
+   emptyIcon_ = new QLabel;
+   emptyIcon_->setAlignment (Qt::AlignCenter);
+   auto *emptyTitle = new QLabel (T ("No parts yet"));
+   emptyTitle->setObjectName (QStringLiteral ("emptyTitle"));
+   emptyTitle->setAlignment (Qt::AlignCenter);
+   // The examples are files like any other, in Documents › Nestalis › Examples: opened with
+   // Open, the first time it is shown.
+   auto *emptyText = new QLabel (T ("Import an SVG or DXF file, or draw a part.<br><br>To try it, open an example: they "
+                                    "are in <a href='examples'>Documents › Nestalis › Examples</a>."));
+   emptyText->setObjectName (QStringLiteral ("emptyText"));
+   emptyText->setAlignment (Qt::AlignCenter);
+   emptyText->setWordWrap (true);
+   emptyText->setTextFormat (Qt::RichText);
+   emptyText->setToolTip (T ("Assorted parts, a complete job already nested, a DXF and a CNC program for the viewer"));
+   connect (emptyText, &QLabel::linkActivated, this, [this] { openFrom (examplesFolder ()); });
+   ev->addWidget (emptyIcon_);
+   ev->addWidget (emptyTitle);
+   ev->addWidget (emptyText);
+   ev->addStretch (2);
+   partsStack_->addWidget (empty);
+
+   table_ = new PartsTable (0, 2);
+   table_->setHorizontalHeaderLabels ({T ("PART"), T ("QUANTITY")});
+   table_->setItemDelegateForColumn (0, new PartDelegate (table_));
+   table_->horizontalHeader ()->setSectionResizeMode (0, QHeaderView::Stretch);
+   table_->horizontalHeader ()->setSectionResizeMode (1, QHeaderView::Fixed);
+   table_->horizontalHeader ()->resizeSection (1, 84);
+   table_->horizontalHeader ()->setDefaultAlignment (Qt::AlignLeft | Qt::AlignVCenter);
+   table_->horizontalHeader ()->setHighlightSections (false);
+   table_->verticalHeader ()->setVisible (false);
+   table_->verticalHeader ()->setDefaultSectionSize (46);
+   table_->setIconSize (QSize (30, 30));
+   table_->setSelectionBehavior (QAbstractItemView::SelectRows);
+   table_->setSelectionMode (QAbstractItemView::SingleSelection);
+   table_->setEditTriggers (QAbstractItemView::NoEditTriggers);
+   table_->setShowGrid (false);
+   table_->setFocusPolicy (Qt::NoFocus);
+   table_->setFrameShape (QFrame::NoFrame);
+   table_->setDragDropMode (QAbstractItemView::DragOnly);
+   table_->setDragEnabled (false); // only in manual mode
+   table_->setContextMenuPolicy (Qt::CustomContextMenu);
+   {
+      // The list, with a search box above it when it is long (a bill of materials, a big order).
+      auto *listPage = new QWidget;
+      auto *listBox = new QVBoxLayout (listPage);
+      listBox->setContentsMargins (0, 0, 0, 0);
+      listBox->setSpacing (6);
+      partsFilter_ = new QLineEdit;
+      partsFilter_->setPlaceholderText (T ("Search the list…"));
+      partsFilter_->setClearButtonEnabled (true);
+      partsFilter_->setToolTip (T ("Shows only the parts whose name has this text"));
+      partsFilter_->hide ();
+      connect (partsFilter_, &QLineEdit::textChanged, this, [this] { applyPartsFilter (); });
+      listBox->addWidget (partsFilter_);
+      listBox->addWidget (table_, 1);
+      partsStack_->addWidget (listPage);
+   }
+   card->addWidget (partsStack_, 1);
+
+   dragHint_ = hintLabel (T ("Drag a part onto the sheet to place it."));
+   card->addWidget (dragHint_);
+
+   // Actions on the selected part.
+   auto *rowActions = new QHBoxLayout;
+   rowActions->setSpacing (6);
+   editButton_ = iconButton (T ("Edit"), "edit", T ("Opens the selected part in the editor (also with a double click)"));
+   removeButton_ = iconButton (T ("Remove"), "remove", T ("Removes the selected part from the list"));
+   placeButton_ = iconButton (T ("Place"), "target", T ("Places one unit of the selected part in the first free space"));
+   rowActions->addWidget (editButton_, 1);
+   rowActions->addWidget (removeButton_, 1);
+   rowActions->addWidget (placeButton_, 1);
+   card->addLayout (rowActions);
+   v->addWidget (partsCard, 1);
+
+   // ---- connections
+   connect (openButton_, &QPushButton::clicked, this, &MainWindow::onOpenSvg);
+   connect (drawButton_, &QPushButton::clicked, this, &MainWindow::onDrawPart);
+   connect (saveListAction, &QAction::triggered, this, &MainWindow::onSaveParts);
+   connect (importListAction, &QAction::triggered, this, [this] {
+      if (job_) {
+         return;
+      }
+      const QString path = QFileDialog::getOpenFileName (this, T ("Import part list"), QSettings ().value (QStringLiteral ("abrir/carpeta")).toString (),
+                                                         T ("Part lists (*.csv *.tsv);;All files (*)"));
+      if (!path.isEmpty ()) {
+         QSettings ().setValue (QStringLiteral ("abrir/carpeta"), QFileInfo (path).absolutePath ());
+         loadPartList (path);
+      }
+   });
+   connect (multiplyAction, &QAction::triggered, this, [this] {
+      if (job_ || parts_.empty ()) {
+         return;
+      }
+      bool ok = false;
+      const int factor = QInputDialog::getInt (this, T ("Multiply the quantities"),
+                                               T ("How many assemblies? The quantity of every part of the list is multiplied by this number."), 2, 1, 1000,
+                                               1, &ok);
+      if (ok) {
+         multiplyQuantities (factor);
+      }
+   });
+   connect (clearAction, &QAction::triggered, this, &MainWindow::onClearParts);
+   connect (editButton_, &QPushButton::clicked, this, [this] { editPart (selectedRow ()); });
+   connect (removeButton_, &QPushButton::clicked, this, &MainWindow::onRemoveSelected);
+   connect (placeButton_, &QPushButton::clicked, this, &MainWindow::onPlaceSelected);
+   connect (table_, &QTableWidget::cellDoubleClicked, this, [this] (int row, int) { editPart (row); });
+   connect (table_, &QTableWidget::itemSelectionChanged, this, &MainWindow::updatePartButtons);
+   connect (table_, &QWidget::customContextMenuRequested, this, &MainWindow::showPartsMenu);
+   return panel;
+}
+
+QWidget *MainWindow::buildWorkspace ()
+{
+   auto *pane = new QWidget;
+   pane->setMinimumWidth (420);
+   auto *v = new QVBoxLayout (pane);
+   v->setContentsMargins (0, 0, 0, 0);
+   v->setSpacing (0);
+
+   auto *bar = new QWidget;
+   bar->setObjectName (QStringLiteral ("viewbar"));
+   bar->setAttribute (Qt::WA_StyledBackground, true);
+   auto *h = new QHBoxLayout (bar);
+   h->setContentsMargins (16, 8, 10, 8);
+   h->setSpacing (6);
+
+   auto *titles = new QVBoxLayout;
+   titles->setSpacing (0);
+   viewTitle_ = new QLabel;
+   viewTitle_->setObjectName (QStringLiteral ("viewTitle"));
+   viewSubtitle_ = new QLabel;
+   viewSubtitle_->setObjectName (QStringLiteral ("viewSubtitle"));
+   viewSubtitle_->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
+   titles->addWidget (viewTitle_);
+   titles->addWidget (viewSubtitle_);
+   h->addLayout (titles, 1);
+
+   // Tools for the part selected on the sheet (manual mode).
+   selectionTools_ = new QWidget;
+   auto *st = new QHBoxLayout (selectionTools_);
+   st->setContentsMargins (0, 0, 0, 0);
+   st->setSpacing (6);
+   selectionName_ = new QLabel;
+   selectionName_->setObjectName (QStringLiteral ("selectionName"));
+   const auto tool = [] (const char *icon, const QString &tip) {
+      auto *b = iconButton (QString (), icon, tip);
+      b->setObjectName (QStringLiteral ("compact"));
+      return b;
+   };
+   auto *rotateLeft = tool ("rotate-left", T ("Rotate 90° counter-clockwise (Shift+R)"));
+   auto *rotateRight = tool ("rotate-right", T ("Rotate 90° clockwise (R)"));
+   auto *removePlaced = tool ("trash", T ("Remove from the sheet (Del)"));
+   st->addWidget (selectionName_);
+   st->addWidget (rotateLeft);
+   st->addWidget (rotateRight);
+   st->addWidget (removePlaced);
+   auto *sep = new QFrame;
+   sep->setObjectName (QStringLiteral ("vsep"));
+   sep->setFixedSize (1, 22);
+   st->addSpacing (4);
+   st->addWidget (sep);
+   h->addWidget (selectionTools_);
+
+   auto flatButton = [] (const char *icon, const QString &tip) {
+      auto *b = new QPushButton;
+      b->setObjectName (QStringLiteral ("flat"));
+      Theme::setIcon (b, QLatin1String (icon));
+      b->setToolTip (tip);
+      b->setCursor (Qt::PointingHandCursor);
+      return b;
+   };
+   undoButton_ = flatButton ("undo", T ("Undo (Ctrl+Z)"));
+   redoButton_ = flatButton ("redo", T ("Redo (Ctrl+Y)"));
+   labelsButton_ = flatButton ("tag", T ("Part names (Ctrl+L)"));
+   labelsButton_->setCheckable (true);
+   h->addWidget (undoButton_);
+   h->addWidget (redoButton_);
+   clearSheetsButton_ = flatButton ("unnest", T ("Clear the sheets: take every part off (Ctrl+Shift+Del)"));
+   clearSheetsButton_->setEnabled (false);
+   h->addWidget (clearSheetsButton_);
+   h->addWidget (labelsButton_);
+   auto *fit = new QPushButton;
+   fit->setObjectName (QStringLiteral ("flat"));
+   Theme::setIcon (fit, QStringLiteral ("fit"));
+   fit->setToolTip (T ("Fit to window (F)"));
+   fit->setCursor (Qt::PointingHandCursor);
+   h->addWidget (fit);
+   v->addWidget (bar);
+
+   view_ = new NestView;
+   view_->setPartProvider ([this] (int row) -> std::optional<Part> {
+      if (row < 0 || row >= static_cast<int> (parts_.size ())) {
+         return std::nullopt;
+      }
+      return parts_[static_cast<size_t> (row)];
+   });
+   v->addWidget (view_, 1);
+
+   // Simulation bar, under the view while the cutting job is being played.
+   simBar_ = new QWidget;
+   simBar_->setObjectName (QStringLiteral ("simbar"));
+   simBar_->setAttribute (Qt::WA_StyledBackground, true);
+   // Two rows: playing (button, timeline, clock) and how (sheet, speed, heat, settings).
+   auto *rows = new QVBoxLayout (simBar_);
+   rows->setContentsMargins (12, 6, 10, 6);
+   rows->setSpacing (2);
+   auto *sb = new QHBoxLayout;
+   sb->setSpacing (10);
+   auto *sb2 = new QHBoxLayout;
+   sb2->setSpacing (10);
+   rows->addLayout (sb);
+   rows->addLayout (sb2);
+   simPlay_ = new QToolButton;
+   simPlay_->setObjectName (QStringLiteral ("flat"));
+   simPlay_->setToolTip (T ("Play or pause (Space)"));
+   simPlay_->setCursor (Qt::PointingHandCursor);
+   simSlider_ = new QSlider (Qt::Horizontal);
+   simSlider_->setRange (0, 10000);
+   simSlider_->setToolTip (T ("Drag to go to any moment of the cut"));
+   simClock_ = new QLabel;
+   simClock_->setObjectName (QStringLiteral ("simClock"));
+   // Speed: a log scale from ×0.1 (slow motion) through ×1 (real time) to ×3000.
+   simSpeed_ = new QSlider (Qt::Horizontal);
+   simSpeed_->setRange (0, 1000);
+   simSpeed_->setFixedWidth (110);
+   simSpeed_->setToolTip (T ("Simulation speed: from ×0.1 (slow motion) to ×3000. ×1 is the machine’s real "
+                             "time.\nKeys: + faster, − slower, 1 real time"));
+   simSpeedLabel_ = new QToolButton;
+   simSpeedLabel_->setObjectName (QStringLiteral ("simSpeed"));
+   simSpeedLabel_->setPopupMode (QToolButton::InstantPopup);
+   simSpeedLabel_->setCursor (Qt::PointingHandCursor);
+   simSpeedLabel_->setToolTip (T ("Choose the speed: slow motion, real time or fast"));
+   simSpeedLabel_->setMinimumWidth (QFontMetrics (simSpeedLabel_->font ()).horizontalAdvance (QStringLiteral ("Tiempo real ▾")) + 18);
+   simSpeedMenu_ = new QMenu (simSpeedLabel_);
+   {
+      auto *group = new QActionGroup (simSpeedMenu_);
+      struct Preset {
+         double times;
+         const char *text;
+      };
+      const Preset presets[] = {{0.1, "×0.1  · slow motion"}, {0.25, "×0,25"}, {0.5, "×0,5"}, {1.0, "×1  · machine real time"},
+                                {2.0, "×2"},  {5.0, "×5"},   {10.0, "×10"}, {50.0, "×50"}, {200.0, "×200"}, {1000.0, "×1000"}};
+      for (const Preset &p : presets) {
+         QAction *a = simSpeedMenu_->addAction (T (p.text), this, [this, times = p.times] {
+            setSimulationSpeed (times);
+            rememberSpeed (QString::number (times));
+         });
+         a->setCheckable (true);
+         a->setData (p.times);
+         group->addAction (a);
+      }
+      simSpeedMenu_->addSeparator ();
+      QAction *sheet30 = simSpeedMenu_->addAction (T ("Each sheet in about 30 s"), this, [this] {
+         const auto &starts = view_->cutSheetStarts ();
+         const double longest = [&] {
+            double l = 0.0;
+            for (size_t i = 0; i < starts.size (); ++i) {
+               l = std::max (l, (i + 1 < starts.size () ? starts[i + 1] : view_->cutSeconds ()) - starts[i]);
+            }
+            return l;
+         }();
+         setSimulationSpeed (longest / 30.0);
+         rememberSpeed (QStringLiteral ("chapa"));
+      });
+      QAction *job30 = simSpeedMenu_->addAction (T ("The whole job in about 30 s"), this, [this] {
+         setSimulationSpeed (view_->cutSeconds () / 30.0);
+         rememberSpeed (QStringLiteral ("auto"));
+      });
+      for (QAction *a : {sheet30, job30}) {
+         a->setCheckable (true);
+         group->addAction (a);
+      }
+      connect (simSpeedMenu_, &QMenu::aboutToShow, this, [this, group, sheet30, job30] {
+         const QString mode = QSettings ().value (QStringLiteral ("simulacion/velocidad"), QStringLiteral ("auto")).toString ();
+         for (QAction *a : group->actions ()) {
+            a->setChecked (a == job30 ? mode == QLatin1String ("auto")
+                         : a == sheet30 ? mode == QLatin1String ("chapa")
+                                        : std::abs (a->data ().toDouble () - simulationSpeed ()) < 1e-6);
+         }
+      });
+   }
+   simSpeedLabel_->setMenu (simSpeedMenu_);
+   simSettingsButton_ = new QToolButton;
+   simSettingsButton_->setObjectName (QStringLiteral ("flat"));
+   simSettingsButton_->setCheckable (true);
+   Theme::setIcon (simSettingsButton_, QStringLiteral ("machine"));
+   simSettingsButton_->setToolTip (T ("Simulation settings: machine, speeds and camera"));
+   simSettingsButton_->setCursor (Qt::PointingHandCursor);
+   auto *simClose = new QToolButton;
+   simClose->setObjectName (QStringLiteral ("flat"));
+   Theme::setIcon (simClose, QStringLiteral ("remove"));
+   simClose->setToolTip (T ("Close the simulation (Esc)"));
+   simClose->setCursor (Qt::PointingHandCursor);
+   sb->addWidget (simPlay_);
+   sb->addWidget (simSlider_, 1);
+   sb->addWidget (simClock_);
+   simSheetLabel_ = new QLabel;
+   simSheetLabel_->setObjectName (QStringLiteral ("muted"));
+   sb2->addSpacing (4);
+   sb2->addWidget (simSheetLabel_, 1);
+   auto *speedCaption = new QLabel (T ("Speed"));
+   speedCaption->setObjectName (QStringLiteral ("muted"));
+   sb2->addWidget (speedCaption);
+   sb2->addWidget (simSpeed_);
+   sb2->addWidget (simSpeedLabel_);
+   auto *heatButton = new QToolButton;
+   heatButton->setObjectName (QStringLiteral ("flat"));
+   heatButton->setCursor (Qt::PointingHandCursor);
+   sb2->addWidget (heatButton);
+   heatButton_ = heatButton;
+   heatButton->setCheckable (true);
+   Theme::setIcon (heatButton, QStringLiteral ("heat"));
+   heatButton->setToolTip (T ("Heat map: where the sheet heats up (Ctrl+Shift+H)"));
+   // Wired to its action in arrangeMenus (): the menus do not exist yet.
+   sb2->addWidget (simSettingsButton_);
+   sb->addWidget (simClose);
+   simBar_->hide ();
+   v->addWidget (simBar_);
+
+   // Settings of the simulation, floating over the top right corner of the view.
+   simPanel_ = new QFrame (view_);
+   simPanel_->setObjectName (QStringLiteral ("card"));
+   simPanel_->setAttribute (Qt::WA_StyledBackground, true);
+   simPanel_->setFixedWidth (360);
+   {
+      auto *pv = new QVBoxLayout (simPanel_);
+      pv->setContentsMargins (16, 14, 16, 14);
+      pv->setSpacing (10);
+      auto *title = new QLabel (T ("SIMULATION"));
+      title->setObjectName (QStringLiteral ("cardTitle"));
+      pv->addWidget (title);
+      simMachineName_ = new QLabel;
+      simMachineName_->setObjectName (QStringLiteral ("hint"));
+      simMachineName_->setWordWrap (true);
+      pv->addWidget (simMachineName_);
+      auto spin = [] (double max, int decimals, double step, const QString &suffix) {
+         auto *sp = new DecimalSpinBox;
+         sp->setRange (decimals ? 0.0 : 1.0, max);
+         sp->setDecimals (decimals);
+         sp->setSingleStep (step);
+         sp->setSuffix (suffix);
+         sp->setKeyboardTracking (false);
+         sp->setAlignment (Qt::AlignRight);
+         return sp;
+      };
+      simFeed_ = spin (100000, 0, 250, T (" mm/min"));
+      simRapid_ = spin (200000, 0, 1000, T (" mm/min"));
+      simPierce_ = spin (60, 2, 0.1, T (" s"));
+      simLeadIn_ = spin (50, 1, 0.5, T (" mm"));
+      auto *grid = new QGridLayout;
+      grid->setHorizontalSpacing (10);
+      grid->setVerticalSpacing (8);
+      auto add = [&] (int row, int col, const QString &label, QWidget *w, const QString &tip) {
+         auto *v = new QVBoxLayout;
+         v->setSpacing (3);
+         auto *l = new QLabel (label);
+         l->setObjectName (QStringLiteral ("fieldLabel"));
+         v->addWidget (l);
+         v->addWidget (w);
+         w->setToolTip (tip);
+         grid->addLayout (v, row, col);
+      };
+      add (0, 0, T ("Cutting speed"), simFeed_, T ("Feed while cutting"));
+      add (0, 1, T ("Travel"), simRapid_, T ("Feed with the head off"));
+      add (1, 0, T ("Pierce"), simPierce_, T ("Time to pierce the material at each contour"));
+      add (1, 1, T ("Lead-in"), simLeadIn_, T ("Length of the lead-in from the remnant (never more than the gap between parts)"));
+      pv->addLayout (grid);
+      simMachine_ = new ToggleSwitch (T ("Show the machine"));
+      simMachine_->setChecked (true);
+      simMachine_->setToolTip (T ("Bed, gantry and head over the sheet being cut"));
+      pv->addWidget (simMachine_);
+      auto *camLabel = new QLabel (T ("Camera"));
+      camLabel->setObjectName (QStringLiteral ("fieldLabel"));
+      pv->addWidget (camLabel);
+      simCamera_ = new QComboBox;
+      simCamera_->addItems ({T ("All sheets"), T ("The current sheet"), T ("Follow the head")});
+      simCamera_->setCurrentIndex (1);
+      pv->addWidget (simCamera_);
+      auto *note = new QLabel (T ("Machine changes also update the time and the cost."));
+      note->setObjectName (QStringLiteral ("hint"));
+      note->setWordWrap (true);
+      pv->addWidget (note);
+   }
+   simPanel_->hide ();
+   view_->installEventFilter (this);
+   for (QDoubleSpinBox *sp : {simFeed_, simRapid_, simPierce_, simLeadIn_}) {
+      connect (sp, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, &MainWindow::onSimulationSettingEdited);
+   }
+   connect (simMachine_, &ToggleSwitch::toggled, this, &MainWindow::setMachineVisible);
+   connect (simCamera_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, &MainWindow::setSimulationCamera);
+   connect (simSettingsButton_, &QToolButton::toggled, this, &MainWindow::showSimulationSettings);
+   connect (simSpeed_, &QSlider::valueChanged, this, [this] {
+      if (!settingSpeed_) {
+         simSpeedExact_ = 0.0; // the slider rules again
+      }
+      updateSimulationBar ();
+      if (!settingSpeed_) {
+         rememberSpeed (QString::number (simulationSpeed ())); // the user's own speed
+      }
+   });
+
+   simTimer_ = new QTimer (this);
+   simTimer_->setInterval (33);
+   connect (simTimer_, &QTimer::timeout, this, &MainWindow::onSimulationTick);
+   connect (simPlay_, &QToolButton::clicked, this, [this] {
+      if (simPlaying_) {
+         simPlaying_ = false;
+      } else {
+         if (simNow_ >= view_->cutSeconds () - 1e-6) {
+            simNow_ = 0.0; // start over
+         }
+         simPlaying_ = true;
+      }
+      updateSimulationBar ();
+   });
+   connect (simSlider_, &QSlider::sliderMoved, this, [this] (int value) {
+      seekSimulation (view_->cutSeconds () * value / 10000.0);
+   });
+   connect (simClose, &QToolButton::clicked, this, &MainWindow::stopSimulation);
+   // Space and Esc only while the simulation is on screen.
+   auto *playKey = new QShortcut (QKeySequence (Qt::Key_Space), this);
+   auto *closeKey = new QShortcut (QKeySequence (Qt::Key_Escape), this);
+   playKey->setEnabled (false);
+   closeKey->setEnabled (false);
+   connect (playKey, &QShortcut::activated, simPlay_, &QToolButton::click);
+   connect (closeKey, &QShortcut::activated, this, &MainWindow::stopSimulation);
+   // Faster, slower, real time.
+   auto *faster = new QShortcut (QKeySequence (Qt::Key_Plus), this);
+   auto *slower = new QShortcut (QKeySequence (Qt::Key_Minus), this);
+   auto *realTime = new QShortcut (QKeySequence (Qt::Key_1), this);
+   for (QShortcut *k : {faster, slower, realTime}) {
+      k->setEnabled (false);
+   }
+   connect (faster, &QShortcut::activated, this, [this] {
+      setSimulationSpeed (simulationSpeed () * 2.0);
+      rememberSpeed (QString::number (simulationSpeed ()));
+   });
+   connect (slower, &QShortcut::activated, this, [this] {
+      setSimulationSpeed (simulationSpeed () / 2.0);
+      rememberSpeed (QString::number (simulationSpeed ()));
+   });
+   connect (realTime, &QShortcut::activated, this, [this] {
+      setSimulationSpeed (1.0);
+      rememberSpeed (QStringLiteral ("1"));
+   });
+   simKeys_ = {playKey, closeKey, faster, slower, realTime};
+
+   connect (rotateLeft, &QPushButton::clicked, this, [this] { view_->rotateSelected (-1); });
+   connect (rotateRight, &QPushButton::clicked, this, [this] { view_->rotateSelected (1); });
+   connect (removePlaced, &QPushButton::clicked, view_, &NestView::removeSelected);
+   connect (fit, &QPushButton::clicked, view_, &NestView::fitAll);
+   connect (undoButton_, &QPushButton::clicked, this, &MainWindow::undo);
+   connect (clearSheetsButton_, &QPushButton::clicked, this, [this] { clearSheets (); });
+   connect (redoButton_, &QPushButton::clicked, this, &MainWindow::redo);
+   connect (labelsButton_, &QPushButton::toggled, this, &MainWindow::setLabelsVisible);
+   connect (view_, &NestView::layoutEdited, this, &MainWindow::onLayoutEdited);
+   connect (view_, &NestView::selectionChanged, this, [this] (int) { updateSelectionTools (); });
+   connect (view_, &NestView::message, this, [this] (const QString &text) { statusBar ()->showMessage (text, 5000); });
+   connect (view_, &NestView::mouseMoved, this, [this] (double x, double y, int sheet) {
+      coords_->setText (sheet >= 0 ? T ("Sheet %1   X %2   Y %3 mm").arg (sheet + 1).arg (QLocale ().toString (x, 'f', 1)).arg (QLocale ().toString (y, 'f', 1)) : QString ());
+   });
+   return pane;
+}
+
+QWidget *MainWindow::buildSettingsPanel ()
+{
+   auto *outer = new QWidget;
+   outer->setObjectName (QStringLiteral ("settings"));
+   outer->setAttribute (Qt::WA_StyledBackground, true);
+   outer->setMinimumWidth (330);
+   auto *ov = new QVBoxLayout (outer);
+   ov->setContentsMargins (0, 0, 0, 0);
+
+   auto *scroll = new QScrollArea;
+   scroll->setObjectName (QStringLiteral ("settingsScroll"));
+   scroll->setWidgetResizable (true);
+   scroll->setFrameShape (QFrame::NoFrame);
+   scroll->setHorizontalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
+   ov->addWidget (scroll);
+
+   auto *content = new QWidget;
+   auto *v = new QVBoxLayout (content);
+   v->setContentsMargins (14, 14, 14, 14);
+   v->setSpacing (12);
+   scroll->setWidget (content);
+
+   // ---- step 2: sheet (used by both modes)
+   QVBoxLayout *sheetLayout = nullptr;
+   auto *sheetCard = makeCard (2, T ("Sheet"), sheetLayout);
+   sheetCard_ = sheetCard;
+   sheetWidth_ = mmSpin (10, 100000, 1000, 0);
+   sheetHeight_ = mmSpin (10, 100000, 600, 0);
+   margin_ = mmSpin (0, 1000, 5.0);
+   spacing_ = mmSpin (0, 1000, 2.0);
+   margin_->setToolTip (T ("Minimum distance between the parts and the edge of the sheet"));
+   spacing_->setToolTip (T ("Minimum distance between two parts"));
+   // Standard formats: metal sheets (mm, long side along X) and wood or plastic boards.
+   sheetFormat_ = new QComboBox;
+   sheetFormat_->setToolTip (T ("Commercial sheet and board sizes; or type the width and height"));
+   sheetFormat_->addItem (T ("Custom size"), QSizeF ());
+   const struct {
+      const char *name;
+      double w, h;
+   } formats[] = {
+      {"Sheet 2000 × 1000 (DIN)", 2000, 1000},     {"Sheet 2500 × 1250 (medium)", 2500, 1250},
+      {"Sheet 3000 × 1500 (large)", 3000, 1500},  {"Sheet 4000 × 2000", 4000, 2000},
+      {"Sheet 6000 × 2000", 6000, 2000},           {"Board 2440 × 1220 (8 × 4 ft)", 2440, 1220},
+      {"Board 2500 × 1250", 2500, 1250},         {"Board 1000 × 600 (desktop laser)", 1000, 600},
+      {"Board 600 × 400 (small laser)", 600, 400},
+   };
+   for (const auto &f : formats) {
+      sheetFormat_->addItem (T (f.name), QSizeF (f.w, f.h));
+   }
+   auto *sheetGrid = new QGridLayout;
+   sheetGrid->setHorizontalSpacing (10);
+   sheetGrid->setVerticalSpacing (8);
+   {
+      // The format, and the stock of sheets and remnants of the workshop beside it.
+      auto *formatRow = new QWidget;
+      auto *fh = new QHBoxLayout (formatRow);
+      fh->setContentsMargins (0, 0, 0, 0);
+      fh->setSpacing (6);
+      fh->addWidget (sheetFormat_, 1);
+      auto *stockButton = iconButton (T ("Stock…"), "library", T ("Sheets and remnants of the shop: use one for this job, keep the remnant it leaves, "
+                                                                    "take off the sheets used"));
+      fh->addWidget (stockButton);
+      connect (stockButton, &QPushButton::clicked, this, [this] { showStock (); });
+      sheetGrid->addLayout (makeField (T ("Format"), formatRow), 0, 0, 1, 2);
+   }
+   sheetGrid->addLayout (makeField (T ("Width"), sheetWidth_), 1, 0);
+   sheetGrid->addLayout (makeField (T ("Height"), sheetHeight_), 1, 1);
+   sheetGrid->addLayout (makeField (T ("Edge margin"), margin_), 2, 0);
+   sheetGrid->addLayout (makeField (T ("Gap between parts"), spacing_), 2, 1);
+   sheetGrid->setColumnStretch (0, 1);
+   sheetGrid->setColumnStretch (1, 1);
+   sheetLayout->addLayout (sheetGrid);
+   v->addWidget (sheetCard);
+
+   // ---- step 3: placement, automatic or manual
+   QVBoxLayout *placeLayout = nullptr;
+   auto *placeCard = makeCard (3, T ("Placement"), placeLayout);
+
+   auto *segmented = new QFrame;
+   segmented->setObjectName (QStringLiteral ("segmented"));
+   auto *seg = new QHBoxLayout (segmented);
+   seg->setContentsMargins (2, 2, 2, 2);
+   seg->setSpacing (2);
+   autoTab_ = new QToolButton;
+   manualTab_ = new QToolButton;
+   autoTab_->setText (T ("Automatic"));
+   manualTab_->setText (T ("Manual"));
+   autoTab_->setToolTip (T ("The program places all the parts of the list (Ctrl+1)"));
+   manualTab_->setToolTip (T ("Machining mode: you place, move and rotate the parts yourself (Ctrl+2)"));
+   auto *tabs = new QButtonGroup (this);
+   for (QToolButton *tab : {autoTab_, manualTab_}) {
+      tab->setCheckable (true);
+      tab->setCursor (Qt::PointingHandCursor);
+      tab->setSizePolicy (QSizePolicy::Expanding, QSizePolicy::Fixed);
+      tabs->addButton (tab);
+      seg->addWidget (tab);
+   }
+   autoTab_->setChecked (true);
+   placeLayout->addWidget (segmented);
+
+   modeStack_ = new QStackedWidget;
+
+   // Automatic
+   auto *autoPage = new QWidget;
+   auto *av = new QVBoxLayout (autoPage);
+   av->setContentsMargins (0, 4, 0, 0);
+   av->setSpacing (8);
+   rotations_ = new QComboBox;
+   rotations_->addItem (T ("No rotation"));
+   rotations_->addItem (T ("0° and 180°"));
+   rotations_->addItem (T ("0°, 90°, 180°, 270°"));
+   rotations_->addItem (T ("Every 45°"));
+   rotations_->setCurrentIndex (2);
+   rotations_->setToolTip (T ("Rotations the program may apply to each part"));
+   optimise_ = new QSpinBox;
+   optimise_->setRange (0, 3600);
+   optimise_->setValue (20);
+   optimise_->setSingleStep (10);
+   optimise_->setSuffix (T (" s"));
+   optimise_->setSpecialValueText (T ("Not optimised"));
+   optimise_->setToolTip (T ("Time the program keeps trying different orders and rotations to improve the "
+                             "result.\nThe best nesting so far is shown; you can stop it whenever you like.\nWith "
+                             "0 it does a single quick pass."));
+   auto *autoGrid = new QGridLayout;
+   autoGrid->setHorizontalSpacing (10);
+   autoGrid->addLayout (makeField (T ("Allowed rotations"), rotations_), 0, 0);
+   autoGrid->addLayout (makeField (T ("Optimisation time"), optimise_), 0, 1);
+   autoGrid->setColumnStretch (0, 1);
+   autoGrid->setColumnStretch (1, 1);
+   av->addLayout (autoGrid);
+   nestButton_ = new QPushButton (T ("Nest"));
+   nestButton_->setObjectName (QStringLiteral ("primary"));
+   Theme::setIcon (nestButton_, QStringLiteral ("play"), true);
+   nestButton_->setIconSize (QSize (16, 16));
+   nestButton_->setCursor (Qt::PointingHandCursor);
+   nestButton_->setToolTip (T ("Places all the parts of the list automatically (F5)"));
+   av->addSpacing (4);
+   av->addWidget (nestButton_);
+   progress_ = new QProgressBar;
+   progress_->setTextVisible (true);
+   progress_->setVisible (false);
+   av->addWidget (progress_);
+   modeStack_->addWidget (autoPage);
+
+   // Manual
+   auto *manualPage = new QWidget;
+   auto *mv = new QVBoxLayout (manualPage);
+   mv->setContentsMargins (0, 4, 0, 0);
+   mv->setSpacing (8);
+   collision_ = new ToggleSwitch (T ("Collision"));
+   collision_->setChecked (true);
+   collisionText_ = hintLabel ();
+   mv->addWidget (collision_);
+   mv->addWidget (collisionText_);
+   auto *sheetsRow = new QHBoxLayout;
+   sheetsRow->setSpacing (6);
+   auto *sheetsLabel = new QLabel (T ("Sheets"));
+   sheetsLabel->setObjectName (QStringLiteral ("fieldLabel"));
+   auto *lessSheets = iconButton (QString (), "sheet-remove", T ("Remove the last sheet (if it is empty)"));
+   auto *moreSheets = iconButton (QString (), "sheet-add", T ("Add a sheet"));
+   lessSheets->setObjectName (QStringLiteral ("compact"));
+   moreSheets->setObjectName (QStringLiteral ("compact"));
+   sheetCount_ = new QLabel;
+   sheetCount_->setObjectName (QStringLiteral ("selectionName"));
+   sheetCount_->setAlignment (Qt::AlignCenter);
+   sheetCount_->setMinimumWidth (28);
+   sheetsRow->addWidget (sheetsLabel);
+   sheetsRow->addStretch (1);
+   sheetsRow->addWidget (lessSheets);
+   sheetsRow->addWidget (sheetCount_);
+   sheetsRow->addWidget (moreSheets);
+   mv->addLayout (sheetsRow);
+   mv->addWidget (hintLabel (T ("Drag parts from the list onto the sheet and drag placed ones to move them.\nR turns "
+                                "90° (Shift+R the other way) · the arrows move it 1 mm (Shift: 10 mm; Ctrl+Shift: "
+                                "until it touches) · Del removes · Esc deselects.")));
+   modeStack_->addWidget (manualPage);
+   placeLayout->addWidget (modeStack_);
+   // A stacked widget is as tall as its tallest page; make it follow the page on show instead.
+   const auto fitPage = [this] (int current) {
+      for (int i = 0; i < modeStack_->count (); ++i) {
+         modeStack_->widget (i)->setSizePolicy (QSizePolicy::Preferred, i == current ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+      }
+      modeStack_->adjustSize ();
+   };
+   connect (modeStack_, &QStackedWidget::currentChanged, this, fitPage);
+   fitPage (0);
+   v->addWidget (placeCard);
+
+   // ---- step 4: result
+   QVBoxLayout *resultLayout = nullptr;
+   auto *resultCard = makeCard (4, T ("Result"), resultLayout);
+   const auto makeStat = [] (const QString &caption, QLabel *&value) {
+      auto *tile = new QFrame;
+      tile->setObjectName (QStringLiteral ("stat"));
+      auto *layout = new QVBoxLayout (tile);
+      layout->setContentsMargins (10, 8, 10, 8);
+      layout->setSpacing (0);
+      value = new FitLabel (QStringLiteral ("—"));
+      value->setObjectName (QStringLiteral ("statValue"));
+      auto *label = new QLabel (caption);
+      label->setObjectName (QStringLiteral ("statCaption"));
+      // The tiles share the width of the panel; their text must not widen it.
+      value->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
+      label->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
+      layout->addWidget (value);
+      layout->addWidget (label);
+      return tile;
+   };
+   auto *stats = new QHBoxLayout;
+   stats->setSpacing (8);
+   QFrame *densityTile = nullptr;
+   stats->addWidget (makeStat (T ("Parts"), statPlaced_), 1);
+   stats->addWidget (makeStat (T ("Sheets"), statSheets_), 1);
+   stats->addWidget (densityTile = makeStat (T ("Density"), statDensity_), 1);
+   densityTile->setToolTip (T ("Area of the parts divided by the area really used\n(the full sheets plus the used "
+                               "stretch of the last one)."));
+   resultLayout->addLayout (stats);
+   summary_ = new QLabel;
+   summary_->setObjectName (QStringLiteral ("detail"));
+   summary_->setWordWrap (true);
+   summary_->setTextFormat (Qt::RichText);
+   resultLayout->addWidget (summary_);
+   exportButton_ = iconButton (T ("Export SVG…"), "export", T ("Saves the sheets with the placed parts, in mm (Ctrl+E)"));
+   dxfButton_ = iconButton (T ("Export DXF…"), "export",
+                            T ("DXF drawing for any CAD program: sheets, parts, holes and names on layers (Ctrl+Shift+E)"));
+   auto *exports = new QHBoxLayout;
+   exports->setSpacing (8);
+   exports->addWidget (exportButton_, 1);
+   exports->addWidget (dxfButton_, 1);
+   resultLayout->addLayout (exports);
+   v->addWidget (resultCard);
+
+   // ---- step 5: cutting
+   QVBoxLayout *cutLayout = nullptr;
+   auto *cutCard = makeCard (5, T ("Cut"), cutLayout);
+   auto *cutStats = new QHBoxLayout;
+   cutStats->setSpacing (8);
+   QFrame *timeTile = nullptr, *costTile = nullptr, *pierceTile = nullptr;
+   cutStats->addWidget (timeTile = makeStat (T ("Time"), statCutTime_), 1);
+   cutStats->addWidget (costTile = makeStat (T ("Cost"), statCutCost_), 1);
+   cutStats->addWidget (pierceTile = makeStat (T ("Pierces"), statPierces_), 1);
+   timeTile->setToolTip (T ("Estimated machine time: cutting, travel moves and pierces"));
+   costTile->setToolTip (T ("Estimated time times the machine’s cost per hour"));
+   pierceTile->setToolTip (T ("Pierces: one per contour (each part and each hole)"));
+   cutLayout->addLayout (cutStats);
+   cutSummary_ = new QLabel;
+   cutSummary_->setObjectName (QStringLiteral ("detail"));
+   cutSummary_->setWordWrap (true);
+   cutSummary_->setTextFormat (Qt::RichText);
+   cutLayout->addWidget (cutSummary_);
+   timeChart_ = new TimeChart;
+   timeChart_->setToolTip (T ("Machine time per sheet"));
+   connect (timeChart_, &TimeChart::sheetClicked, this, [this] (int sheet) { view_->showSheet (sheet); });
+   cutLayout->addWidget (timeChart_);
+   finishLabel_ = new QLabel;
+   finishLabel_->setObjectName (QStringLiteral ("detail"));
+   finishLabel_->setTextFormat (Qt::RichText);
+   finishLabel_->setToolTip (T ("If the machine started now and did not stop (sheet changes included)"));
+   cutLayout->addWidget (finishLabel_);
+   auto *clock = new QTimer (this);
+   clock->setInterval (30 * 1000);
+   connect (clock, &QTimer::timeout, this, &MainWindow::updateFinishTime);
+   clock->start ();
+   cutOrder_ = new QComboBox;
+   cutOrder_->addItem (Theme::icon (QStringLiteral ("route")), T ("Shortest (least travel)"));
+   cutOrder_->addItem (Theme::icon (QStringLiteral ("route")), T ("By columns, from left to right"));
+   cutOrder_->addItem (Theme::icon (QStringLiteral ("route")), T ("Spread the heat over the sheet"));
+   cutOrder_->setItemData (0, T ("The nearest part next: the least travel with the head off"), Qt::ToolTipRole);
+   cutOrder_->setItemData (1, T ("Goes in bands: what is cut stays behind and the remnant is cut last"), Qt::ToolTipRole);
+   cutOrder_->setItemData (2, T ("Jumps far from the last cut so that the sheet does not heat up in one area and "
+                                 "warp.\nMore travel; the holes of a part still go together, before its contour."),
+                          Qt::ToolTipRole);
+   cutOrder_->setCurrentIndex (std::clamp (QSettings ().value (QStringLiteral ("corte/orden"), 0).toInt (), 0, 2));
+   connect (cutOrder_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, [this] (int i) {
+      QSettings ().setValue (QStringLiteral ("corte/orden"), i);
+      updateCutPanel ();
+      updateWindowTitle ();
+   });
+   cutLayout->addLayout (makeField (T ("Cutting order"), cutOrder_));
+   // The cutting options, also here (they are in the Cut menu and the ribbon as well).
+   remnantSwitch_ = new ToggleSwitch (T ("Remnant line"));
+   remnantSwitch_->setToolTip (T ("Separates the reusable leftover of each sheet with a straight cut (Ctrl+Shift+R)"));
+   markSwitch_ = new ToggleSwitch (T ("Engrave each part’s number"));
+   markSwitch_->setToolTip (T ("Before cutting, engrave on each part its number from the shop sheet and the labels "
+                               "(Ctrl+Shift+G)"));
+   commonSwitch_ = new ToggleSwitch (T ("Common-line cutting"));
+   commonSwitch_->setToolTip (T ("Edges shared by two parts are cut only once (Ctrl+Shift+L)"));
+   for (ToggleSwitch *t : {remnantSwitch_, markSwitch_, commonSwitch_}) {
+      cutLayout->addWidget (t);
+   }
+   showRoute_ = new ToggleSwitch (T ("Show the path on the sheet"));
+   showRoute_->setToolTip (T ("Cutting path, travel moves (dashed) and pierce points (Ctrl+R)"));
+   cutLayout->addWidget (showRoute_);
+   auto *cutButtons = new QHBoxLayout;
+   cutButtons->setSpacing (8);
+   simulateButton_ = iconButton (T ("Simulate"), "play", T ("Plays the cut over the sheets (F6)"));
+   machineButton_ = iconButton (T ("Machine…"), "machine", T ("Speeds, piercing, lead-in and cost of the cutting machine"));
+   cutButtons->addWidget (simulateButton_, 1);
+   cutButtons->addWidget (machineButton_, 1);
+   cutLayout->addLayout (cutButtons);
+   gcodeButton_ = iconButton (T ("G-code…"), "code", T ("Cutting program for the machine (Ctrl+G)"));
+   quoteButton_ = iconButton (T ("Quote…"), "doc", T ("Material and machine cost, price per part and PDF for the customer (Ctrl+P)"));
+   auto *cutExports = new QHBoxLayout;
+   cutExports->setSpacing (8);
+   cutExports->addWidget (gcodeButton_, 1);
+   cutExports->addWidget (quoteButton_, 1);
+   cutLayout->addLayout (cutExports);
+   v->addWidget (cutCard);
+   v->addStretch (1);
+
+   // ---- connections
+   connect (sheetWidth_, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] { onSheetChanged (true); });
+   connect (sheetHeight_, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] { onSheetChanged (true); });
+   connect (sheetFormat_, QOverload<int>::of (&QComboBox::activated), this, [this] (int index) {
+      const QSizeF size = sheetFormat_->itemData (index).toSizeF ();
+      if (size.isEmpty ()) {
+         return;
+      }
+      {
+         const QSignalBlocker a (sheetWidth_), b (sheetHeight_);
+         sheetWidth_->setValue (size.width ());
+         sheetHeight_->setValue (size.height ());
+      }
+      onSheetChanged (true);
+   });
+   syncSheetFormat ();
+   connect (margin_, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] { onSheetChanged (false); });
+   connect (spacing_, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] { onSheetChanged (false); });
+   connect (autoTab_, &QToolButton::clicked, this, [this] { setManualMode (false); });
+   connect (manualTab_, &QToolButton::clicked, this, [this] { setManualMode (true); });
+   connect (nestButton_, &QPushButton::clicked, this, &MainWindow::onNestClicked);
+   connect (collision_, &ToggleSwitch::toggled, this, [this] (bool on) {
+      view_->setCollision (on);
+      collisionText_->setText (on ? T ("Parts cannot overlap, but they can go inside the holes of others. If you drop one on "
+                                       "top of another, it slides to the nearest free spot.")
+                                  : T ("Parts stay where you drop them, even if they overlap or go out of the sheet. Those "
+                                       "cases are marked in red."));
+   });
+   emit collision_->toggled (collision_->isChecked ()); // initial text
+   connect (moreSheets, &QPushButton::clicked, this, [this] {
+      layout_.addSheet ();
+      view_->refresh ();
+      onLayoutEdited ();
+   });
+   connect (lessSheets, &QPushButton::clicked, this, [this] {
+      if (!layout_.removeLastSheet ()) {
+         statusBar ()->showMessage (layout_.sheetCount () <= 1 ? T ("At least one sheet must remain")
+                                                               : T ("The last sheet has parts: remove them first"),
+                                    5000);
+         return;
+      }
+      view_->refresh ();
+      onLayoutEdited ();
+   });
+   connect (exportButton_, &QPushButton::clicked, this, &MainWindow::onExport);
+   connect (showRoute_, &ToggleSwitch::toggled, this, &MainWindow::setCutPathVisible);
+   connect (simulateButton_, &QPushButton::clicked, this, [this] { simBar_->isVisible () ? stopSimulation () : startSimulation (); });
+   connect (machineButton_, &QPushButton::clicked, this, &MainWindow::onMachineSettings);
+   connect (gcodeButton_, &QPushButton::clicked, this, &MainWindow::onExportGcode);
+   connect (dxfButton_, &QPushButton::clicked, this, &MainWindow::onExportDxf);
+   connect (quoteButton_, &QPushButton::clicked, this, &MainWindow::onQuote);
+   // Never narrower than its content: the view in the middle gives way instead (otherwise the
+   // fields were cut off on the right in narrow windows).
+   outer->setMinimumWidth (std::max (330, content->minimumSizeHint ().width () + scroll->verticalScrollBar ()->sizeHint ().width () + 4));
+   return outer;
+}
+
+void MainWindow::buildMenus ()
+{
+   // The menus follow the same order as the window: file, parts, placement, view.
+   QMenu *file = menuBar ()->addMenu (T ("&File"));
+   newAction_ = file->addAction (T ("&New project"), this, [this] { newProject (); });
+   newAction_->setShortcut (QKeySequence::New);
+   openAction_ = file->addAction (T ("&Open project or parts…"), this, &MainWindow::onOpenSvg);
+   openAction_->setShortcut (QKeySequence::Open);
+   recentMenu_ = file->addMenu (T ("Open &recent"));
+   connect (recentMenu_, &QMenu::aboutToShow, this, &MainWindow::fillRecentMenu);
+   fillRecentMenu ();
+   file->addSeparator ();
+   saveProjectAction_ = file->addAction (T ("&Save project"), this, [this] { onSaveProject (false); });
+   saveProjectAction_->setShortcut (QKeySequence::Save);
+   saveAsAction_ = file->addAction (T ("Save project &as…"), this, [this] { onSaveProject (true); });
+   saveAsAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+S")));
+   saveAction_ = file->addAction (T ("Save part &list (SVG)…"), this, &MainWindow::onSaveParts);
+   file->addSeparator ();
+   exportAction_ = file->addAction (T ("E&xport result (SVG)…"), this, &MainWindow::onExport);
+   exportAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+E")));
+   dxfAction_ = file->addAction (T ("Export result (&DXF)…"), this, &MainWindow::onExportDxf);
+   dxfAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+E")));
+   gcodeAction_ = file->addAction (T ("Export &cutting program (G-code)…"), this, &MainWindow::onExportGcode);
+   gcodeAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+G")));
+   quoteAction_ = file->addAction (T ("&Quote (PDF)…"), this, &MainWindow::onQuote);
+   quoteAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+P")));
+   workshopAction_ = file->addAction (T ("&Shop sheet (PDF)…"), this, [this] {
+      if (layout_.items ().empty ()) {
+         statusBar ()->showMessage (T ("There are no parts on the sheet"), 4000);
+         return;
+      }
+      const QString base = projectPath_.isEmpty () ? T ("shop_sheet") : QFileInfo (projectPath_).completeBaseName () + T ("_shop");
+      const QString path = QFileDialog::getSaveFileName (this, T ("Shop sheet"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      if (path.isEmpty ()) {
+         return;
+      }
+      if (exportWorkSheet (path)) {
+         statusBar ()->showMessage (T ("Shop sheet saved in %1").arg (path), 6000);
+      } else {
+         QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+      }
+   });
+   workshopAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+T")));
+   csvAction_ = file->addAction (T ("Part list and costs (&CSV, Excel)…"), this, [this] {
+      if (layout_.items ().empty ()) {
+         statusBar ()->showMessage (T ("There are no parts on the sheet"), 4000);
+         return;
+      }
+      const QString base = projectPath_.isEmpty () ? T ("parts") : QFileInfo (projectPath_).completeBaseName ();
+      const QString path = QFileDialog::getSaveFileName (this, T ("Part list and costs"), base + T (".csv"), T ("CSV (*.csv)"));
+      if (path.isEmpty ()) {
+         return;
+      }
+      if (exportCsv (path)) {
+         statusBar ()->showMessage (T ("List saved in %1").arg (path), 6000);
+      } else {
+         QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+      }
+   });
+   labelsPdfAction_ = file->addAction (T ("Barcode &labels (PDF)…"), this, [this] {
+      if (layout_.items ().empty ()) {
+         statusBar ()->showMessage (T ("There are no parts on the sheet"), 4000);
+         return;
+      }
+      QMessageBox ask (QMessageBox::Question, T ("Labels"), T ("One label for each cut part or one for each part type?"),
+                       QMessageBox::Cancel, this);
+      int kinds = 0;
+      for (int n : Labels::partNumbers (layout_)) {
+         kinds += n > 0;
+      }
+      QPushButton *each = ask.addButton (T ("One per part (%1)").arg (layout_.items ().size ()), QMessageBox::AcceptRole);
+      ask.addButton (T ("One per type (%1)").arg (kinds), QMessageBox::AcceptRole);
+      ask.button (QMessageBox::Cancel)->setText (T ("Cancel"));
+      ask.exec ();
+      if (ask.clickedButton () == ask.button (QMessageBox::Cancel)) {
+         return;
+      }
+      const bool perPiece = ask.clickedButton () == each;
+      const QString base = projectPath_.isEmpty () ? T ("labels") : QFileInfo (projectPath_).completeBaseName () + T ("_labels");
+      const QString path = QFileDialog::getSaveFileName (this, T ("Labels"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      if (path.isEmpty ()) {
+         return;
+      }
+      if (exportLabels (path, perPiece)) {
+         statusBar ()->showMessage (T ("Labels saved in %1").arg (path), 6000);
+      } else {
+         QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+      }
+   });
+   file->addSeparator ();
+   QAction *quit = file->addAction (T ("&Quit"), this, &QWidget::close);
+   quitAction_ = quit;
+   quit->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Q")));
+
+   QMenu *edit = menuBar ()->addMenu (T ("&Edit"));
+   undoAction_ = edit->addAction (T ("&Undo"), this, &MainWindow::undo);
+   undoAction_->setShortcut (QKeySequence::Undo);
+   redoAction_ = edit->addAction (T ("&Redo"), this, &MainWindow::redo);
+   redoAction_->setShortcuts ({QKeySequence (QStringLiteral ("Ctrl+Y")), QKeySequence (QStringLiteral ("Ctrl+Shift+Z"))});
+
+   QMenu *parts = menuBar ()->addMenu (T ("&Parts"));
+   drawAction_ = parts->addAction (T ("&Draw a new part…"), this, &MainWindow::onDrawPart);
+   drawAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+D")));
+   libraryAction_ = parts->addAction (T ("Parts &library…"), this, [this] {
+      PartLibraryDialog dialog (this);
+      connect (&dialog, &PartLibraryDialog::added, this, [this] (const Part &part) { addParts ({part}, T ("library")); });
+      if (dialog.exec () == QDialog::Accepted) {
+         const Part part = dialog.part ();
+         if (!part.shape.IsPolygonEmpty ()) {
+            addParts ({part}, T ("library"));
+         }
+      }
+   });
+   libraryAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+B")));
+   textAction_ = parts->addAction (T ("&Text to parts…"), this, [this] {
+      TextPartsDialog dialog (this);
+      if (dialog.exec () == QDialog::Accepted && !dialog.parts ().empty ()) {
+         addParts (dialog.parts (), dialog.sourceName ());
+      }
+   });
+   textAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+T")));
+   imageAction_ = parts->addAction (T ("&Image to part…"), this, [this] {
+      ImagePartsDialog dialog (this);
+      if (dialog.exec () == QDialog::Accepted && !dialog.parts ().empty ()) {
+         addParts (dialog.parts (), T ("image “%1”").arg (dialog.sourceName ()));
+      }
+   });
+   imageAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+I")));
+   editAction_ = parts->addAction (T ("&Edit selected part…"), this, [this] { editPart (selectedRow ()); });
+   removeAction_ = parts->addAction (T ("&Remove selected part"), this, &MainWindow::onRemoveSelected);
+   mirrorAction_ = parts->addAction (T ("Add the &mirror image"), this, [this] { addMirroredPart (selectedRow ()); });
+   mirrorAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+M")));
+   mirrorAction_->setToolTip (T ("Adds to the list the selected part seen in a mirror: the left-hand and the "
+                                 "right-hand of the same bracket"));
+   Ribbon::setIcon (mirrorAction_, QStringLiteral ("mirror"));
+   parts->addSeparator ();
+   clearAction_ = parts->addAction (T ("&Empty the list"), this, &MainWindow::onClearParts);
+
+   QMenu *place = menuBar ()->addMenu (T ("&Placement"));
+   nestAction_ = place->addAction (T ("&Nest automatically"), this, &MainWindow::onNestClicked);
+   nestAction_->setShortcut (QKeySequence (Qt::Key_F5));
+   fillAction_ = place->addAction (T ("&Fill the sheet with the selected part"), this, [this] { fillSheet (selectedRow ()); });
+   fillAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+F")));
+   clearSheetsAction_ = place->addAction (T ("&Clear the sheets (un-nest)"), this, [this] { clearSheets (); });
+   clearSheetsAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+Del")));
+   clearSheetsAction_->setEnabled (false);
+   compareSheetsAction_ = place->addAction (T ("Compare sheet &formats…"), this, &MainWindow::compareSheets);
+   place->addSeparator ();
+   autoAction_ = place->addAction (T ("A&utomatic mode"), this, [this] { setManualMode (false); });
+   manualAction_ = place->addAction (T ("&Manual mode (machining)"), this, [this] { setManualMode (true); });
+   autoAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+1")));
+   manualAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+2")));
+   auto *modes = new QActionGroup (this);
+   for (QAction *a : {autoAction_, manualAction_}) {
+      a->setCheckable (true);
+      modes->addAction (a);
+   }
+   autoAction_->setChecked (true);
+
+   QMenu *viewMenu = menuBar ()->addMenu (T ("&View"));
+   fitAction_ = viewMenu->addAction (T ("&Fit to window"), view_, &NestView::fitAll);
+   fitAction_->setShortcut (QKeySequence (Qt::Key_F));
+   labelsAction_ = viewMenu->addAction (T ("Part &names"), this, [this] (bool on) { setLabelsVisible (on); });
+   labelsAction_->setCheckable (true);
+   labelsAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+L")));
+   dimsAction_ = viewMenu->addAction (T ("&Dimensions of the selected part"), this, [this] (bool on) {
+      view_->setDimensionsVisible (on);
+      QSettings ().setValue (QStringLiteral ("vista/cotas"), on);
+   });
+   dimsAction_->setCheckable (true);
+   dimsAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+D")));
+   dimsAction_->setChecked (QSettings ().value (QStringLiteral ("vista/cotas"), true).toBool ());
+   view_->setDimensionsVisible (dimsAction_->isChecked ());
+   measureAction_ = viewMenu->addAction (T ("&Measure"), this, [this] (bool on) { view_->setMeasuring (on); });
+   measureAction_->setCheckable (true);
+   measureAction_->setShortcut (QKeySequence (Qt::Key_M));
+   connect (view_, &NestView::measuringChanged, measureAction_, &QAction::setChecked);
+   viewMenu->addSeparator ();
+   routeAction_ = viewMenu->addAction (T ("Show cutting &path"), this, [this] (bool on) { setCutPathVisible (on); });
+   routeAction_->setCheckable (true);
+   routeAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+R")));
+   remnantAction_ = viewMenu->addAction (T ("Re&mnant line"), this, [this] (bool on) { setRemnantCut (on); });
+   remnantAction_->setCheckable (true);
+   remnantAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+R")));
+   heatAction_ = viewMenu->addAction (T ("&Heat map in the simulation"), this, [this] (bool on) {
+      view_->setHeatVisible (on);
+      QSettings ().setValue (QStringLiteral ("simulacion/calor"), on);
+   });
+   heatAction_->setCheckable (true);
+   heatAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+H")));
+   heatAction_->setChecked (QSettings ().value (QStringLiteral ("simulacion/calor"), false).toBool ());
+   view_->setHeatVisible (heatAction_->isChecked ());
+   compareAction_ = viewMenu->addAction (T ("Com&pare machines…"), this, [this] {
+      if (layout_.items ().empty ()) {
+         statusBar ()->showMessage (T ("There are no parts on the sheet"), 4000);
+         return;
+      }
+      QApplication::setOverrideCursor (Qt::WaitCursor);
+      std::vector<MachineResult> results = compareMachines ();
+      QApplication::restoreOverrideCursor ();
+      MachineCompareDialog dialog (std::move (results), this);
+      if (dialog.exec () == QDialog::Accepted && dialog.chosen ()) {
+         MachineProfile m = dialog.chosen ()->machine;
+         m.params.leadIn = MachineDialog::presets ().empty () ? m.params.leadIn : [&] {
+            for (const MachineProfile &p : MachineDialog::presets ()) {
+               if (p.name == m.name) {
+                  return p.params.leadIn; // the clamp to the spacing was for the comparison only
+               }
+            }
+            return m.params.leadIn;
+         }();
+         setMachine (m);
+         statusBar ()->showMessage (T ("Machine: %1").arg (m.name), 5000);
+      }
+   });
+   compareAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+M")));
+   commonAction_ = viewMenu->addAction (T ("&Common-line cutting"), this, [this] (bool on) {
+      const double kerf = machine_.params.kerf;
+      if (on && std::abs (spacing_->value () - kerf) > 0.005 && !job_) {
+         // Shared edges need the parts one kerf apart: offer to set it and nest again.
+         QMessageBox ask (QMessageBox::Question, T ("Common-line cutting"),
+                          T ("To cut on a common line, the parts must be exactly one kerf apart (%1 mm): so the "
+                             "cut of one is the edge of its neighbour.\n\nSet the gap between parts to %1 mm%2?")
+                                .arg (number (kerf, 2))
+                                .arg (manualMode_ ? QString () : T (" and nest again")),
+                          QMessageBox::NoButton, this);
+         QPushButton *yes = ask.addButton (T ("Yes, adjust"), QMessageBox::AcceptRole);
+         ask.addButton (T ("Keep the gap"), QMessageBox::RejectRole);
+         ask.exec ();
+         if (ask.clickedButton () == yes) {
+            spacing_->setValue (kerf);
+            setCommonLine (true);
+            if (!manualMode_) {
+               onNestClicked ();
+            }
+            return;
+         }
+      }
+      setCommonLine (on);
+   });
+   commonAction_->setCheckable (true);
+   commonAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+L")));
+   markAction_ = viewMenu->addAction (T ("&Engrave each part’s number"), this, [this] (bool on) { setMarkNumbers (on); });
+   markAction_->setCheckable (true);
+   markAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+G")));
+   markBends_ = QSettings ().value (QStringLiteral ("corte/plegado"), true).toBool ();
+   markBendsAction_ = viewMenu->addAction (T ("Engrave the &bend lines"), this, [this] (bool on) {
+      markBends_ = on;
+      QSettings ().setValue (QStringLiteral ("corte/plegado"), on);
+      updateCutPanel ();
+      view_->refresh ();
+   });
+   markBendsAction_->setCheckable (true);
+   markBendsAction_->setChecked (markBends_);
+   markBendsAction_->setToolTip (T ("The bend and marking lines of the parts (from the layers of the DXF) are engraved "
+                                    "before cutting, for the press brake"));
+   simAction_ = viewMenu->addAction (T ("&Simulate the cut"), this, [this] { simBar_->isVisible () ? stopSimulation () : startSimulation (); });
+   simAction_->setShortcut (QKeySequence (Qt::Key_F6));
+   machineAction_ = viewMenu->addAction (T ("Cutting machine…"), this, &MainWindow::onMachineSettings);
+   viewMenu->addSeparator ();
+   paletteAction_ = viewMenu->addAction (T ("&Find a command…"), this, &MainWindow::showCommandPalette);
+   paletteAction_->setShortcuts ({QKeySequence (QStringLiteral ("Ctrl+K")), QKeySequence (QStringLiteral ("Ctrl+Shift+P"))});
+   viewMenu->addSeparator ();
+   darkAction_ = viewMenu->addAction (T ("&Dark theme"), this, [this] { setTheme (Theme::Mode::Dark); });
+   lightAction_ = viewMenu->addAction (T ("&Light theme"), this, [this] { setTheme (Theme::Mode::Light); });
+   auto *themes = new QActionGroup (this);
+   for (QAction *a : {darkAction_, lightAction_}) {
+      a->setCheckable (true);
+      themes->addAction (a);
+   }
+   themeAction_ = new QAction (this);
+   connect (themeAction_, &QAction::triggered, this, [this] { setTheme (Theme::isDark () ? Theme::Mode::Light : Theme::Mode::Dark); });
+
+   // Icons (also shown in the menus), short texts for the ribbon and what each one does.
+   struct Look {
+      QAction *action;
+      const char *icon;
+      const char *shortText;
+      const char *tip;
+   };
+   const Look looks[] = {
+      {openAction_, "open", "Open", "Opens a project (.nestalis) or imports parts from SVG or DXF files"},
+      {saveAction_, "save", "Save list", "Saves the part list, with its quantities, in an SVG"},
+      {newAction_, "new", "New", "Starts an empty project"},
+      {saveProjectAction_, "save", "Save", "Saves the whole project: parts, sheet, placement and machine (.nestalis)"},
+      {saveAsAction_, "save", "As…", "Saves the project under another name"},
+      {exportAction_, "export", "SVG…", "Saves the sheets with the placed parts as SVG, in mm"},
+      {dxfAction_, "export", "DXF…", "Saves the sheets as a DXF drawing for any CAD program"},
+      {gcodeAction_, "code", "G-code…", "Cutting program for the machine"},
+      {csvAction_, "doc", "CSV", "The part list with sizes, weight and costs, to open in Excel"},
+      {labelsPdfAction_, "barcode", "Labels", "Adhesive labels with a barcode to identify each cut part"},
+      {workshopAction_, "workshop", "Shop", "PDF for the operator: each sheet drawn with the numbered parts, pierces, remnant and "
+                                              "check boxes"},
+      {quoteAction_, "doc", "Quote", "Material and machine cost, price per part and PDF for the customer"},
+      {undoAction_, "undo", "Undo", "Undoes the last change, on the sheet or in the part list"},
+      {redoAction_, "redo", "Redo", "Redoes what was undone"},
+      {drawAction_, "draw", "Draw", "Draws a new part in the editor"},
+      {clearAction_, "trash", "Clear list", "Removes all the parts from the list"},
+      {nestAction_, "play", "Nest", "Places the parts automatically, making the most of the sheet"},
+      {autoAction_, "parts", "Automatic", "The program places the parts"},
+      {fillAction_, "fill", "Fill", "Fills the free space of the sheet (the one of the part selected in the view, or the "
+                                        "last one) with copies of the part selected in the list"},
+      {manualAction_, "target", "Manual", "You place the parts: drag them from the list onto the sheet"},
+      {compareSheetsAction_, "formats", "Formats", "Nests the job on every commercial format and on what the stock has of its "
+                                                  "material, and compares sheets, utilisation and the cost of the material"},
+      {clearSheetsAction_, "unnest", "Clear sheets", "Takes every part off the sheets and leaves one empty sheet; the part list "
+                                                      "stays as it is (Ctrl+Z brings the parts back)"},
+      {fitAction_, "fit", "Fit", "Frames all the sheets"},
+      {labelsAction_, "tag", "Names", "Writes each part’s name on it"},
+      {heatAction_, "heat", "Heat", "Heat map in the simulation: where the sheet heats up according to the cutting order"},
+      {compareAction_, "compare", "Compare", "Time and cost of this job on each machine of the list, to choose the best one"},
+      {commonAction_, "common", "Common line", "Edges shared by two parts are cut only once: less time and fewer pierces and less heat"},
+      {markAction_, "engrave", "Engrave", "Engraves each part’s number (the one on the shop sheet and labels) before cutting it"},
+      {remnantAction_, "remnant", "Remnant", "Separates the reusable leftover of each sheet with a straight cut and marks it in the view"},
+      {paletteAction_, "search", "Find", "Finds any command by its name and runs it (Ctrl+K)"},
+      {libraryAction_, "library", "Library", "Typical parts made to measure: flanges, washers, base plates, gears, brackets, gussets…"},
+      {textAction_, "text", "Text", "Turns a text into parts: one per letter, or a plate with the text cut out"},
+      {imageAction_, "image", "Image", "Traces the outline of an image (logo, drawing) and turns it into parts"},
+      {dimsAction_, "dims", "Dimensions", "Dimensions of the selected part: width, height, X/Y position on the sheet and Ø of "
+                                     "the holes"},
+      {measureAction_, "ruler", "Measure", "Measures distances between corners and edges of parts and sheets (M; Esc to leave)"},
+      {routeAction_, "route", "Path", "Cutting path, travel moves and pierces"},
+      {simAction_, "play", "Simulate", "Plays the cut with the machine over the sheets"},
+      {machineAction_, "machine", "Machine…", "Speeds, piercing, lead-in and machine cost"},
+   };
+   for (const Look &l : looks) {
+      Ribbon::setIcon (l.action, QLatin1String (l.icon));
+      l.action->setIconText (T (l.shortText));
+      l.action->setToolTip (T (l.tip));
+   }
+   updateThemeAction ();
+}
+
+void MainWindow::updateThemeAction ()
+{
+   const bool dark = Theme::isDark ();
+   themeAction_->setText (dark ? T ("Light theme") : T ("Dark theme"));
+   themeAction_->setIconText (dark ? T ("Light") : T ("Dark"));
+   themeAction_->setToolTip (dark ? T ("Switch to the light theme") : T ("Switch to the dark theme"));
+   Ribbon::setIcon (themeAction_, QLatin1String (dark ? "sun" : "moon"));
+}
+
+Ribbon *MainWindow::buildRibbon ()
+{
+   // Groups in the order of the work: file, edit, parts, placement, view, cutting.
+   auto *r = new Ribbon;
+   r->beginGroup (T ("File"));
+   r->addLarge (openAction_);
+   auto *exportMenu = new QMenu (r);
+   exportMenu->addAction (exportAction_);
+   exportMenu->addAction (dxfAction_);
+   exportMenu->addSeparator ();
+   exportMenu->addAction (gcodeAction_);
+   exportMenu->addAction (quoteAction_);
+   exportMenu->addAction (workshopAction_);
+   exportMenu->addAction (labelsPdfAction_);
+   exportMenu->addAction (csvAction_);
+   exportMenu->addSeparator ();
+   exportMenu->addAction (saveAction_);
+   r->addLargeMenu (T ("Export"), QStringLiteral ("export"), T ("Result in SVG or DXF, G-code, documents and part list"), exportMenu);
+   r->addLarge (saveProjectAction_);
+   r->addSmall ({newAction_, saveAsAction_, jobInfoAction_});
+
+   r->beginGroup (T ("Edit"));
+   r->addSmall ({undoAction_, redoAction_});
+
+   r->beginGroup (T ("Parts"));
+   r->addLarge (drawAction_);
+   r->addLarge (libraryAction_);
+   r->addSmall ({textAction_, imageAction_});
+   r->addSmall ({clearAction_});
+
+   r->beginGroup (T ("Placement"));
+   r->addAccent (nestAction_);
+   r->addSmall ({autoAction_, manualAction_, fillAction_});
+   r->addSmall ({compareSheetsAction_, clearSheetsAction_});
+
+   r->beginGroup (T ("View"));
+   r->addSmall ({fitAction_, labelsAction_, routeAction_});
+   r->addSmall ({dimsAction_, heatAction_, measureAction_});
+
+   r->beginGroup (T ("Cut"));
+   r->addLarge (simAction_);
+   r->addLarge (sendAction_);
+   r->addSmall ({machineAction_, compareAction_, gcodeAction_});
+   r->addSmall ({postAction_, viewerAction_, connectAction_});
+   r->addSmall ({remnantAction_, markAction_, commonAction_});
+
+   // The papers of a job, apart from the machine: for the office and the workshop.
+   r->beginGroup (T ("Documents"));
+   r->addLarge (quoteAction_);
+   r->addLarge (workshopAction_);
+   r->addSmall ({labelsPdfAction_, csvAction_, logAction_});
+
+   r->addStretch ();
+   r->beginGroup (T ("Help"));
+   if (shortcutsAction_) {
+      r->addSmall ({paletteAction_, shortcutsAction_, languageAction_});
+   } else {
+      r->addSmall ({paletteAction_, languageAction_});
+   }
+   r->beginGroup (T ("Theme"));
+   r->addLarge (themeAction_);
+   return r;
+}
+
+// ==================================================================================== parts
+
+int MainWindow::totalCopies () const
+{
+   int n = 0;
+   for (const auto &p : parts_) {
+      n += p.copies;
+   }
+   return n;
+}
+
+int MainWindow::selectedRow () const
+{
+   const int row = table_->currentRow ();
+   return (row >= 0 && row < static_cast<int> (parts_.size ()) && table_->selectionModel ()->hasSelection ()) ? row : -1;
+}
+
+void MainWindow::addParts (std::vector<Part> parts, const QString &sourceName)
+{
+   int added = 0;
+   for (auto &p : parts) {
+      if (p.shape.IsPolygonEmpty ()) {
+         continue;
+      }
+      if (p.id.empty ()) {
+         p.id = T ("Part %1").arg (parts_.size () + 1).toStdString ();
+      }
+      // As many as the quantity box takes (a damaged file may ask for millions).
+      p.copies = std::clamp (p.copies, 1, 9999);
+      parts_.push_back (std::move (p));
+      ++added;
+   }
+   refreshParts ();
+   statusBar ()->showMessage (T ("%1: %2 parts added to the list").arg (sourceName).arg (added), 6000);
+}
+
+bool MainWindow::loadSvgFile (const QString &path)
+{
+   if (path.endsWith (QLatin1String (".nestalis"), Qt::CaseInsensitive)) {
+      return openProject (path);
+   }
+   if (isCncProgram (path)) {
+      return openProgram (path); // a machine program: to the viewer, not to the parts
+   }
+   if (QFileInfo::exists (path)) {
+      addRecent (path);
+   }
+   if (path.endsWith (QLatin1String (".csv"), Qt::CaseInsensitive) || path.endsWith (QLatin1String (".tsv"), Qt::CaseInsensitive)) {
+      return loadPartList (path);
+   }
+   if (path.endsWith (QLatin1String (".dxf"), Qt::CaseInsensitive)) {
+      const DxfImportResult r = DxfImport::fromFile (QFile::encodeName (path).toStdString (), QFileInfo (path).completeBaseName ().toStdString ());
+      if (!r.error.empty ()) {
+         QMessageBox::warning (this, T ("Nestalis"), T ("Could not read the file:\n%1").arg (path));
+         return false;
+      }
+      if (r.parts.empty ()) {
+         QMessageBox::information (this, T ("Nestalis"),
+                                   T ("The DXF has no recognisable closed contours:\n%1%2")
+                                         .arg (path, r.openContours > 0 ? T ("\n\n%1 open contours.").arg (r.openContours) : QString ()));
+         return false;
+      }
+      std::vector<Part> parts = r.parts;
+      addParts (std::move (parts), QFileInfo (path).fileName ());
+      QStringList notes;
+      if (r.unitToMm != 1.0) {
+         notes << T ("drawing units × %1 → mm").arg (r.unitToMm);
+      }
+      if (r.openContours > 0) {
+         notes << T ("%1 open contours ignored").arg (r.openContours);
+      }
+      if (r.blocks > 0) {
+         notes << T ("%1 blocks ignored (explode them in the CAD)").arg (r.blocks);
+      }
+      if (r.markLines > 0) {
+         notes << T ("%1 bend or marking lines, to engrave").arg (r.markLines);
+      }
+      if (r.strayMarks > 0) {
+         notes << T ("%1 bend lines outside any part ignored").arg (r.strayMarks);
+      }
+      if (!notes.isEmpty ()) {
+         statusBar ()->showMessage (QFileInfo (path).fileName () + T (": ") + notes.join (T (" · ")), 10000);
+      }
+      return true;
+   }
+   std::vector<Part> parts;
+   QString error;
+   if (!PartIo::readFile (path, parts, &error)) {
+      QMessageBox::warning (this, T ("Nestalis"), T ("Could not read the file:\n%1\n\n%2").arg (path, error));
+      return false;
+   }
+   if (parts.empty ()) {
+      QMessageBox::information (this, T ("Nestalis"), T ("The file has no recognisable closed parts:\n%1").arg (path));
+      return false;
+   }
+   addParts (std::move (parts), QFileInfo (path).fileName ());
+   return true;
+}
+
+void MainWindow::loadDemo (int multiplier)
+{
+   QFile file (QStringLiteral (":/examples/01 Assorted parts.svg")); // the same parts as the first example
+   if (!file.open (QIODevice::ReadOnly)) {
+      return;
+   }
+   std::vector<Part> parts = PartIo::fromSvg (file.readAll ());
+   for (auto &p : parts) {
+      p.copies *= std::max (1, multiplier);
+   }
+   addParts (std::move (parts), T ("Example"));
+}
+
+void MainWindow::onOpenSvg ()
+{
+   // Where it was last time; the first time, the examples.
+   const QString last = QSettings ().value (QStringLiteral ("abrir/carpeta")).toString ();
+   openFrom (!last.isEmpty () && QFileInfo (last).isDir () ? last : examplesFolder ());
+}
+
+QString MainWindow::examplesFolder ()
+{
+   // The examples travel inside the program and are copied, the first time, where anyone can
+   // find them and open them like any other file. One deleted comes back next time. A newer
+   // program brings newer examples: a copy is brought up to date unless the user changed it
+   // (its fingerprint is not the one copied).
+   const QString dir = QDir (QStandardPaths::writableLocation (QStandardPaths::DocumentsLocation)).filePath (T ("Nestalis/Examples"));
+   QDir ().mkpath (dir);
+   // Copies made before the fingerprints were kept: these were the examples then.
+   static const QHash<QString, QByteArray> earlier {{QStringLiteral ("03 Parts from a CAD drawing.dxf"), QByteArrayLiteral ("0bf60123bc55317664b4eafeda8017c8dd530737")}};
+   auto fingerprint = [] (const QString &path) {
+      QFile f (path);
+      return f.open (QIODevice::ReadOnly) ? QCryptographicHash::hash (f.readAll (), QCryptographicHash::Sha1).toHex () : QByteArray ();
+   };
+   QSettings settings;
+   const QDir resources (QStringLiteral (":/examples"));
+   for (const QString &name : resources.entryList (QDir::Files)) {
+      const QString target = QDir (dir).filePath (name);
+      const QByteArray bundled = fingerprint (resources.filePath (name));
+      const QString key = QStringLiteral ("ejemplos/") + QString::fromLatin1 (QCryptographicHash::hash (name.toUtf8 (), QCryptographicHash::Md5).toHex ());
+      bool copy = !QFileInfo::exists (target);
+      if (!copy) {
+         const QByteArray there = fingerprint (target);
+         if (there != bundled && (there == settings.value (key).toByteArray () || there == earlier.value (name))) {
+            copy = QFile::remove (target); // ours, from an older version: brought up to date
+         } else if (there == bundled) {
+            settings.setValue (key, bundled);
+         }
+      }
+      if (copy && QFile::copy (resources.filePath (name), target)) {
+         QFile::setPermissions (target, QFile::permissions (target) | QFileDevice::WriteOwner | QFileDevice::WriteUser);
+         settings.setValue (key, bundled);
+      }
+   }
+   return dir;
+}
+
+void MainWindow::openFrom (const QString &folder)
+{
+   if (job_) {
+      return;
+   }
+   const QStringList paths = QFileDialog::getOpenFileNames (
+         this, T ("Open project or parts"), folder,
+         T ("Projects and drawings (*.nestalis *.svg *.dxf *.csv);;Nestalis projects "
+            "(*.nestalis);;SVG (*.svg);;DXF (*.dxf);;Part lists (*.csv *.tsv);;CNC programs, to "
+            "the viewer (*.nc *.gcode *.gc *.ngc *.tap *.mpf *.cnc *.iso *.plt *.hpgl);;All files "
+            "(*)"));
+   if (!paths.isEmpty ()) {
+      QSettings ().setValue (QStringLiteral ("abrir/carpeta"), QFileInfo (paths.front ()).absolutePath ());
+   }
+   for (const QString &path : paths) {
+      loadSvgFile (path);
+   }
+}
+
+void MainWindow::onDrawPart ()
+{
+   if (job_) {
+      return;
+   }
+   PartEditor editor (this);
+   editor.setDefaultName (T ("Part %1").arg (parts_.size () + 1));
+   if (editor.exec () != QDialog::Accepted) {
+      return;
+   }
+   addParts ({editor.part ()}, T ("Drawing"));
+   table_->selectRow (static_cast<int> (parts_.size ()) - 1);
+}
+
+bool MainWindow::loadPartList (const QString &path, QStringList *problems)
+{
+   if (job_) {
+      return false;
+   }
+   // With `problems`, nothing is asked on screen (the command line uses it too).
+   auto tell = [&] (const QString &text) {
+      if (problems) {
+         *problems = QStringList {text};
+      } else {
+         QMessageBox::information (this, T ("Nestalis"), text);
+      }
+   };
+   QFile file (path);
+   if (!file.open (QIODevice::ReadOnly)) {
+      tell (T ("Could not read the file:\n%1").arg (path));
+      return false;
+   }
+   const QByteArray bytes = file.readAll ();
+   // UTF-8, or the ANSI code page of an old Excel.
+   QString text = QString::fromUtf8 (bytes);
+   if (text.contains (QChar::ReplacementCharacter)) {
+      text = QString::fromLatin1 (bytes);
+   }
+   if (text.startsWith (QChar (0xFEFF))) {
+      text.remove (0, 1);
+   }
+   // Each line with its number in the file, for the messages; no blank lines nor "#" notes.
+   QStringList lines;
+   std::vector<int> lineNumbers;
+   {
+      const QStringList all = text.split (QRegularExpression (QStringLiteral ("\r\n|\n|\r")));
+      for (int i = 0; i < all.size (); ++i) {
+         if (!all[i].trimmed ().isEmpty () && !all[i].trimmed ().startsWith (QLatin1Char ('#'))) {
+            lines << all[i];
+            lineNumbers.push_back (i + 1);
+         }
+      }
+   }
+   if (lines.isEmpty ()) {
+      tell (T ("The list is empty:\n%1").arg (path));
+      return false;
+   }
+   // The separator the first line uses most: ";" (Excel in Spanish), tab or ",".
+   QChar sep = QLatin1Char (';');
+   int best = -1;
+   for (const QChar c : {QChar (';'), QChar ('\t'), QChar (',')}) {
+      if (lines.front ().count (c) > best) {
+         best = lines.front ().count (c);
+         sep = c;
+      }
+   }
+   auto cells = [&] (const QString &line) {
+      QStringList out;
+      for (QString c : line.split (sep)) {
+         c = c.trimmed ();
+         if (c.size () >= 2 && c.startsWith (QLatin1Char ('"')) && c.endsWith (QLatin1Char ('"'))) {
+            c = c.mid (1, c.size () - 2).replace (QStringLiteral ("\"\""), QStringLiteral ("\""));
+         }
+         out << c;
+      }
+      return out;
+   };
+   auto quantity = [] (const QString &c, bool *ok) {
+      QString n = c;
+      n.remove (QRegularExpression (QStringLiteral ("\\s|uds?\\.?|pcs?|stk\\.?|x$"), QRegularExpression::CaseInsensitiveOption));
+      return n.toInt (ok);
+   };
+   // Columns: by the names of a header line (in any of the languages), or file, quantity, name.
+   int fileCol = 0, qtyCol = 1, nameCol = 2, fillerCol = -1;
+   {
+      const QStringList head = cells (lines.front ());
+      bool numeric = false;
+      if (head.size () > 1) {
+         quantity (head[1], &numeric);
+      }
+      if (!numeric) {
+         int f = -1, q = -1, n = -1, r = -1;
+         for (int i = 0; i < head.size (); ++i) {
+            const QString h = head[i].toLower ();
+            static const QRegularExpression fileWords (QStringLiteral ("archivo|fichero|file|datei|fichier|plano|dibujo|drawing|zeichnung|dessin|文件|图纸"));
+            static const QRegularExpression qtyWords (QStringLiteral ("cant|qty|quant|menge|anzahl|stück|nombre de|数量|件数|uds|pcs"));
+            static const QRegularExpression nameWords (QStringLiteral ("nombre|name|nom|bezeichnung|pieza|part|teil|pièce|名称|零件"));
+            static const QRegularExpression fillerWords (QStringLiteral ("relleno|filler|füll|fuell|remplissage|填充"));
+            if (f < 0 && fileWords.match (h).hasMatch ()) {
+               f = i;
+            } else if (q < 0 && qtyWords.match (h).hasMatch ()) {
+               q = i;
+            } else if (r < 0 && fillerWords.match (h).hasMatch ()) {
+               r = i;
+            } else if (n < 0 && nameWords.match (h).hasMatch ()) {
+               n = i;
+            }
+         }
+         fileCol = f >= 0 ? f : 0;
+         qtyCol = q >= 0 ? q : (f >= 0 ? -1 : 1);
+         nameCol = n;
+         fillerCol = r;
+         lines.removeFirst ();
+         lineNumbers.erase (lineNumbers.begin ());
+      }
+   }
+   const QDir dir = QFileInfo (path).absoluteDir ();
+   QStringList problemList;
+   std::vector<Part> all;
+   for (int index = 0; index < lines.size (); ++index) {
+      const int row = lineNumbers[static_cast<size_t> (index)];
+      const QStringList c = cells (lines[index]);
+      const QString fileName = fileCol < c.size () ? c[fileCol] : QString ();
+      if (fileName.isEmpty ()) {
+         continue;
+      }
+      int qty = 1;
+      if (qtyCol >= 0 && qtyCol < c.size () && !c[qtyCol].isEmpty ()) {
+         bool ok = false;
+         qty = quantity (c[qtyCol], &ok);
+         if (!ok || qty < 1) {
+            problemList << T ("line %1: “%2” is not a quantity").arg (row).arg (c[qtyCol]);
+            continue;
+         }
+      }
+      QString file = QDir::isAbsolutePath (fileName) ? fileName : dir.filePath (fileName);
+      if (!QFileInfo::exists (file) && QFileInfo (file).suffix ().isEmpty ()) {
+         // "soporte" for soporte.dxf or soporte.svg
+         for (const char *ext : {".dxf", ".DXF", ".svg", ".SVG"}) {
+            if (QFileInfo::exists (file + QLatin1String (ext))) {
+               file += QLatin1String (ext);
+               break;
+            }
+         }
+      }
+      if (!QFileInfo::exists (file)) {
+         problemList << T ("line %1: “%2” cannot be found").arg (row).arg (fileName);
+         continue;
+      }
+      std::vector<Part> parts;
+      if (file.endsWith (QLatin1String (".dxf"), Qt::CaseInsensitive)) {
+         const DxfImportResult r = DxfImport::fromFile (QFile::encodeName (file).toStdString (), QFileInfo (file).completeBaseName ().toStdString ());
+         parts = r.parts;
+      } else {
+         QString error;
+         PartIo::readFile (file, parts, &error);
+      }
+      if (parts.empty ()) {
+         problemList << T ("line %1: “%2” has no closed parts").arg (row).arg (fileName);
+         continue;
+      }
+      const QString name = nameCol >= 0 && nameCol < c.size () ? c[nameCol] : QString ();
+      // Filler column: anything but empty, 0 or "no" in any language marks a filler part.
+      static const QRegularExpression no (QStringLiteral ("^(0|no?|nein|non|false|falso|faux|否)$"), QRegularExpression::CaseInsensitiveOption);
+      const QString fillerCell = fillerCol >= 0 && fillerCol < c.size () ? c[fillerCol].trimmed () : QString ();
+      const bool filler = !fillerCell.isEmpty () && !no.match (fillerCell).hasMatch ();
+      for (size_t k = 0; k < parts.size (); ++k) {
+         Part &p = parts[k];
+         p.filler = p.filler || filler;
+         // One part: the list gives its quantity. Several (a drawing of an assembly): each its own, times the list's.
+         p.copies = parts.size () == 1 ? qty : std::max (1, p.copies) * qty;
+         if (!name.isEmpty ()) {
+            p.id = (parts.size () == 1 ? name : QStringLiteral ("%1 %2").arg (name).arg (k + 1)).toStdString ();
+         }
+         all.push_back (std::move (p));
+      }
+   }
+   if (QFileInfo::exists (path)) {
+      addRecent (path);
+   }
+   const bool any = !all.empty ();
+   if (any) {
+      addParts (std::move (all), QFileInfo (path).fileName ());
+   }
+   if (problems) {
+      *problems = problemList;
+   } else if (!problemList.isEmpty ()) {
+      QMessageBox::warning (this, T ("Nestalis"),
+                            T ("Some lines of the list could not be loaded:\n\n%1").arg (problemList.mid (0, 15).join (QLatin1Char ('\n'))
+                                                                                                   + (problemList.size () > 15 ? T ("\n…") : QString ())));
+   } else if (!any) {
+      QMessageBox::information (this, T ("Nestalis"), T ("The list is empty:\n%1").arg (path));
+   }
+   return any;
+}
+
+void MainWindow::multiplyQuantities (int factor)
+{
+   if (job_ || factor < 1 || parts_.empty ()) {
+      return;
+   }
+   for (Part &p : parts_) {
+      p.copies *= factor;
+   }
+   refreshParts ();
+   statusBar ()->showMessage (T ("Quantities multiplied by %1: %2 units in total").arg (factor).arg (totalCopies ()), 6000);
+}
+
+namespace
+{
+/// Lower case and without accents, to search the way people type.
+QString searchable (const QString &text)
+{
+   QString s = text.normalized (QString::NormalizationForm_KD).toLower ();
+   s.remove (QRegularExpression (QStringLiteral ("\\p{Mn}")));
+   return s;
+}
+} // namespace
+
+void MainWindow::applyPartsFilter ()
+{
+   const QStringList words = searchable (partsFilter_->text ()).split (QLatin1Char (' '), Qt::SkipEmptyParts);
+   for (int row = 0; row < table_->rowCount () && row < static_cast<int> (parts_.size ()); ++row) {
+      const QString name = searchable (QString::fromStdString (parts_[static_cast<size_t> (row)].id));
+      bool show = true;
+      for (const QString &w : words) {
+         show = show && name.contains (w);
+      }
+      table_->setRowHidden (row, !show);
+   }
+}
+
+void MainWindow::setPartsFilter (const QString &text)
+{
+   partsFilter_->setText (text);
+   applyPartsFilter ();
+}
+
+int MainWindow::visibleParts () const
+{
+   int n = 0;
+   for (int row = 0; row < table_->rowCount (); ++row) {
+      n += !table_->isRowHidden (row);
+   }
+   return n;
+}
+
+int MainWindow::addMirroredPart (int row)
+{
+   if (row < 0 || row >= static_cast<int> (parts_.size ()) || job_) {
+      return -1;
+   }
+   Part mirrored = parts_[static_cast<size_t> (row)];
+   // Reflected across a vertical line through its middle; each ring turned round so that the
+   // outline and the holes keep their direction.
+   i64 minX = std::numeric_limits<i64>::max (), maxX = std::numeric_limits<i64>::lowest ();
+   for (const Point &p : mirrored.shape.outer) {
+      minX = std::min (minX, p.x);
+      maxX = std::max (maxX, p.x);
+   }
+   auto flip = [&] (Ring &ring) {
+      for (Point &p : ring) {
+         p.x = minX + maxX - p.x;
+      }
+      std::reverse (ring.begin (), ring.end ());
+   };
+   flip (mirrored.shape.outer);
+   for (Ring &hole : mirrored.shape.holes) {
+      flip (hole);
+   }
+   for (Ring &m : mirrored.marks) {
+      for (Point &p : m) {
+         p.x = minX + maxX - p.x; // bend lines are not rings with a direction: only reflected
+      }
+   }
+   // A name of its own: "soporte (espejo)", "soporte (espejo) 2"…
+   const QString base = T ("%1 (mirror)").arg (QString::fromStdString (parts_[static_cast<size_t> (row)].id));
+   QString name = base;
+   for (int n = 2; std::any_of (parts_.begin (), parts_.end (), [&] (const Part &p) { return QString::fromStdString (p.id) == name; }); ++n) {
+      name = QStringLiteral ("%1 %2").arg (base).arg (n);
+   }
+   mirrored.id = name.toStdString ();
+   parts_.push_back (std::move (mirrored));
+   refreshParts ();
+   const int added = static_cast<int> (parts_.size ()) - 1;
+   table_->selectRow (added);
+   statusBar ()->showMessage (T ("“%1” added to the list").arg (name), 6000);
+   return added;
+}
+
+void MainWindow::editPart (int row)
+{
+   if (job_ || row < 0 || row >= static_cast<int> (parts_.size ())) {
+      return;
+   }
+   PartEditor editor (this);
+   editor.setPart (parts_[static_cast<size_t> (row)]);
+   if (editor.exec () != QDialog::Accepted) {
+      return;
+   }
+   // The editor draws the outline and the holes; what it does not show stays: the turning
+   // rule, the filler mark and the bend lines (moved with the outline if it moved).
+   const Part old = parts_[static_cast<size_t> (row)];
+   Part edited = editor.part ();
+   edited.rotations = old.rotations;
+   edited.filler = old.filler;
+   if (!old.marks.empty () && !old.shape.outer.empty () && !edited.shape.outer.empty ()) {
+      const Box before = Geometry::boundingBox (old.shape.outer), after = Geometry::boundingBox (edited.shape.outer);
+      edited.marks = old.marks;
+      for (Ring &m : edited.marks) {
+         for (Point &p : m) {
+            p.x += after.min_x - before.min_x;
+            p.y += after.min_y - before.min_y;
+         }
+      }
+   }
+   parts_[static_cast<size_t> (row)] = std::move (edited);
+   refreshParts ();
+   table_->selectRow (row);
+}
+
+void MainWindow::onRemoveSelected ()
+{
+   const int row = selectedRow ();
+   if (job_ || row < 0) {
+      return;
+   }
+   parts_.erase (parts_.begin () + row);
+   refreshParts ();
+}
+
+void MainWindow::onClearParts ()
+{
+   if (job_ || parts_.empty ()) {
+      return;
+   }
+   if (QMessageBox::question (this, T ("Clear list"), T ("Remove the %1 parts from the list?\nWhat is already placed on the sheet is not touched.").arg (parts_.size ()))
+       != QMessageBox::Yes) {
+      return;
+   }
+   parts_.clear ();
+   refreshParts ();
+}
+
+void MainWindow::onSaveParts ()
+{
+   if (parts_.empty ()) {
+      statusBar ()->showMessage (T ("There are no parts to save"), 4000);
+      return;
+   }
+   const QString path = QFileDialog::getSaveFileName (this, T ("Save part list"), T ("parts.svg"), T ("SVG drawing (*.svg)"));
+   if (path.isEmpty ()) {
+      return;
+   }
+   if (saveParts (path)) {
+      statusBar ()->showMessage (T ("List saved in %1").arg (path), 6000);
+   } else {
+      QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+   }
+}
+
+bool MainWindow::saveParts (const QString &path) const
+{
+   return PartIo::writeFile (path, parts_);
+}
+
+void MainWindow::onPlaceSelected ()
+{
+   const int row = selectedRow ();
+   if (row < 0) {
+      statusBar ()->showMessage (T ("Select a part from the list first"), 5000);
+      return;
+   }
+   if (!manualMode_) {
+      setManualMode (true);
+   }
+   view_->placePart (parts_[static_cast<size_t> (row)]);
+}
+
+std::vector<double> MainWindow::allowedRotations () const
+{
+   switch (rotations_->currentIndex ()) {
+      case 0:
+         return {0.0};
+      case 1:
+         return {0.0, 180.0};
+      case 3:
+         return {0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0};
+      default:
+         return {0.0, 90.0, 180.0, 270.0};
+   }
+}
+
+int MainWindow::fillSheet (int row, int sheet)
+{
+   if (job_ || row < 0 || row >= static_cast<int> (parts_.size ())) {
+      if (row < 0) {
+         statusBar ()->showMessage (T ("Select in the list the part to fill with"), 5000);
+      }
+      return 0;
+   }
+   if (!manualMode_) {
+      setManualMode (true); // filling is a manual edit
+   }
+   if (sheet < 0) {
+      const int selected = view_->selectedItem ();
+      sheet = selected >= 0 && selected < static_cast<int> (layout_.items ().size ()) ? layout_.items ()[static_cast<size_t> (selected)].binIndex
+                                                                                       : layout_.sheetCount () - 1;
+   }
+   stopSimulation ();
+   QApplication::setOverrideCursor (Qt::WaitCursor);
+   const Part &part = parts_[static_cast<size_t> (row)];
+   const int index = layout_.ensurePart (part);
+   std::vector<double> turns;
+   for (double d : allowedRotations ()) {
+      if (ManualLayout::turnAllowed (layout_.parts ()[static_cast<size_t> (index)], d)) {
+         turns.push_back (d);
+      }
+   }
+   if (turns.empty ()) {
+      turns.push_back (0.0);
+   }
+   const int added = layout_.fill (index, sheet, turns);
+   QApplication::restoreOverrideCursor ();
+   view_->refresh ();
+   onLayoutEdited ();
+   statusBar ()->showMessage (added > 0 ? T ("Sheet %1 filled with %2 copies of “%3”").arg (sheet + 1).arg (added).arg (QString::fromStdString (part.id))
+                                        : T ("No more copies of “%1” fit on sheet %2").arg (QString::fromStdString (part.id)).arg (sheet + 1),
+                              6000);
+   return added;
+}
+
+QString MainWindow::rotationText (const nestalis::Part &part)
+{
+   if (part.rotations.empty ()) {
+      return QString ();
+   }
+   if (part.rotations.size () == 1) {
+      return T ("no rotation · ");
+   }
+   return T ("↔ rolling · ");
+}
+
+void MainWindow::setPartRotations (int row, const std::vector<double> &angles)
+{
+   if (row < 0 || row >= static_cast<int> (parts_.size ()) || parts_[static_cast<size_t> (row)].rotations == angles) {
+      return;
+   }
+   parts_[static_cast<size_t> (row)].rotations = angles;
+   layout_.setPartRotations (parts_[static_cast<size_t> (row)].id, angles);
+   refreshParts ();
+   table_->selectRow (row);
+   updateResultPanel ();
+   statusBar ()->showMessage (angles.empty ()       ? T ("“%1” turns like the others").arg (QString::fromStdString (parts_[static_cast<size_t> (row)].id))
+                              : angles.size () == 1 ? T ("“%1” always goes as drawn").arg (QString::fromStdString (parts_[static_cast<size_t> (row)].id))
+                                                    : T ("“%1” always goes along the rolling direction (0° or 180°)").arg (QString::fromStdString (parts_[static_cast<size_t> (row)].id)),
+                              5000);
+}
+
+void MainWindow::setPartFiller (int row, bool filler)
+{
+   if (row < 0 || row >= static_cast<int> (parts_.size ()) || parts_[static_cast<size_t> (row)].filler == filler) {
+      return;
+   }
+   parts_[static_cast<size_t> (row)].filler = filler;
+   layout_.setPartFiller (parts_[static_cast<size_t> (row)].id, filler);
+   refreshParts ();
+   table_->selectRow (row);
+   updateResultPanel ();
+   const QString name = QString::fromStdString (parts_[static_cast<size_t> (row)].id);
+   statusBar ()->showMessage (filler ? T ("“%1” is a filler part: it only goes into the space the others leave, up to %2 copies")
+                                             .arg (name)
+                                             .arg (parts_[static_cast<size_t> (row)].copies)
+                                     : T ("“%1” is no longer a filler part: all its copies are placed").arg (name),
+                              6000);
+}
+
+void MainWindow::showPartsMenu (const QPoint &pos)
+{
+   const int row = table_->rowAt (pos.y ());
+   if (row < 0 || job_) {
+      return;
+   }
+   table_->selectRow (row);
+   QMenu menu (this);
+   menu.addAction (Theme::icon (QStringLiteral ("edit")), T ("Edit…"), this, [this, row] { editPart (row); });
+   if (manualMode_) {
+      menu.addAction (Theme::icon (QStringLiteral ("target")), T ("Place on the sheet"), this, &MainWindow::onPlaceSelected);
+      menu.addAction (fillAction_);
+   }
+   menu.addAction (Theme::icon (QStringLiteral ("mirror")), T ("Add the mirror image"), this, [this, row] { addMirroredPart (row); });
+   menu.addAction (Theme::icon (QStringLiteral ("library")), T ("Save in my library"), this, [this, row] {
+      const Part &part = parts_[static_cast<size_t> (row)];
+      if (PartLibrary::addMyPart (part)) {
+         statusBar ()->showMessage (T ("“%1” saved in your library: it is in Library › My parts, for any job")
+                                          .arg (QString::fromStdString (part.id)),
+                                    6000);
+      }
+   });
+   // Which way the part may turn: as the job, along the grain, or as drawn.
+   QMenu *turns = menu.addMenu (Theme::icon (QStringLiteral ("rotate-right")), T ("This part’s rotations"));
+   const std::vector<double> now = parts_[static_cast<size_t> (row)].rotations;
+   const struct {
+      const char *text;
+      const char *tip;
+      std::vector<double> angles;
+   } choices[] = {{"The job’s", "Turns as “Allowed rotations” says", {}},
+                  {"Only 0° and 180° (rolling direction)", "For brushed, polished or grained sheet: the part is not turned across", {0.0, 180.0}},
+                  {"No rotation (as drawn)", "Always in the drawing’s position", {0.0}}};
+   for (const auto &c : choices) {
+      QAction *a = turns->addAction (T (c.text), this, [this, row, angles = c.angles] { setPartRotations (row, angles); });
+      a->setCheckable (true);
+      a->setChecked (now == c.angles);
+      a->setToolTip (T (c.tip));
+   }
+   QAction *filler = menu.addAction (Theme::icon (QStringLiteral ("fill")), T ("Filler part (only in the space left)"), this,
+                                     [this, row] (bool on) { setPartFiller (row, on); });
+   filler->setCheckable (true);
+   filler->setChecked (parts_[static_cast<size_t> (row)].filler);
+   filler->setToolTip (T ("Its copies are nested only into the free space the other parts leave on their sheets, as "
+                          "many as fit: no sheet is opened for them"));
+   menu.setToolTipsVisible (true);
+   menu.addSeparator ();
+   menu.addAction (Theme::icon (QStringLiteral ("remove")), T ("Remove from the list"), this, &MainWindow::onRemoveSelected);
+   menu.exec (table_->viewport ()->mapToGlobal (pos));
+}
+
+void MainWindow::refreshParts ()
+{
+   const int keep = table_->currentRow ();
+   table_->setRowCount (static_cast<int> (parts_.size ()));
+   for (int row = 0; row < static_cast<int> (parts_.size ()); ++row) {
+      const Part &part = parts_[static_cast<size_t> (row)];
+      auto *item = new QTableWidgetItem (partIcon (part, NestView::partColor (row)), QString::fromStdString (part.id));
+      // The turning rule first, so a narrow list still shows it.
+      item->setData (Qt::UserRole, (part.filler ? T ("filler · ") : QString ()) + rotationText (part) + sizeText (part) + T (" mm"));
+      item->setToolTip (QString::fromStdString (part.id)
+                        + (part.rotations.empty ()       ? QString ()
+                           : part.rotations.size () == 1 ? T ("\nAlways goes as drawn (not rotated)")
+                                                         : T ("\nOnly along the rolling direction: 0° or 180°"))
+                        + (part.filler ? T ("\nFiller part: only in the space the others leave, up to this quantity") : QString ())
+                        + (part.marks.empty () ? QString () : T ("\nBend or marking lines to engrave: %1").arg (part.marks.size ())));
+      table_->setItem (row, 0, item);
+
+      auto *spin = new QSpinBox;
+      spin->setRange (1, 9999);
+      spin->setValue (part.copies);
+      connect (spin, QOverload<int>::of (&QSpinBox::valueChanged), this, [this, row] (int value) {
+         if (row < static_cast<int> (parts_.size ())) {
+            parts_[static_cast<size_t> (row)].copies = value;
+            partsSummary_->setText (partsCount (static_cast<int> (parts_.size ()), totalCopies ()));
+            updateResultPanel ();
+         }
+      });
+      table_->setCellWidget (row, 1, spin);
+   }
+   if (keep >= 0 && keep < static_cast<int> (parts_.size ())) {
+      table_->selectRow (keep);
+   } else {
+      table_->clearSelection ();
+   }
+
+   partsStack_->setCurrentIndex (parts_.empty () ? 0 : 1);
+   // The search box, from ten kinds of part on (or while something is being searched).
+   partsFilter_->setVisible (parts_.size () >= 10 || !partsFilter_->text ().isEmpty ());
+   applyPartsFilter ();
+   partsSummary_->setText (parts_.empty () ? T ("What you want to cut")
+                                           : partsCount (static_cast<int> (parts_.size ()), totalCopies ()));
+   updatePartButtons ();
+   updateResultPanel ();
+}
+
+void MainWindow::updatePartButtons ()
+{
+   const bool idle = job_ == nullptr;
+   const bool selected = selectedRow () >= 0;
+   editButton_->setEnabled (idle && selected);
+   removeButton_->setEnabled (idle && selected);
+   placeButton_->setEnabled (idle && selected);
+   placeButton_->setVisible (manualMode_);
+   dragHint_->setVisible (manualMode_ && !parts_.empty ());
+   editAction_->setEnabled (idle && selected);
+   removeAction_->setEnabled (idle && selected);
+   mirrorAction_->setEnabled (idle && selected);
+   if (fillAction_) {
+      fillAction_->setEnabled (idle && selected);
+   }
+   nestButton_->setEnabled (job_ != nullptr || !parts_.empty ());
+}
+
+// ==================================================================================== sheet
+
+Bin MainWindow::currentBin () const
+{
+   const i64 w = toInternal (sheetWidth_->value ()), h = toInternal (sheetHeight_->value ());
+   Bin bin;
+   bin.id = "sheet";
+   bin.boundary.outer = {{0, 0}, {w, 0}, {w, h}, {0, h}, {0, 0}};
+   return bin;
+}
+
+NestConfig MainWindow::currentConfig () const
+{
+   NestConfig config;
+   config.spacing = toInternal (spacing_->value ());
+   config.margin = toInternal (margin_->value ());
+   switch (rotations_->currentIndex ()) {
+      case 0:
+         config.rotations = RotationPolicy::discrete ({0.0});
+         break;
+      case 1:
+         config.rotations = RotationPolicy::discrete ({0.0, 180.0});
+         break;
+      case 3:
+         config.rotations = RotationPolicy::discrete ({0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0});
+         break;
+      default:
+         config.rotations = RotationPolicy::discrete ({0.0, 90.0, 180.0, 270.0});
+         break;
+   }
+   config.timeLimitSec = optimise_->value ();
+   return config;
+}
+
+void MainWindow::syncSheetFormat ()
+{
+   // The format that matches the fields, or "Personalizado".
+   int match = 0;
+   for (int i = 1; i < sheetFormat_->count (); ++i) {
+      const QSizeF size = sheetFormat_->itemData (i).toSizeF ();
+      if (std::abs (size.width () - sheetWidth_->value ()) < 0.5 && std::abs (size.height () - sheetHeight_->value ()) < 0.5) {
+         match = i;
+         break;
+      }
+   }
+   const QSignalBlocker block (sheetFormat_);
+   sheetFormat_->setCurrentIndex (match);
+}
+
+void MainWindow::onSheetChanged (bool resized)
+{
+   syncSheetFormat ();
+   // The layout keeps every part where it is; whatever no longer fits is marked in red.
+   layout_.setBin (currentBin ());
+   layout_.setMargin (toInternal (margin_->value ()));
+   layout_.setSpacing (toInternal (spacing_->value ()));
+   view_->refresh (resized);
+   updateViewHeader ();
+   updateResultPanel ();
+}
+
+QByteArray MainWindow::inputSignature () const
+{
+   QByteArray data;
+   QDataStream out (&data, QIODevice::WriteOnly);
+   for (const Part &p : parts_) {
+      out << QByteArray::fromStdString (p.id) << p.copies << static_cast<quint32> (p.shape.outer.size ());
+      for (const auto &q : p.shape.outer) {
+         out << static_cast<qint64> (q.x) << static_cast<qint64> (q.y);
+      }
+      for (const auto &h : p.shape.holes) {
+         for (const auto &q : h) {
+            out << static_cast<qint64> (q.x) << static_cast<qint64> (q.y);
+         }
+      }
+   }
+   out << sheetWidth_->value () << sheetHeight_->value () << margin_->value () << spacing_->value () << rotations_->currentIndex ();
+   for (const Part &p : parts_) {
+      // Only when there is some, so projects saved before keep their signature.
+      if (p.filler) {
+         out << QByteArray ("filler") << QByteArray::fromStdString (p.id);
+      }
+      if (!p.rotations.empty ()) {
+         out << QByteArray::fromStdString (p.id);
+         for (double a : p.rotations) {
+            out << a;
+         }
+      }
+   }
+   return QCryptographicHash::hash (data, QCryptographicHash::Sha1);
+}
+
+void MainWindow::setSpacing (double mm)
+{
+   spacing_->setValue (mm);
+}
+
+void MainWindow::setSheetSize (double width, double height)
+{
+   sheetWidth_->setValue (width);
+   sheetHeight_->setValue (height);
+}
+
+void MainWindow::setMargin (double mm)
+{
+   margin_->setValue (mm);
+}
+
+double MainWindow::spacing () const
+{
+   return spacing_->value ();
+}
+
+void MainWindow::setOptimiseSeconds (int seconds)
+{
+   optimise_->setValue (seconds);
+}
+
+// ==================================================================================== nesting
+
+void MainWindow::setBusy (bool busy)
+{
+   if (busy) {
+      stopSimulation ();
+   }
+   if (undoButton_) {
+      // job_ is set (or cleared) around this call: update once it has settled.
+      QTimer::singleShot (0, this, &MainWindow::updateUndoActions);
+   }
+   nestButton_->setText (busy ? T ("Stop") : T ("Nest"));
+   if (nestAction_) {
+      nestAction_->setProperty ("busy", busy);
+      nestAction_->setProperty ("ribbonIcon", QLatin1String (busy ? "stop" : "play"));
+      nestAction_->setIconText (busy ? T ("Stop") : T ("Nest"));
+      nestAction_->setText (busy ? T ("&Stop nesting") : T ("&Nest automatically"));
+      nestAction_->setEnabled (true);
+      for (QAction *a : {openAction_, drawAction_, clearAction_}) {
+         a->setEnabled (!busy);
+      }
+   }
+   Theme::setIcon (nestButton_, QLatin1String (busy ? "stop" : "play"), true);
+   nestButton_->setProperty ("busy", busy); // the style sheet turns the button red while running
+   nestButton_->style ()->unpolish (nestButton_);
+   nestButton_->style ()->polish (nestButton_);
+   progress_->setVisible (busy);
+   // While nesting, only "Detener" makes sense: everything the result depends on is frozen.
+   for (QWidget *w : std::initializer_list<QWidget *> {openButton_, drawButton_, partsMore_, table_, sheetCard_, autoTab_, manualTab_,
+                                                       rotations_, optimise_}) {
+      w->setEnabled (!busy);
+   }
+   autoAction_->setEnabled (!busy);
+   manualAction_->setEnabled (!busy);
+   updatePartButtons ();
+}
+
+void MainWindow::onNestClicked ()
+{
+   if (job_) {
+      job_->stop ();
+      nestButton_->setEnabled (false);
+      nestAction_->setEnabled (false);
+      statusBar ()->showMessage (T ("Stopping…"));
+      return;
+   }
+   if (parts_.empty ()) {
+      statusBar ()->showMessage (T ("Add parts to the list first"), 5000);
+      return;
+   }
+   if (editedByHand_ && !layout_.items ().empty ()) {
+      const auto answer = QMessageBox::question (
+            this, T ("Nest"), T ("Automatic nesting will replace the placement you adjusted by hand.\nDo you want to "
+                                   "continue?"),
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+      if (answer != QMessageBox::Yes) {
+         return;
+      }
+   }
+   startNesting ();
+}
+
+void MainWindow::startNesting ()
+{
+   if (job_ || parts_.empty ()) {
+      return;
+   }
+   if (manualMode_) {
+      setManualMode (false); // the result of an automatic nest is shown in automatic mode
+   }
+   firstUsed_ = -1.0;
+   firstBins_ = 0;
+   pendingSignature_ = inputSignature ();
+   job_ = new NestJob (parts_, currentBin (), currentConfig (), this);
+   progress_->setRange (0, std::max (1, totalCopies ()));
+   progress_->setValue (0);
+   progress_->setFormat (T ("%v of %m parts"));
+   connect (job_, &NestJob::progress, this, [this] (int done, int total) {
+      progress_->setMaximum (std::max (1, total));
+      progress_->setValue (done);
+   });
+   connect (job_, &NestJob::improved, this, &MainWindow::onJobImproved);
+   connect (job_, &NestJob::generation, this, [this] (int, int evaluations) {
+      if (optimising_ && job_) {
+         const int limit = static_cast<int> (job_->config ().timeLimitSec);
+         const int elapsed = static_cast<int> (optimiseClock_.elapsed () / 1000);
+         progress_->setRange (0, std::max (1, limit));
+         progress_->setValue (std::min (elapsed, limit));
+         progress_->setFormat (T ("Optimising… %1 of %2 s  ·  %3 tries").arg (elapsed).arg (limit).arg (evaluations));
+      }
+   });
+   connect (job_, &QThread::finished, this, &MainWindow::onJobFinished);
+   optimising_ = false;
+   setBusy (true);
+   statusBar ()->showMessage (T ("Nesting…"));
+   job_->start ();
+}
+
+void MainWindow::applyNest (const Solution &solution, bool fit)
+{
+   layout_.reset (job_->parts (), job_->bin (), job_->config ().spacing, job_->config ().margin, &solution);
+   fromNest_ = true;
+   editedByHand_ = false;
+   nestSignature_ = pendingSignature_;
+   nestCancelled_ = solution.cancelled;
+   view_->refresh (fit);
+   updateViewHeader ();
+   updateResultPanel ();
+}
+
+void MainWindow::onJobImproved (int generation)
+{
+   if (!job_) {
+      return;
+   }
+   const bool first = !optimising_;
+   if (first) {
+      optimising_ = true;
+      optimiseClock_.start ();
+      if (job_->config ().timeLimitSec > 0.0) {
+         progress_->setRange (0, 0);
+         progress_->setFormat (T ("Optimising…"));
+         statusBar ()->showMessage (T ("First nesting ready. Looking for a better one…"));
+      }
+   }
+   const Solution solution = job_->latest ();
+   if (firstUsed_ < 0.0) {
+      firstUsed_ = solution.usedWidth;
+      firstBins_ = solution.binsUsed;
+   }
+   nestNote_ = generation > 0 ? T ("Improved after %1 tries").arg (solution.evaluations) : QString ();
+   applyNest (solution, first);
+}
+
+void MainWindow::onJobFinished ()
+{
+   NestJob *job = job_;
+   if (!job->error ().isEmpty ()) {
+      job_ = nullptr;
+      setBusy (false);
+      QMessageBox::critical (this, T ("Nestalis"), T ("Nesting failed:\n%1").arg (job->error ()));
+      job->deleteLater ();
+      emit nestingFinished ();
+      return;
+   }
+   const Solution solution = job->solution ();
+   const double seconds = job->elapsedMs () / 1000.0;
+   nestNote_ = solution.evaluations > 1
+                     ? T ("Computed in %1 s  ·  %2 tries").arg (QLocale ().toString (seconds, 'f', seconds < 10 ? 2 : 1)).arg (solution.evaluations)
+                     : T ("Computed in %1 s").arg (QLocale ().toString (seconds, 'f', seconds < 10 ? 2 : 1));
+   applyNest (solution, !optimising_);
+   job_ = nullptr;
+   job->deleteLater ();
+   optimising_ = false;
+   setBusy (false);
+   recordState (); // the whole nesting is one step to undo
+   statusBar ()->showMessage (solution.cancelled ? T ("Nesting stopped") : T ("Nesting finished"), 5000);
+   emit nestingFinished ();
+}
+
+// ==================================================================================== modes
+
+void MainWindow::setManualMode (bool on)
+{
+   if (job_) {
+      on = false; // no editing while the nester works
+   }
+   autoTab_->setChecked (!on);
+   manualTab_->setChecked (on);
+   autoAction_->setChecked (!on);
+   manualAction_->setChecked (on);
+   if (on == manualMode_) {
+      return;
+   }
+   manualMode_ = on;
+
+   // Same layout in both modes: manual mode simply makes it editable.
+   modeStack_->setCurrentIndex (on ? 1 : 0);
+   view_->setCollision (collision_->isChecked ());
+   view_->setEditable (on);
+   table_->setDragEnabled (on);
+   updatePartButtons ();
+   updateViewHeader ();
+   updateSelectionTools ();
+   updateResultPanel ();
+   statusBar ()->showMessage (on ? T ("Manual mode: drag parts from the list onto the sheet") : T ("Automatic mode"), 5000);
+}
+
+// ==================================================================================== layout and result
+
+bool MainWindow::hasSolution () const
+{
+   return !layout_.items ().empty ();
+}
+
+void MainWindow::onLayoutEdited ()
+{
+   editedByHand_ = true;
+   updateViewHeader ();
+   updateResultPanel ();
+   updateSelectionTools ();
+}
+
+void MainWindow::updateViewHeader ()
+{
+   const Box box = layout_.sheetBox ();
+   const QString size = T ("%1 × %2 mm").arg (mm ((box.max_x - box.min_x) / kScale), mm ((box.max_y - box.min_y) / kScale));
+   const int sheets = layout_.sheetCount ();
+   const QString sheetsText = sheets == 1 ? T ("1 sheet of %1").arg (size) : T ("%1 sheets of %2").arg (sheets).arg (size);
+
+   if (manualMode_) {
+      viewTitle_->setText (T ("Manual placement"));
+      viewSubtitle_->setText (sheetsText + T ("  ·  drag parts from the list"));
+   } else if (layout_.items ().empty ()) {
+      viewTitle_->setText (T ("Sheet preview"));
+      viewSubtitle_->setText (size + (margin_->value () > 0 ? T ("  ·  %1 mm margin").arg (mm (margin_->value ())) : QString ()));
+   } else if (editedByHand_) {
+      viewTitle_->setText (T ("Placement adjusted by hand"));
+      viewSubtitle_->setText (sheetsText);
+   } else {
+      viewTitle_->setText (T ("Nesting result"));
+      viewSubtitle_->setText (sheetsText);
+   }
+   sheetCount_->setText (QString::number (sheets));
+   QStringList job;
+   if (!jobInfo_.order.isEmpty ()) {
+      job << T ("WO %1").arg (jobInfo_.order);
+   }
+   if (!jobInfo_.customer.isEmpty ()) {
+      job << jobInfo_.customer;
+   }
+   if (jobInfo_.due.isValid ()) {
+      job << T ("due %1").arg (jobInfo_.due.toString (QStringLiteral ("dd/MM")));
+   }
+   if (!job.isEmpty ()) {
+      viewSubtitle_->setText (job.join (T ("  ·  ")) + T ("  ·  ") + viewSubtitle_->text ());
+   }
+}
+
+void MainWindow::updateSelectionTools ()
+{
+   const int sel = view_->selectedItem ();
+   const bool show = manualMode_ && sel >= 0 && sel < static_cast<int> (layout_.items ().size ());
+   selectionTools_->setVisible (show);
+   if (show) {
+      const SolutionItem &it = layout_.items ()[static_cast<size_t> (sel)];
+      selectionName_->setText (QString::fromStdString (layout_.parts ()[static_cast<size_t> (it.partIndex)].id));
+   }
+}
+
+std::vector<SheetCandidate> MainWindow::sheetCandidates () const
+{
+   std::vector<SheetCandidate> out;
+   const QuoteSettings quote = Quoting::loadSettings ();
+   // What the rack has of this material and thickness: remnants first, they are already paid.
+   std::vector<StockItem> stock = Stock::load ();
+   std::stable_sort (stock.begin (), stock.end (), [] (const StockItem &a, const StockItem &b) { return a.remnant && !b.remnant; });
+   for (const StockItem &item : stock) {
+      if (item.quantity > 0 && item.width > 0 && item.height > 0 && item.material == quote.material.name
+          && std::fabs (item.thickness - quote.material.thickness) < 1e-6) {
+         SheetCandidate c;
+         c.name = (item.remnant ? T ("Remnant %1") : T ("Stock sheet %1")).arg (item.sizeText ());
+         c.width = item.width;
+         c.height = item.height;
+         c.fromStock = true;
+         c.stock = item;
+         out.push_back (std::move (c));
+      }
+   }
+   const double w = sheetWidth_->value (), h = sheetHeight_->value ();
+   auto same = [] (double a, double b) { return std::fabs (a - b) < 0.05; };
+   std::vector<SheetCandidate> formats;
+   bool currentListed = false;
+   for (int i = 1; i < sheetFormat_->count (); ++i) {
+      const QSizeF size = sheetFormat_->itemData (i).toSizeF ();
+      if (size.isEmpty () || std::any_of (formats.begin (), formats.end (), [&] (const SheetCandidate &f) {
+             return same (f.width, size.width ()) && same (f.height, size.height ());
+          })) {
+         continue; // 2500 × 1250 is a sheet and a board: once is enough
+      }
+      SheetCandidate c;
+      c.name = sheetFormat_->itemText (i);
+      c.width = size.width ();
+      c.height = size.height ();
+      c.current = same (c.width, w) && same (c.height, h);
+      currentListed = currentListed || c.current;
+      formats.push_back (std::move (c));
+   }
+   if (!currentListed) {
+      SheetCandidate c;
+      c.name = T ("Current sheet %1 × %2").arg (mm (w), mm (h));
+      c.width = w;
+      c.height = h;
+      c.current = true;
+      out.push_back (std::move (c));
+   }
+   out.insert (out.end (), formats.begin (), formats.end ());
+   return out;
+}
+
+void MainWindow::useSheetCandidate (const SheetCandidate &candidate)
+{
+   if (job_) {
+      return;
+   }
+   if (candidate.fromStock) {
+      useStockItem (candidate.stock);
+   } else {
+      setSheetSize (candidate.width, candidate.height);
+   }
+   statusBar ()->showMessage (T ("Job sheet: %1").arg (candidate.name), 6000);
+   if (!parts_.empty ()) {
+      startNesting ();
+   }
+}
+
+void MainWindow::compareSheets ()
+{
+   if (job_ || parts_.empty ()) {
+      statusBar ()->showMessage (job_ ? T ("Wait for the nesting to finish, or stop it") : T ("Add parts to the list first"), 5000);
+      return;
+   }
+   SheetCompareDialog dialog (parts_, currentConfig (), Quoting::loadSettings ().material, sheetCandidates (), this);
+   if (dialog.exec () == QDialog::Accepted && dialog.chosen ()) {
+      useSheetCandidate (*dialog.chosen ());
+   }
+}
+
+int MainWindow::clearSheets ()
+{
+   const int placed = static_cast<int> (layout_.items ().size ());
+   if (job_ || placed == 0) {
+      statusBar ()->showMessage (job_ ? T ("Wait for the nesting to finish, or stop it") : T ("There are no parts on the sheets"), 4000);
+      return 0;
+   }
+   stopSimulation ();
+   // The same parts, sheet, margin and gap: only the placements go.
+   std::vector<Part> parts = layout_.parts ();
+   Bin bin = layout_.bin ();
+   const i64 spacing = layout_.spacing (), margin = layout_.margin ();
+   layout_.reset (std::move (parts), std::move (bin), spacing, margin, nullptr);
+   fromNest_ = editedByHand_ = nestCancelled_ = false;
+   nestSignature_.clear ();
+   view_->refresh (true);
+   updateViewHeader ();
+   updateResultPanel (); // records the step for undo
+   updateSelectionTools ();
+   statusBar ()->showMessage ((placed == 1 ? T ("1 part taken off the sheets. Ctrl+Z puts it back.")
+                                             : T ("%1 parts taken off the sheets. Ctrl+Z puts them back.").arg (placed)), 6000);
+   return placed;
+}
+
+void MainWindow::updateResultPanel ()
+{
+   const bool canClear = !job_ && !layout_.items ().empty ();
+   if (clearSheetsAction_) {
+      clearSheetsAction_->setEnabled (canClear);
+      clearSheetsButton_->setEnabled (canClear);
+   }
+   updateWindowTitle ();
+   updateCutPanel ();
+   recordState ();
+   const Theme::Palette &c = Theme::colors ();
+   const Solution sol = layout_.solution ();
+   const int placed = static_cast<int> (sol.placements.size ());
+   exportButton_->setEnabled (placed > 0);
+   exportAction_->setEnabled (placed > 0);
+   if (dxfAction_) {
+      dxfAction_->setEnabled (placed > 0);
+      quoteAction_->setEnabled (placed > 0);
+   }
+
+   if (placed == 0) {
+      statPlaced_->setText (QStringLiteral ("—"));
+      statSheets_->setText (QStringLiteral ("—"));
+      statDensity_->setText (QStringLiteral ("—"));
+      if (manualMode_) {
+         summary_->setText (T ("Drag parts from the list onto the sheet, or select one and press <b>Place</b>."));
+      } else if (parts_.empty ()) {
+         summary_->setText (T ("Add parts to the list and press <b>Nest</b>."));
+      } else {
+         summary_->setText (T ("Press <b>Nest</b> to place the %1 parts of the list.").arg (totalCopies ()));
+      }
+      return;
+   }
+
+   // Compare with the parts list as it is now (it may have changed since the layout was made).
+   // Filler parts are "as many as fit": counted apart, never missing.
+   int requested = 0, fromList = 0, fillerAsked = 0, fillerPlaced = 0;
+   for (const Part &p : parts_) {
+      const int index = layout_.indexOf (p);
+      const int n = index < 0 ? 0
+                              : static_cast<int> (std::count_if (sol.placements.begin (), sol.placements.end (),
+                                                                 [index] (const SolutionItem &it) { return it.partIndex == index; }));
+      if (p.filler) {
+         fillerAsked += p.copies;
+         fillerPlaced += std::min (n, p.copies);
+      } else {
+         requested += p.copies;
+         fromList += std::min (n, p.copies);
+      }
+   }
+   const int missing = requested - fromList;
+   const int conflicts = view_->conflictCount ();
+   const bool fresh = fromNest_ && !editedByHand_;
+   const bool listChanged = fromNest_ && inputSignature () != nestSignature_;
+   const bool stale = listChanged && !manualMode_;
+
+   statPlaced_->setText (missing > 0 ? T ("%1 / %2").arg (placed).arg (requested + fillerPlaced) : QString::number (placed));
+   statSheets_->setText (QString::number (sol.binsUsed));
+   statDensity_->setText (T ("%1 %").arg (QLocale ().toString (sol.density * 100.0, 'f', 1)));
+
+   const Box box = layout_.sheetBox ();
+   QStringList lines;
+   lines << T ("Last sheet: used <b style='color:%1'>%2</b> of %3 mm")
+                  .arg (c.text.name ())
+                  .arg (QLocale ().toString (sol.usedWidth, 'f', 0))
+                  .arg (QLocale ().toString ((box.max_x - box.min_x) / kScale, 'f', 0));
+   {
+      const std::vector<double> remnants = remnantCuts ();
+      for (int s = static_cast<int> (remnants.size ()) - 1; s >= 0; --s) {
+         if (remnants[static_cast<size_t> (s)] >= 0.0) {
+            lines << T ("<span style='color:%1'>Usable remnant on sheet %2: %3 × %4 mm</span>")
+                           .arg (c.success.name ())
+                           .arg (s + 1)
+                           .arg (QLocale ().toString (box.max_x / kScale - remnants[static_cast<size_t> (s)], 'f', 0))
+                           .arg (QLocale ().toString ((box.max_y - box.min_y) / kScale, 'f', 0));
+            break;
+         }
+      }
+   }
+   {
+      // Sheets with exactly the same parts in the same places: one program, cut several times.
+      std::map<std::vector<std::tuple<int, long long, i64, i64>>, std::vector<int>> bySheet;
+      std::vector<std::vector<std::tuple<int, long long, i64, i64>>> sheets (static_cast<size_t> (std::max (0, sol.binsUsed)));
+      for (const SolutionItem &it : sol.placements) {
+         if (it.binIndex >= 0 && it.binIndex < static_cast<int> (sheets.size ())) {
+            sheets[static_cast<size_t> (it.binIndex)].emplace_back (it.partIndex, std::llround (it.rotationDeg * 100.0), it.tx, it.ty);
+         }
+      }
+      for (size_t k = 0; k < sheets.size (); ++k) {
+         if (!sheets[k].empty ()) {
+            std::sort (sheets[k].begin (), sheets[k].end ());
+            bySheet[sheets[k]].push_back (static_cast<int> (k) + 1);
+         }
+      }
+      std::vector<std::vector<int>> same;
+      for (const auto &g : bySheet) {
+         if (g.second.size () > 1) {
+            same.push_back (g.second);
+         }
+      }
+      std::sort (same.begin (), same.end ()); // by their first sheet
+      QStringList groups;
+      for (const auto &g : same) {
+         QStringList numbers;
+         for (int n : g) {
+            numbers << QString::number (n);
+         }
+         groups << numbers.join (QStringLiteral (" = "));
+      }
+      if (!groups.isEmpty ()) {
+         lines << T ("Identical sheets: %1 (the same program works for all of them)").arg (groups.join (QStringLiteral ("  ·  ")));
+      }
+   }
+   if (fillerAsked > 0) {
+      lines << T ("Filler parts: <b>%1</b> of %2 fitted in the space left").arg (fillerPlaced).arg (fillerAsked);
+   }
+   {
+      // Copies beyond the list: fills of a sheet, or parts placed by hand.
+      int extra = 0;
+      for (size_t p = 0; p < layout_.parts ().size (); ++p) {
+         const int placedOfPart = static_cast<int> (std::count_if (sol.placements.begin (), sol.placements.end (),
+                                                                  [p] (const SolutionItem &it) { return it.partIndex == static_cast<int> (p); }));
+         const int listIndex = [&] {
+            for (size_t r = 0; r < parts_.size (); ++r) {
+               if (layout_.indexOf (parts_[r]) == static_cast<int> (p)) {
+                  return static_cast<int> (r);
+               }
+            }
+            return -1;
+         }();
+         extra += std::max (0, placedOfPart - (listIndex >= 0 ? parts_[static_cast<size_t> (listIndex)].copies : 0));
+      }
+      if (extra > 0) {
+         lines << T ("%1 parts more than on the list (fill)").arg (extra);
+      }
+   }
+   if (fresh) {
+      if (firstUsed_ > 0.0 && firstBins_ == sol.binsUsed && sol.usedWidth < firstUsed_ - 0.5) {
+         lines << T ("<span style='color:%1'>Optimisation trimmed %2 mm</span>").arg (c.success.name ()).arg (QLocale ().toString (firstUsed_ - sol.usedWidth, 'f', 0));
+      } else if (firstBins_ > sol.binsUsed) {
+         lines << T ("<span style='color:%1'>Optimisation saved %2 %3</span>")
+                        .arg (c.success.name ())
+                        .arg (firstBins_ - sol.binsUsed)
+                        .arg (firstBins_ - sol.binsUsed == 1 ? T ("sheet") : T ("sheets"));
+      }
+      if (!nestNote_.isEmpty ()) {
+         lines << nestNote_;
+      }
+      if (nestCancelled_) {
+         lines << T ("<span style='color:%1'>Nesting stopped: partial result</span>").arg (c.warning.name ());
+      }
+   } else if (editedByHand_) {
+      lines << T ("Placement adjusted by hand");
+   }
+   if (conflicts > 0) {
+      lines << T ("<span style='color:%1'>%2 %3 or %4 of the sheet</span>")
+                     .arg (c.danger.name ())
+                     .arg (conflicts)
+                     .arg (conflicts == 1 ? T ("part overlaps") : T ("parts overlap"))
+                     .arg (conflicts == 1 ? T ("goes out") : T ("go out"));
+   }
+   if (missing > 0) {
+      if (fresh && !listChanged && !nestCancelled_) {
+         lines << T ("<span style='color:%1'>%2</span>")
+                        .arg (c.danger.name ())
+                        .arg (missing == 1 ? T ("1 part does not fit on the sheet") : T ("%1 parts do not fit on the sheet").arg (missing));
+      } else {
+         lines << (missing == 1 ? T ("1 part of the list is still not placed") : T ("%1 parts of the list are still not placed").arg (missing));
+      }
+   }
+   if (stale) {
+      lines << T ("<span style='color:%1'>You have changed the parts or the sheet since the last "
+                  "nesting. Press Nest to update it.</span>")
+                     .arg (c.warning.name ());
+   }
+   summary_->setText (lines.join (QStringLiteral ("<br>")));
+}
+
+// ==================================================================================== theme
+
+void MainWindow::setTheme (Theme::Mode mode)
+{
+   Theme::saveMode (mode);
+   if (mode != Theme::mode ()) {
+      Theme::apply (*qApp, mode);
+   } else {
+      onThemeChanged ();
+   }
+}
+
+void MainWindow::onThemeChanged ()
+{
+   const bool dark = Theme::isDark ();
+   Theme::refreshIcons (this);
+   partsMore_->setIcon (Theme::icon (QStringLiteral ("more")));
+   emptyIcon_->setPixmap (Theme::icon (QStringLiteral ("parts"), Theme::colors ().muted).pixmap (QSize (44, 44)));
+   darkAction_->setChecked (dark);
+   lightAction_->setChecked (!dark);
+   if (themeAction_) {
+      updateThemeAction ();
+      ribbon_->refreshIcons ();
+   }
+   refreshParts ();
+   Theme::applyTitleBar (this);
+}
+
+// ==================================================================================== cutting
+
+CutParams MainWindow::effectiveCutParams () const
+{
+   CutParams p = machine_.params;
+   // The lead-in starts off the part: never further out than the gap to the next part.
+   p.leadIn = std::max (0.0, std::min (p.leadIn, spacing_->value ()));
+   p.order = static_cast<CutOrder> (cutOrder ());
+   p.commonLine = commonLine_;
+   return p;
+}
+
+std::vector<CutSheetPlan> MainWindow::planFor (const CutParams &params, std::vector<std::vector<int>> *itemsOfOut) const
+{
+   const int sheets = layout_.sheetCount ();
+   std::vector<std::vector<Polygon>> shapes (static_cast<size_t> (sheets));
+   std::vector<std::vector<int>> itemsOf (static_cast<size_t> (sheets));
+   const auto &items = layout_.items ();
+   for (size_t i = 0; i < items.size (); ++i) {
+      const SolutionItem &it = items[i];
+      if (it.binIndex < 0 || it.binIndex >= sheets) {
+         continue;
+      }
+      shapes[static_cast<size_t> (it.binIndex)].push_back (
+            Geometry::translatePoly (layout_.shape (it.partIndex, it.rotationDeg), it.tx, it.ty));
+      itemsOf[static_cast<size_t> (it.binIndex)].push_back (static_cast<int> (i));
+   }
+   // The head starts and ends at the bottom-left corner of the sheet (the machine origin).
+   const Box box = layout_.sheetBox ();
+   const CutPoint home {box.min_x / kScale, box.max_y / kScale};
+   const std::vector<double> remnants = remnant_ ? remnantCuts () : std::vector<double> ();
+   std::vector<CutSheetPlan> plans;
+   for (size_t s = 0; s < shapes.size (); ++s) {
+      plans.push_back (CutPlanner::plan (shapes[s], params, home));
+      if (s < remnants.size () && remnants[s] >= 0.0 && !shapes[s].empty ()) {
+         // Edge to edge, so the remnant comes off in one piece.
+         CutPlanner::appendLine (plans.back (), CutPoint {remnants[s], box.min_y / kScale}, CutPoint {remnants[s], box.max_y / kScale}, params, home);
+      }
+      // Bend lines and part numbers, engraved in one pass before anything is cut.
+      std::vector<std::vector<CutPoint>> strokes;
+      if (markBends_) {
+         strokes = bendStrokes (static_cast<int> (s));
+      }
+      if (mark_ && !shapes[s].empty ()) {
+         std::vector<std::vector<CutPoint>> numbers = markStrokes (static_cast<int> (s));
+         strokes.insert (strokes.end (), std::make_move_iterator (numbers.begin ()), std::make_move_iterator (numbers.end ()));
+      }
+      if (!strokes.empty () && !shapes[s].empty ()) {
+         CutPlanner::prependMarks (plans.back (), std::move (strokes), params, home);
+      }
+   }
+   if (itemsOfOut) {
+      *itemsOfOut = std::move (itemsOf);
+   }
+   return plans;
+}
+
+void MainWindow::updateCutPanel ()
+{
+   const CutParams params = effectiveCutParams ();
+   // Recompute only if the layout or the machine changed.
+   QByteArray key, layoutKey;
+   {
+      QDataStream out (&key, QIODevice::WriteOnly);
+      out << layout_.sheetCount ();
+      const Box box = layout_.sheetBox ();
+      out << static_cast<qint64> (box.max_x - box.min_x) << static_cast<qint64> (box.max_y - box.min_y);
+      for (const SolutionItem &it : layout_.items ()) {
+         out << it.partIndex << it.rotationDeg << it.binIndex << static_cast<qint64> (it.tx) << static_cast<qint64> (it.ty);
+      }
+      out << static_cast<qint64> (layout_.parts ().size ());
+      for (const Part &p : layout_.parts ()) {
+         out << static_cast<qint64> (p.marks.size ());
+      }
+      layoutKey = key;
+      out << params.feed << params.rapid << params.pierceSeconds << params.leadIn << params.costPerHour << params.kerf << params.tabs
+          << params.tabWidth << params.tabMinSize << static_cast<int> (machine_.kind) << remnant_ << spacing_->value () << mark_ << markBends_
+          << params.markFeed << params.markPower << static_cast<int> (params.order) << params.commonLine << params.sheetChange
+          << params.markHolesBelow << params.overcut
+          << machine_.name << machine_.post; // both are named in the summary
+   }
+   const std::vector<double> remnants = remnant_ ? remnantCuts () : std::vector<double> ();
+   view_->setRemnants (remnants);
+   if (key == cutSignature_) {
+      return;
+   }
+   // Only the machine changed during a simulation: carry on from the same point of the job.
+   const bool keepSimulation = simBar_ && simBar_->isVisible () && layoutKey == cutLayoutKey_;
+   const double progress = keepSimulation && view_->cutSeconds () > 0.0 ? simNow_ / view_->cutSeconds () : 0.0;
+   cutSignature_ = key;
+   cutLayoutKey_ = layoutKey;
+   if (!keepSimulation) {
+      stopSimulation ();
+   }
+
+   std::vector<std::vector<int>> itemsOf;
+   cutPlans_ = planFor (params, &itemsOf);
+   double seconds = 0.0, cut = 0.0, travel = 0.0;
+   int pierces = 0;
+   int loaded = 0; // sheets with something to cut
+   for (const CutSheetPlan &plan : cutPlans_) {
+      seconds += plan.seconds;
+      cut += plan.cutLength;
+      travel += plan.rapidLength;
+      pierces += plan.pierces;
+      loaded += plan.pierces > 0;
+   }
+   const double changes = loaded * params.sheetChange;
+   seconds += changes;
+   jobSeconds_ = seconds;
+   cutItems_ = itemsOf;
+   view_->setCutPlan (cutPlans_, itemsOf);
+   if (keepSimulation) {
+      simNow_ = progress * view_->cutSeconds ();
+      view_->setSimulationTime (simNow_);
+      updateSimulationBar ();
+   }
+
+   const bool any = pierces > 0;
+   for (QWidget *w : std::initializer_list<QWidget *> {simulateButton_, gcodeButton_}) {
+      w->setEnabled (any);
+   }
+   if (gcodeAction_) {
+      gcodeAction_->setEnabled (any);
+      simAction_->setEnabled (any);
+   }
+   if (!any) {
+      statCutTime_->setText (QStringLiteral ("—"));
+      statCutCost_->setText (QStringLiteral ("—"));
+      statPierces_->setText (QStringLiteral ("—"));
+      cutSummary_->setText (T ("When there are parts on the sheet you will see here the time and cost of cutting "
+                               "them.<br>Machine: %1")
+                                  .arg (machine_.name.toHtmlEscaped ()));
+      timeChart_->setPlans ({});
+      timeChart_->hide ();
+      jobSeconds_ = 0.0;
+      updateFinishTime ();
+      return;
+   }
+   timeChart_->setPlans (cutPlans_);
+   timeChart_->show ();
+   updateFinishTime ();
+   statCutTime_->setText (seconds >= 3600 ? duration (seconds) : T ("%1 min").arg (std::max (1L, std::lround (seconds / 60.0))));
+   statCutTime_->setToolTip (duration (seconds));
+   // The tile is narrow: whole euros from 10 € on; the exact figure is in the tooltip.
+   const double cost = seconds / 3600.0 * params.costPerHour;
+   statCutCost_->setText (number (cost, cost < 10.0 ? 2 : 0) + T (" €"));
+   statCutCost_->setToolTip (number (cost, 2) + T (" €"));
+   statPierces_->setText (QString::number (pierces));
+   QStringList lines;
+   lines << T ("Cut %1 m  ·  travel %2 m").arg (number (cut / 1000.0, 1)).arg (number (travel / 1000.0, 1));
+   if (changes > 0.0) {
+      lines << T ("Includes %1 sheet %2 (%3)").arg (loaded).arg (loaded == 1 ? T ("change") : T ("changes")).arg (duration (changes));
+   }
+   // The time of each sheet is in the chart below (with the detail on hover).
+   lines << T ("Machine: %1").arg (machine_.name.toHtmlEscaped ());
+   lines << T ("Program: %1 (.%2)").arg (QString::fromStdString (currentPost ().name).toHtmlEscaped (), QString::fromStdString (currentPost ().extension));
+   if (params.kerf > spacing_->value () + 1e-9) {
+      lines << T ("<span style='color:%1'>The kerf (%2 mm) is wider than the gap between parts (%3 mm): "
+                  "cuts of neighbouring parts will touch.</span>")
+                     .arg (Theme::colors ().warning.name ())
+                     .arg (number (params.kerf, 2), number (spacing_->value (), 1));
+   }
+   int joints = 0;
+   for (const auto &plan : cutPlans_) {
+      for (const auto &c : plan.contours) {
+         joints += c.tabs;
+      }
+   }
+   if (joints > 0) {
+      lines << T ("%1 micro-joints").arg (joints);
+   }
+   if (commonLine_) {
+      double shared = 0.0;
+      for (const auto &plan : cutPlans_) {
+         shared += plan.sharedLength;
+      }
+      lines << (shared > 0.0 ? T ("Common line: %1 m are cut only once").arg (number (shared / 1000.0, 1))
+                             : T ("<span style='color:%1'>Common line: no shared edge (the gap must equal the kerf)</span>")
+                                     .arg (Theme::colors ().warning.name ()));
+   }
+   int drilled = 0;
+   for (const auto &plan : cutPlans_) {
+      drilled += plan.markedHoles;
+   }
+   if (mark_) {
+      int strokes = 0;
+      double length = 0.0;
+      for (const auto &plan : cutPlans_) {
+         strokes += static_cast<int> (plan.marks.size ());
+         length += plan.markLength;
+      }
+      strokes -= 2 * drilled; // the crosses of the holes to drill are counted below
+      lines << T ("Number engraving: %1 strokes, %2 m").arg (strokes).arg (number (length / 1000.0, 1));
+   }
+   if (drilled > 0) {
+      lines << T ("Holes to drill: %1, marked with a cross (smaller than %2 mm)").arg (drilled).arg (number (params.markHolesBelow, 1));
+   }
+   if (remnant_) {
+      int count = 0;
+      for (double x : remnants) {
+         count += x >= 0.0;
+      }
+      lines << (count > 0 ? T ("Remnant line at %1 %2").arg (count).arg (count == 1 ? T ("sheet") : T ("sheets"))
+                          : T ("No usable remnant (less than %1 mm free)").arg (QLocale ().toString (kMinRemnant, 'f', 0)));
+   }
+   cutSummary_->setText (lines.join (QStringLiteral ("<br>")));
+}
+
+std::vector<double> MainWindow::remnantCuts () const
+{
+   const int sheets = layout_.sheetCount ();
+   std::vector<double> right (static_cast<size_t> (sheets), -1.0);
+   for (const SolutionItem &it : layout_.items ()) {
+      if (it.binIndex < 0 || it.binIndex >= sheets) {
+         continue;
+      }
+      const Box b = layout_.bounds (it.partIndex, it.rotationDeg);
+      double &r = right[static_cast<size_t> (it.binIndex)];
+      r = std::max (r, (b.max_x + it.tx) / kScale);
+   }
+   const Box box = layout_.sheetBox ();
+   const double edge = box.max_x / kScale;
+   // As far from the parts as two neighbouring parts are, and never closer than the kerf.
+   const double gap = std::max (spacing_->value (), machine_.params.kerf);
+   std::vector<double> out (static_cast<size_t> (sheets), -1.0);
+   for (size_t s = 0; s < right.size (); ++s) {
+      if (right[s] >= 0.0 && edge - (right[s] + gap) >= kMinRemnant) {
+         out[s] = right[s] + gap;
+      }
+   }
+   return out;
+}
+
+std::vector<std::vector<CutPoint>> MainWindow::bendStrokes (int sheet) const
+{
+   std::vector<std::vector<CutPoint>> strokes;
+   for (const SolutionItem &it : layout_.items ()) {
+      if (it.binIndex != sheet) {
+         continue;
+      }
+      for (const Ring &m : layout_.marks (it.partIndex, it.rotationDeg)) {
+         std::vector<CutPoint> stroke;
+         for (const Point &p : m) {
+            stroke.push_back (CutPoint {static_cast<double> (p.x + it.tx) / kScale, static_cast<double> (p.y + it.ty) / kScale});
+         }
+         if (stroke.size () >= 2) {
+            strokes.push_back (std::move (stroke));
+         }
+      }
+   }
+   return strokes;
+}
+
+std::vector<std::vector<CutPoint>> MainWindow::markStrokes (int sheet) const
+{
+   std::vector<std::vector<CutPoint>> strokes;
+   const std::vector<int> numbers = Labels::partNumbers (layout_);
+   std::map<std::pair<int, long>, LabelSpot> spots;
+   QFont font (QStringLiteral ("Arial"));
+   font.setPixelSize (100);
+   for (const SolutionItem &it : layout_.items ()) {
+      if (it.binIndex != sheet) {
+         continue;
+      }
+      const auto key = std::make_pair (it.partIndex, std::lround (it.rotationDeg * 1000.0));
+      auto found = spots.find (key);
+      if (found == spots.end ()) {
+         found = spots.emplace (key, PartLabel::spot (layout_.shape (it.partIndex, it.rotationDeg))).first;
+      }
+      const QString text = QString::number (numbers[static_cast<size_t> (it.partIndex)]);
+      // Between 2.5 and 8 mm high; parts too small for that are not marked.
+      const double height = std::min (8.0, PartLabel::fitHeight (found->second, text, 2.5));
+      if (height <= 0.0) {
+         continue;
+      }
+      QPainterPath glyphs;
+      glyphs.addText (0, 0, font, text);
+      const QRectF bounds = glyphs.boundingRect ();
+      const double k = height / std::max (1e-9, bounds.height ());
+      const QPointF center = found->second.center + QPointF (it.tx / kScale, it.ty / kScale);
+      QTransform t;
+      t.translate (center.x (), center.y ());
+      t.scale (k, k);
+      t.translate (-bounds.center ().x (), -bounds.center ().y ());
+      for (const QPolygonF &poly : glyphs.toSubpathPolygons (t)) {
+         std::vector<CutPoint> stroke;
+         for (const QPointF &p : poly) {
+            if (stroke.empty () || std::hypot (stroke.back ().x - p.x (), stroke.back ().y - p.y ()) > 0.02) {
+               stroke.push_back (CutPoint {p.x (), p.y ()});
+            }
+         }
+         if (stroke.size () >= 2) {
+            if (std::hypot (stroke.front ().x - stroke.back ().x, stroke.front ().y - stroke.back ().y) > 1e-9) {
+               stroke.push_back (stroke.front ()); // outlines are closed
+            }
+            strokes.push_back (std::move (stroke));
+         }
+      }
+   }
+   return strokes;
+}
+
+void MainWindow::updateFinishTime ()
+{
+   if (!finishLabel_) {
+      return;
+   }
+   if (jobSeconds_ <= 0.0) {
+      finishLabel_->hide ();
+      return;
+   }
+   const QDateTime now = QDateTime::currentDateTime ();
+   const QDateTime end = now.addSecs (static_cast<qint64> (std::lround (jobSeconds_)));
+   const QLocale loc;
+   QString when = loc.toString (end.time (), QStringLiteral ("HH:mm"));
+   const qint64 days = now.date ().daysTo (end.date ());
+   if (days == 1) {
+      when = T ("tomorrow at %1").arg (when);
+   } else if (days > 1) {
+      when = T ("on %1 at %2").arg (loc.toString (end.date (), QStringLiteral ("d MMM")), when);
+   } else {
+      when = T ("at %1").arg (when);
+   }
+   finishLabel_->setText (T ("Starting now, it would finish at <b>%1</b>").arg (when));
+   finishLabel_->show ();
+}
+
+std::vector<MachineResult> MainWindow::compareMachines () const
+{
+   std::vector<MachineProfile> machines = MachineDialog::shopMachines (); // the workshop's first
+   for (const MachineProfile &p : MachineDialog::presets ()) {
+      machines.push_back (p);
+   }
+   const bool listed = std::any_of (machines.begin (), machines.end (), [this] (const MachineProfile &m) { return m.name == machine_.name; });
+   if (!listed) {
+      machines.insert (machines.begin (), machine_);
+   }
+   const CutParams job = effectiveCutParams ();
+   std::vector<MachineResult> out;
+   for (const MachineProfile &m : machines) {
+      MachineResult r;
+      r.machine = m;
+      r.current = m.name == machine_.name;
+      if (r.current) {
+         r.machine = machine_; // with the user's own values
+      }
+      CutParams p = r.machine.params;
+      // Same job: the user's micro-joints, engraving, order and common lines.
+      p.tabs = job.tabs;
+      p.tabWidth = job.tabWidth;
+      p.tabMinSize = job.tabMinSize;
+      p.markFeed = r.current ? p.markFeed : job.markFeed;
+      p.markPower = r.current ? p.markPower : job.markPower;
+      p.order = job.order;
+      p.commonLine = job.commonLine;
+      p.markHolesBelow = r.current ? p.markHolesBelow : job.markHolesBelow;
+      p.overcut = r.current ? p.overcut : job.overcut;
+      p.leadIn = std::max (0.0, std::min (p.leadIn, spacing_->value ()));
+      r.machine.params = p;
+      // Changing sheets takes the same whatever the machine: the job's own value for all.
+      p.sheetChange = job.sheetChange;
+      r.machine.params.sheetChange = p.sheetChange;
+      int loaded = 0;
+      for (const CutSheetPlan &plan : planFor (p)) {
+         r.seconds += plan.seconds;
+         r.cutLength += plan.cutLength;
+         r.pierces += plan.pierces;
+         loaded += plan.pierces > 0;
+      }
+      r.seconds += loaded * p.sheetChange;
+      r.cost = r.seconds / 3600.0 * p.costPerHour;
+      out.push_back (std::move (r));
+   }
+   return out;
+}
+
+void MainWindow::setCommonLine (bool on)
+{
+   commonLine_ = on;
+   if (commonAction_) {
+      commonAction_->setChecked (on);
+   }
+   updateCutPanel ();
+   updateWindowTitle ();
+}
+
+void MainWindow::setCutOrder (int order)
+{
+   cutOrder_->setCurrentIndex (std::clamp (order, 0, 2));
+}
+
+int MainWindow::cutOrder () const
+{
+   return cutOrder_ ? cutOrder_->currentIndex () : 0;
+}
+
+void MainWindow::setMarkNumbers (bool on)
+{
+   mark_ = on;
+   if (markAction_) {
+      markAction_->setChecked (on);
+   }
+   updateCutPanel ();
+   updateWindowTitle ();
+}
+
+void MainWindow::setRemnantCut (bool on)
+{
+   remnant_ = on;
+   if (remnantAction_) {
+      remnantAction_->setChecked (on);
+   }
+   updateCutPanel ();
+   updateWindowTitle ();
+}
+
+void MainWindow::setMachine (const MachineProfile &machine)
+{
+   machine_ = machine;
+   view_->setMachineKind (static_cast<int> (machine_.kind));
+   MachineDialog::save (machine_);
+   updateCutPanel ();
+   updateWindowTitle ();
+}
+
+void MainWindow::onMachineSettings ()
+{
+   MachineDialog dialog (machine_, this);
+   if (dialog.exec () == QDialog::Accepted) {
+      setMachine (dialog.profile ());
+      if (simPanel_->isVisible ()) {
+         fillSimulationSettings ();
+      }
+      statusBar ()->showMessage (T ("Machine: %1").arg (machine_.name), 5000);
+   }
+}
+
+void MainWindow::setCutPathVisible (bool on)
+{
+   view_->setCutPathVisible (on);
+   const QSignalBlocker block (showRoute_);
+   showRoute_->setChecked (on);
+   if (routeAction_) {
+      routeAction_->setChecked (on);
+   }
+}
+
+void MainWindow::startSimulation ()
+{
+   updateCutPanel ();
+   if (cutPlans_.empty () || view_->cutSeconds () <= 0.0) {
+      return;
+   }
+   // The speed chosen last time; at first, about half a minute for the whole job.
+   {
+      const QString mode = QSettings ().value (QStringLiteral ("simulacion/velocidad"), QStringLiteral ("auto")).toString ();
+      bool number = false;
+      const double fixed = mode.toDouble (&number);
+      if (number && fixed > 0.0) {
+         setSimulationSpeed (fixed);
+      } else if (mode == QLatin1String ("chapa")) {
+         const auto &starts = view_->cutSheetStarts ();
+         double longest = 0.0;
+         for (size_t i = 0; i < starts.size (); ++i) {
+            longest = std::max (longest, (i + 1 < starts.size () ? starts[i + 1] : view_->cutSeconds ()) - starts[i]);
+         }
+         setSimulationSpeed (longest / 30.0);
+      } else {
+         setSimulationSpeed (view_->cutSeconds () / 30.0);
+      }
+   }
+   simNow_ = 0.0;
+   simBar_->show ();
+   view_->setMachineVisible (simMachine_->isChecked ());
+   view_->setSimulationCamera (static_cast<NestView::Camera> (simCamera_->currentIndex ()));
+   for (QShortcut *key : simKeys_) {
+      key->setEnabled (true);
+   }
+   view_->setSimulationTime (0.0);
+   simPlaying_ = true;
+   simFrame_.start ();
+   simTimer_->start ();
+   simulateButton_->setText (T ("Stop"));
+   simAction_->setIconText (T ("Stop"));
+   simAction_->setText (T ("Stop the &simulation"));
+   Ribbon::setIcon (simAction_, QStringLiteral ("stop"));
+   Theme::setIcon (simulateButton_, QStringLiteral ("stop"));
+   updateSimulationBar ();
+}
+
+void MainWindow::stopSimulation ()
+{
+   if (!simBar_ || !simBar_->isVisible ()) {
+      return;
+   }
+   simTimer_->stop ();
+   simPlaying_ = false;
+   simBar_->hide ();
+   simPanel_->hide ();
+   {
+      const QSignalBlocker block (simSettingsButton_);
+      simSettingsButton_->setChecked (false);
+   }
+   for (QShortcut *key : simKeys_) {
+      key->setEnabled (false);
+   }
+   view_->setSimulationTime (-1.0);
+   view_->fitAll ();
+   simulateButton_->setText (T ("Simulate"));
+   simAction_->setIconText (T ("Simulate"));
+   simAction_->setText (T ("&Simulate the cut"));
+   Ribbon::setIcon (simAction_, QStringLiteral ("play"));
+   Theme::setIcon (simulateButton_, QStringLiteral ("play"));
+}
+
+void MainWindow::seekSimulation (double seconds)
+{
+   if (!simBar_->isVisible ()) {
+      startSimulation ();
+   }
+   simPlaying_ = false;
+   simNow_ = std::clamp (seconds, 0.0, view_->cutSeconds ());
+   view_->setSimulationTime (simNow_);
+   updateSimulationBar ();
+}
+
+void MainWindow::onSimulationTick ()
+{
+   const double dt = simFrame_.restart () / 1000.0;
+   if (simPlaying_) {
+      simNow_ += dt * simulationSpeed ();
+      const double total = view_->cutSeconds ();
+      if (simNow_ >= total) {
+         simNow_ = total;
+         simPlaying_ = false;
+      }
+      view_->setSimulationTime (simNow_);
+      updateSimulationBar ();
+   }
+   view_->animateEffects (dt * std::min (1.0, simulationSpeed ()), simPlaying_); // slow motion slows the sparks too // sparks keep flying a moment after a pause
+}
+
+namespace
+{
+const double kSlowest = 0.1, kFastest = 3000.0;
+}
+
+double MainWindow::simulationSpeed () const
+{
+   if (simSpeedExact_ > 0.0) {
+      return simSpeedExact_; // set from a menu or a key: exactly that
+   }
+   const double lo = std::log10 (kSlowest), hi = std::log10 (kFastest);
+   const double speed = std::pow (10.0, lo + simSpeed_->value () / 1000.0 * (hi - lo));
+   // Near ×1 on the slider is real time: easy to hit.
+   return std::abs (std::log10 (speed)) < 0.03 ? 1.0 : speed;
+}
+
+void MainWindow::setSimulationSpeed (double times)
+{
+   times = std::clamp (times, kSlowest, kFastest);
+   const double lo = std::log10 (kSlowest), hi = std::log10 (kFastest);
+   settingSpeed_ = true;
+   simSpeed_->setValue (static_cast<int> (std::lround (1000.0 * (std::log10 (times) - lo) / (hi - lo))));
+   settingSpeed_ = false;
+   simSpeedExact_ = times;
+   updateSimulationBar ();
+}
+
+void MainWindow::rememberSpeed (const QString &value)
+{
+   QSettings ().setValue (QStringLiteral ("simulacion/velocidad"), value);
+}
+
+void MainWindow::showSimulationSettings (bool on)
+{
+   if (on && !simBar_->isVisible ()) {
+      startSimulation ();
+   }
+   {
+      const QSignalBlocker block (simSettingsButton_);
+      simSettingsButton_->setChecked (on);
+   }
+   if (on) {
+      fillSimulationSettings ();
+      placeSimulationPanel ();
+      simPanel_->show ();
+      simPanel_->raise ();
+   } else {
+      simPanel_->hide ();
+   }
+}
+
+void MainWindow::fillSimulationSettings ()
+{
+   const CutParams &p = machine_.params;
+   const std::pair<QDoubleSpinBox *, double> values[] = {
+      {simFeed_, p.feed}, {simRapid_, p.rapid}, {simPierce_, p.pierceSeconds}, {simLeadIn_, p.leadIn}};
+   for (const auto &v : values) {
+      const QSignalBlocker block (v.first);
+      v.first->setValue (v.second);
+   }
+   simMachineName_->setText (T ("Machine: %1").arg (machine_.name));
+}
+
+void MainWindow::onSimulationSettingEdited ()
+{
+   MachineProfile m = machine_;
+   m.params.feed = simFeed_->value ();
+   m.params.rapid = simRapid_->value ();
+   m.params.pierceSeconds = simPierce_->value ();
+   m.params.leadIn = simLeadIn_->value ();
+   m.name = MachineDialog::nameFor (m);
+   setMachine (m); // the plan is redone; the simulation goes on from the same point of the job
+   simMachineName_->setText (T ("Machine: %1").arg (machine_.name));
+}
+
+void MainWindow::setMachineVisible (bool on)
+{
+   {
+      const QSignalBlocker block (simMachine_);
+      simMachine_->setChecked (on);
+   }
+   view_->setMachineVisible (on);
+}
+
+void MainWindow::setSimulationCamera (int camera)
+{
+   camera = std::clamp (camera, 0, 2);
+   {
+      const QSignalBlocker block (simCamera_);
+      simCamera_->setCurrentIndex (camera);
+   }
+   view_->setSimulationCamera (static_cast<NestView::Camera> (camera));
+   if (camera == 0) {
+      view_->fitAll ();
+   }
+}
+
+void MainWindow::placeSimulationPanel ()
+{
+   simPanel_->adjustSize ();
+   const int right = view_->width () - (view_->verticalScrollBar ()->isVisible () ? view_->verticalScrollBar ()->width () : 0);
+   simPanel_->move (std::max (8, right - simPanel_->width () - 12), 12);
+}
+
+bool MainWindow::eventFilter (QObject *watched, QEvent *event)
+{
+   if (watched == view_ && event->type () == QEvent::Resize && simPanel_ && simPanel_->isVisible ()) {
+      placeSimulationPanel ();
+   }
+   return QMainWindow::eventFilter (watched, event);
+}
+
+void MainWindow::updateSimulationBar ()
+{
+   const double total = view_->cutSeconds ();
+   Theme::setIcon (simPlay_, QLatin1String (simPlaying_ ? "pause" : "play"));
+   if (!simSlider_->isSliderDown ()) {
+      const QSignalBlocker block (simSlider_);
+      simSlider_->setValue (total > 0.0 ? static_cast<int> (std::lround (10000.0 * simNow_ / total)) : 0);
+   }
+   const auto &starts = view_->cutSheetStarts ();
+   int sheet = 0;
+   while (sheet + 1 < static_cast<int> (starts.size ()) && simNow_ >= starts[static_cast<size_t> (sheet + 1)]) {
+      ++sheet;
+   }
+   const double speed = simulationSpeed ();
+   // How long the rest takes to watch at this speed.
+   const double left = std::max (0.0, total - simNow_) / speed;
+   simClock_->setText (T ("%1 / %2").arg (clock (simNow_)).arg (clock (total)));
+   simSheetLabel_->setToolTip (T ("Simulation time left at this speed"));
+   simSheetLabel_->setText (T ("Sheet %1 of %2   ·   %3 left")
+                                  .arg (sheet + 1)
+                                  .arg (starts.size ())
+                                  .arg (left >= 3600 ? duration (left) : clock (left)));
+   const QLocale loc;
+   QString text;
+   if (std::abs (speed - 1.0) < 1e-9) {
+      text = T ("Real time");
+   } else if (speed < 1.0) {
+      text = T ("×%1 slow").arg (loc.toString (speed, 'f', speed < 0.2 ? 2 : 2).remove (QRegularExpression (QStringLiteral ("[,.]?0+$"))));
+   } else {
+      text = T ("×%1").arg (speed < 10.0 ? loc.toString (speed, 'f', 1) : QString::number (std::lround (speed)));
+   }
+   simSpeedLabel_->setText (text + T (" ▾"));
+   simSpeedLabel_->setProperty ("realTime", std::abs (speed - 1.0) < 1e-9);
+   simSpeedLabel_->style ()->unpolish (simSpeedLabel_);
+   simSpeedLabel_->style ()->polish (simSpeedLabel_);
+   // Wide enough for its text in bold (real time), so it is never cut short.
+   QFont bold = simSpeedLabel_->font ();
+   bold.setBold (true);
+   simSpeedLabel_->setMinimumWidth (QFontMetrics (bold).horizontalAdvance (simSpeedLabel_->text ()) + 28);
+}
+
+void MainWindow::onExportGcode ()
+{
+   updateCutPanel ();
+   if (cutPlans_.empty () || layout_.items ().empty ()) {
+      return;
+   }
+   const int conflicts = view_->conflictCount ();
+   if (conflicts > 0
+       && QMessageBox::question (this, T ("Export G-code"),
+                                 T ("%1 parts overlap or go out of the sheet and would be cut anyway.\nExport anyway?")
+                                       .arg (conflicts),
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                != QMessageBox::Yes) {
+      return;
+   }
+   QSettings settings;
+   const nestalis::PostProcessor post = currentPost ();
+   const QString ext = QString::fromStdString (post.extension);
+   QString last = settings.value (QStringLiteral ("machine/lastGcode"), T ("program.nc")).toString ();
+   last = QFileInfo (last).dir ().filePath (QFileInfo (last).completeBaseName () + QLatin1Char ('.') + ext);
+   const QString path = QFileDialog::getSaveFileName (
+         this, T ("Export cutting program · %1").arg (QString::fromStdString (post.name)), last,
+         T ("Program for %1 (*.%2);;All files (*)").arg (QString::fromStdString (post.name), ext));
+   if (path.isEmpty ()) {
+      return;
+   }
+   settings.setValue (QStringLiteral ("machine/lastGcode"), path);
+   if (exportGcode (path)) {
+      statusBar ()->showMessage (T ("Cutting program saved in %1 (%2 sheets, %3 estimated)")
+                                       .arg (path)
+                                       .arg (cutPlans_.size ())
+                                       .arg (duration (view_->cutSeconds ())),
+                                 8000);
+   } else {
+      QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+   }
+}
+
+nestalis::PostProcessor MainWindow::currentPost () const
+{
+   return Posts::find (machine_.post);
+}
+
+std::vector<std::pair<QString, QByteArray>> MainWindow::programs (const nestalis::PostProcessor &post) const
+{
+   std::vector<std::pair<QString, QByteArray>> out;
+   if (cutPlans_.empty () || layout_.items ().empty ()) {
+      return out;
+   }
+   const Box box = layout_.sheetBox ();
+   // G-code comments are best kept to plain ASCII, without parentheses: some controllers choke on anything else.
+   const auto ascii = [] (QString text) {
+      text.replace (T ("·"), QStringLiteral ("-")).replace (T ("×"), QStringLiteral ("x")).replace (T ("₂"), QStringLiteral ("2"));
+      text = text.normalized (QString::NormalizationForm_KD);
+      text.remove (QRegularExpression (QStringLiteral ("[^\\x20-\\x7E]|[()]")));
+      return text.toStdString ();
+   };
+   QString order;
+   if (!jobInfo_.order.isEmpty ()) {
+      order += I18n::comment ("WO %1 - ").arg (jobInfo_.order);
+   }
+   if (!jobInfo_.customer.isEmpty ()) {
+      order += jobInfo_.customer + QStringLiteral (" - ");
+   }
+   if (!jobInfo_.batch.isEmpty ()) {
+      order += I18n::comment ("heat %1 - ").arg (jobInfo_.batch);
+   }
+   const std::string title = ascii (I18n::comment ("Nestalis - %1%2 - %3 - sheet %4 x %5 mm")
+                                          .arg (order, jobName (), I18n::comment (machine_.name))
+                                          .arg (mm ((box.max_x - box.min_x) / kScale))
+                                          .arg (mm ((box.max_y - box.min_y) / kScale)));
+   std::vector<std::vector<std::string>> names (static_cast<size_t> (layout_.sheetCount ()));
+   for (const SolutionItem &it : layout_.items ()) {
+      if (it.binIndex >= 0 && it.binIndex < layout_.sheetCount ()) {
+         names[static_cast<size_t> (it.binIndex)].push_back (ascii (QString::fromStdString (layout_.parts ()[static_cast<size_t> (it.partIndex)].id)));
+      }
+   }
+   CutParams params = effectiveCutParams ();
+   std::vector<CutSheetPlan> plans = cutPlans_;
+   if (post.machineKerf && params.kerf > 0.0) {
+      // The control offsets the kerf itself: the program follows the parts exactly.
+      CutParams exact = params;
+      exact.kerf = 0.0;
+      plans = planFor (exact);
+   }
+   const double height = box.max_y / kScale;
+   if (post.filePerSheet && plans.size () > 1) {
+      for (size_t s = 0; s < plans.size (); ++s) {
+         if (plans[s].contours.empty ()) {
+            continue;
+         }
+         const std::vector<std::vector<std::string>> one {names[s]};
+         const std::string text = post.write ({plans[s]}, params, height, title + ascii (I18n::comment (" - sheet %1").arg (s + 1)), &one);
+         out.emplace_back (I18n::comment ("_sheet%1").arg (s + 1), QByteArray::fromStdString (text));
+      }
+   } else {
+      out.emplace_back (QString (), QByteArray::fromStdString (post.write (plans, params, height, title, &names)));
+   }
+   return out;
+}
+
+bool MainWindow::exportGcode (const QString &path)
+{
+   updateCutPanel ();
+   const auto files = programs (currentPost ());
+   if (files.empty ()) {
+      return false;
+   }
+   const QFileInfo info (path);
+   for (const auto &[suffix, text] : files) {
+      // One program per sheet: name_sheet1.ext, name_sheet2.ext...
+      const QString target = suffix.isEmpty () ? path : info.dir ().filePath (info.completeBaseName () + suffix + QLatin1Char ('.') + info.suffix ());
+      QFile file (target);
+      if (!file.open (QIODevice::WriteOnly | QIODevice::Truncate) || file.write (text) != text.size ()) {
+         return false;
+      }
+   }
+   JobLog::append (jobRecord (T ("File %1").arg (info.fileName ()), T ("Exported")));
+   return true;
+}
+
+QStringList MainWindow::writeProgramsTo (const QString &folder, QString *error)
+{
+   updateCutPanel ();
+   const auto files = namedPrograms (currentPost ());
+   if (files.empty ()) {
+      if (error) {
+         *error = T ("There are no parts on the sheet");
+      }
+      return {};
+   }
+   QStringList written;
+   for (const auto &[name, text] : files) {
+      const QString path = QDir (folder).filePath (name);
+      QFile file (path);
+      if (!file.open (QIODevice::WriteOnly | QIODevice::Truncate) || file.write (text) != text.size ()) {
+         if (error) {
+            *error = T ("Could not write %1").arg (path);
+         }
+         return written;
+      }
+      written << path;
+   }
+   JobLog::append (jobRecord (T ("Folder %1").arg (QDir::toNativeSeparators (folder)), T ("Left in the folder")));
+   return written;
+}
+
+void MainWindow::setJobInfo (const JobInfo &info)
+{
+   if (info == jobInfo_) {
+      return;
+   }
+   jobInfo_ = info;
+   updateViewHeader ();
+   updateWindowTitle ();
+}
+
+QString MainWindow::jobName () const
+{
+   if (!jobInfo_.name.isEmpty ()) {
+      return jobInfo_.name;
+   }
+   return projectPath_.isEmpty () ? T ("Untitled") : QFileInfo (projectPath_).completeBaseName ();
+}
+
+QHash<QString, QString> MainWindow::jobFields () const
+{
+   const QuoteSettings quote = Quoting::loadSettings ();
+   QString material = quote.material.name;
+   // "Acero al carbono (S235)" -> "S235": the short name is what goes on a file.
+   const QRegularExpression grade (QStringLiteral ("\\(([^)]+)\\)"));
+   const auto m = grade.match (material);
+   if (m.hasMatch ()) {
+      material = m.captured (1);
+   }
+   return {{QStringLiteral ("job"), jobName ()},
+           {QStringLiteral ("wo"), jobInfo_.order},
+           {QStringLiteral ("customer"), jobInfo_.customer},
+           {QStringLiteral ("material"), material},
+           {QStringLiteral ("thickness"), T ("%1mm").arg (QLocale::c ().toString (quote.material.thickness, 'g', 4).replace (QLatin1Char ('.'), QLatin1Char (',')))},
+           {QStringLiteral ("machine"), machine_.name},
+           {QStringLiteral ("date"), QDate::currentDate ().toString (QStringLiteral ("yyyyMMdd"))}};
+}
+
+std::vector<std::pair<QString, QByteArray>> MainWindow::namedPrograms (const nestalis::PostProcessor &post) const
+{
+   std::vector<std::pair<QString, QByteArray>> out;
+   const auto fields = jobFields ();
+   const QString ext = QLatin1Char ('.') + QString::fromStdString (post.extension);
+   for (const auto &[suffix, text] : programs (post)) {
+      // "_sheet3", "_chapa3", "_tole3"...: the number at the end, whatever the language.
+      static const QRegularExpression number (QStringLiteral ("(\\d+)$"));
+      const auto m = number.match (suffix);
+      const int sheet = m.hasMatch () ? m.captured (1).toInt () : 0;
+      out.emplace_back (programFileName (machine_, fields, sheet) + ext, text);
+   }
+   return out;
+}
+
+QStringList MainWindow::sendToMachine (const QString &folder, QString *error, bool overwrite, QStringList *clash)
+{
+   updateCutPanel ();
+   auto fail = [&] (const QString &why) {
+      if (error) {
+         *error = why;
+      }
+      return QStringList ();
+   };
+   if (folder.isEmpty () || !QFileInfo (folder).isDir ()) {
+      return fail (T ("The machine’s folder cannot be found: %1").arg (QDir::toNativeSeparators (folder)));
+   }
+   const auto files = namedPrograms (currentPost ());
+   if (files.empty ()) {
+      return fail (T ("There are no parts on the sheet"));
+   }
+   const QString base = programFileName (machine_, jobFields (), 0); // without "_sheet1"
+   const QString sheetPdf = QDir (folder).filePath (base + (machine_.shortNames ? QStringLiteral (".pdf") : T ("_shop_sheet.pdf")));
+   QStringList there;
+   for (const auto &f : files) {
+      if (QFileInfo::exists (QDir (folder).filePath (f.first))) {
+         there << f.first;
+      }
+   }
+   if (!there.isEmpty () && !overwrite) {
+      if (clash) {
+         *clash = there;
+      }
+      return fail (T ("The machine’s folder already has programs with that name: %1").arg (there.join (T (", "))));
+   }
+   QStringList written;
+   for (const auto &[name, text] : files) {
+      const QString path = QDir (folder).filePath (name);
+      QSaveFile file (path);
+      if (!file.open (QIODevice::WriteOnly) || file.write (text) != text.size () || !file.commit ()) {
+         return fail (T ("Could not write %1 (is the folder shared with write permission?)").arg (QDir::toNativeSeparators (path)));
+      }
+      written << path;
+   }
+   if (machine_.sheetPdf && exportWorkSheet (sheetPdf)) {
+      written << sheetPdf;
+   }
+   JobRecord record = jobRecord (T ("Folder %1").arg (QDir::toNativeSeparators (folder)), T ("In the machine’s folder"));
+   JobLog::append (record);
+   return written;
+}
+
+void MainWindow::onSendToMachine ()
+{
+   updateCutPanel ();
+   if (cutPlans_.empty () || layout_.items ().empty ()) {
+      statusBar ()->showMessage (T ("There are no parts on the sheet"), 4000);
+      return;
+   }
+   const int conflicts = view_->conflictCount ();
+   if (conflicts > 0
+       && QMessageBox::question (this, T ("Send to the machine"),
+                                 T ("%1 parts overlap or go out of the sheet and would be cut anyway.\nSend anyway?").arg (conflicts),
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                != QMessageBox::Yes) {
+      return;
+   }
+   QString folder = machine_.folder;
+   if (folder.isEmpty () || !QFileInfo (folder).isDir ()) {
+      // The first time (or the share is not there): ask, and remember it for this machine.
+      QMessageBox::information (this, T ("Send to the machine"),
+                                folder.isEmpty () ? T ("Choose the folder of the machine “%1”: the shared folder its control reads, or the "
+                                                       "USB stick you take to the machine. It is remembered for next time (Cut › Machine…).")
+                                                          .arg (machine_.name)
+                                                  : T ("The machine’s folder cannot be found:\n%1\n\nIs the machine’s computer on, or the "
+                                                       "USB stick plugged in? Choose the folder.")
+                                                          .arg (QDir::toNativeSeparators (folder)));
+      folder = QFileDialog::getExistingDirectory (this, T ("Folder of the machine “%1”").arg (machine_.name), folder);
+      if (folder.isEmpty ()) {
+         return;
+      }
+      machine_.folder = folder;
+      MachineDialog::save (machine_);
+      // A machine of the workshop keeps its folder in the list too.
+      std::vector<MachineProfile> shop = MachineDialog::shopMachines ();
+      for (MachineProfile &m : shop) {
+         if (m.name == machine_.name) {
+            m.folder = folder;
+         }
+      }
+      MachineDialog::setShopMachines (shop);
+   }
+   QString error;
+   QStringList clash;
+   QStringList written = sendToMachine (folder, &error, false, &clash);
+   if (written.isEmpty () && !clash.isEmpty ()) {
+      if (QMessageBox::question (this, T ("Send to the machine"),
+                                 T ("The machine’s folder already has %1:\n%2\n\nReplace them? If the machine is cutting "
+                                    "one of them, wait until it finishes.")
+                                       .arg (clash.size () == 1 ? T ("a program with that name") : T ("programs with those names"))
+                                       .arg (clash.join (QLatin1Char ('\n'))),
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+          != QMessageBox::Yes) {
+         return;
+      }
+      written = sendToMachine (folder, &error, true);
+   }
+   if (written.isEmpty ()) {
+      QMessageBox::warning (this, T ("Send to the machine"), error);
+      return;
+   }
+   QStringList names;
+   for (const QString &f : written) {
+      names << QFileInfo (f).fileName ();
+   }
+   QMessageBox box (this);
+   box.setWindowTitle (T ("Send to the machine"));
+   box.setIcon (QMessageBox::Information);
+   box.setText (T ("<b>%1</b> in the folder of the machine “%2”.").arg (written.size () == 1 ? T ("Program") : T ("Programs"), machine_.name.toHtmlEscaped ()));
+   box.setInformativeText (T ("%1\n\nAt the machine: load the program, place the sheet, check the origin "
+                              "(bottom-left corner) and start.")
+                                 .arg (names.join (QLatin1Char ('\n'))));
+   QPushButton *open = box.addButton (T ("Open the folder"), QMessageBox::ActionRole);
+   box.addButton (QMessageBox::Ok);
+   box.exec ();
+   if (box.clickedButton () == open) {
+      QDesktopServices::openUrl (QUrl::fromLocalFile (folder));
+   }
+   statusBar ()->showMessage (T ("%1 programs in %2").arg (names.size ()).arg (QDir::toNativeSeparators (folder)), 8000);
+}
+
+ProgramViewer *MainWindow::showProgramViewer ()
+{
+   if (!viewer_) {
+      ProgramViewer::Hooks hooks;
+      hooks.jobProgram = [this] () -> std::pair<QString, QString> {
+         updateCutPanel ();
+         nestalis::PostProcessor post = currentPost ();
+         post.filePerSheet = false; // the whole job in one view
+         const auto files = programs (post);
+         if (files.empty ()) {
+            return {};
+         }
+         const QString base = projectPath_.isEmpty () ? T ("job") : QFileInfo (projectPath_).completeBaseName ();
+         return {QString::fromUtf8 (files.front ().second), base + QLatin1Char ('.') + QString::fromStdString (post.extension)};
+      };
+      hooks.send = [this] (const QString &text, const QString &name, QString *error) {
+         ConnectionDialog *d = showConnection ();
+         const ProgramViewer *v = viewer_;
+         // Logged as that program: its own time and sheets, not the job's.
+         JobRecord record = jobRecord (QString (), QString ());
+         record.job = QFileInfo (name).completeBaseName ();
+         record.projectPath.clear ();
+         record.parts = 0;
+         record.sheets = v ? v->result ().sheets : 0;
+         record.seconds = v ? v->result ().seconds : 0.0;
+         record.cost = record.seconds / 3600.0 * machine_.params.costPerHour;
+         const bool folder = d->mode () == ConnectionDialog::Folder;
+         if (!folder) {
+            record.destination = link_->describe ();
+            streaming_ = record;
+            link_->setRapid (effectiveCutParams ().rapid);
+         }
+         if (!d->sendProgram (text, name, error)) {
+            streaming_.reset ();
+            return false;
+         }
+         if (folder) {
+            record.destination = T ("Machine folder");
+            record.result = T ("Left in the folder");
+            JobLog::append (record);
+         }
+         return true;
+      };
+      hooks.rapid = [this] { return effectiveCutParams ().rapid; };
+      hooks.sheet = [this] {
+         const auto box = layout_.sheetBox ();
+         return QSizeF ((box.max_x - box.min_x) / kScale, (box.max_y - box.min_y) / kScale);
+      };
+      viewer_ = new ProgramViewer (hooks, this);
+   }
+   if (viewer_->name ().isEmpty ()) {
+      viewer_->showJob ();
+   }
+   viewer_->show ();
+   viewer_->raise ();
+   viewer_->activateWindow ();
+   return viewer_;
+}
+
+bool MainWindow::openProgram (const QString &path)
+{
+   ProgramViewer *v = showProgramViewer ();
+   QString error;
+   if (!v->openFile (path, &error)) {
+      QMessageBox::warning (this, T ("CNC program viewer"), error);
+      return false;
+   }
+   return true;
+}
+
+void MainWindow::setLanguage (const QString &code)
+{
+   if (code == I18n::current ()) {
+      return;
+   }
+   I18n::save (code);
+   // The question in both languages: the one in use and the one chosen.
+   const QString name = [&] {
+      for (const I18n::Language &l : I18n::languages ()) {
+         if (l.code == code) {
+            return l.name;
+         }
+      }
+      return code;
+   }();
+   const QString question = T ("The language changes when Nestalis is opened again. Restart now?");
+   const QString other = I18n::textIn (code, "The language changes when Nestalis is opened again. Restart now?");
+   if (QMessageBox::question (this, name, question == other ? question : question + QStringLiteral ("\n\n") + other) != QMessageBox::Yes) {
+      statusBar ()->showMessage (T ("The language will change the next time you open Nestalis"), 6000);
+      return;
+   }
+   if (!maybeSave ()) {
+      return;
+   }
+   // Inside an AppImage the program lives in a folder that goes away when it quits: start the
+   // AppImage itself.
+   const QString appImage = qEnvironmentVariable ("APPIMAGE");
+   const QString program = !appImage.isEmpty () ? appImage : QCoreApplication::applicationFilePath ();
+   QStringList args;
+   if (!projectPath_.isEmpty ()) {
+      args << projectPath_;
+   }
+   if (QProcess::startDetached (program, args)) {
+      discardRecovery ();
+      savedHash_ = contentHash (); // nothing to ask on closing: it was just saved, or not wanted
+      qApp->quit ();
+   }
+}
+
+void MainWindow::useStockItem (const StockItem &item)
+{
+   {
+      const QSignalBlocker a (sheetWidth_), b (sheetHeight_);
+      sheetWidth_->setValue (item.width);
+      sheetHeight_->setValue (item.height);
+   }
+   onSheetChanged (true);
+   // The material goes with it: the quote, the work sheet and the program names follow.
+   QuoteSettings quote = Quoting::loadSettings ();
+   if (!item.material.isEmpty () && (quote.material.name != item.material || std::fabs (quote.material.thickness - item.thickness) > 1e-6)) {
+      for (const Material &m : Quoting::materials ()) {
+         if (m.name == item.material) {
+            quote.material = m; // its density and price
+         }
+      }
+      quote.material.name = item.material;
+      quote.material.thickness = item.thickness;
+      Quoting::saveSettings (quote);
+   }
+   statusBar ()->showMessage (T ("Job sheet: %1 %2 (%3, %4 mm)")
+                                    .arg (item.remnant ? T ("remnant of") : T ("sheet of"), item.sizeText (), item.material)
+                                    .arg (QLocale ().toString (item.thickness, 'g', 4)),
+                              8000);
+}
+
+StockDialog *MainWindow::showStock ()
+{
+   if (!stock_) {
+      StockDialog::Hooks hooks;
+      hooks.use = [this] (const StockItem &item) { useStockItem (item); };
+      hooks.material = [] { return Quoting::loadSettings ().material.name; };
+      hooks.thickness = [] { return Quoting::loadSettings ().material.thickness; };
+      hooks.sheetsUsed = [this] {
+         int n = 0;
+         std::vector<char> used (static_cast<size_t> (layout_.sheetCount ()), 0);
+         for (const SolutionItem &it : layout_.items ()) {
+            if (it.binIndex >= 0 && it.binIndex < layout_.sheetCount () && !used[static_cast<size_t> (it.binIndex)]) {
+               used[static_cast<size_t> (it.binIndex)] = 1;
+               ++n;
+            }
+         }
+         return n;
+      };
+      hooks.remnant = [this] () -> std::optional<StockItem> {
+         const std::vector<double> cuts = remnantCuts ();
+         const Box box = layout_.sheetBox ();
+         for (int s = static_cast<int> (cuts.size ()) - 1; s >= 0; --s) {
+            if (cuts[static_cast<size_t> (s)] >= 0.0) {
+               const QuoteSettings quote = Quoting::loadSettings ();
+               StockItem it;
+               it.remnant = true;
+               it.material = quote.material.name;
+               it.thickness = quote.material.thickness;
+               it.width = std::floor (box.max_x / kScale - cuts[static_cast<size_t> (s)]);
+               it.height = (box.max_y - box.min_y) / kScale;
+               it.note = (jobInfo_.order.isEmpty () ? T ("Remnant of %1").arg (jobName ()) : T ("Remnant of WO %1").arg (jobInfo_.order))
+                         + T (", sheet %1").arg (s + 1);
+               return it;
+            }
+         }
+         return std::nullopt;
+      };
+      hooks.largestPart = [this] {
+         double w = 0.0, h = 0.0;
+         for (const Part &p : parts_) {
+            const Box b = Geometry::boundingBox (p.shape.outer);
+            const double a = (b.max_x - b.min_x) / kScale, c = (b.max_y - b.min_y) / kScale;
+            w = std::max (w, std::max (a, c));
+            h = std::max (h, std::min (a, c));
+         }
+         return QSizeF (w, h);
+      };
+      stock_ = new StockDialog (hooks, this);
+   }
+   stock_->reload ();
+   stock_->show ();
+   stock_->raise ();
+   stock_->activateWindow ();
+   return stock_;
+}
+
+JobLogDialog *MainWindow::showJobLog ()
+{
+   if (!jobLog_) {
+      jobLog_ = new JobLogDialog ([this] (const QString &path) { openProject (path); }, this);
+   }
+   jobLog_->reload ();
+   jobLog_->show ();
+   jobLog_->raise ();
+   jobLog_->activateWindow ();
+   return jobLog_;
+}
+
+JobRecord MainWindow::jobRecord (const QString &destination, const QString &result) const
+{
+   JobRecord r;
+   r.when = QDateTime::currentDateTime ();
+   r.job = jobName ();
+   r.order = jobInfo_.order;
+   r.customer = jobInfo_.customer;
+   r.projectPath = projectPath_;
+   const QuoteSettings quote = Quoting::loadSettings ();
+   if (!quote.material.name.isEmpty ()) {
+      r.material = T ("%1 · %2 mm").arg (quote.material.name, QLocale ().toString (quote.material.thickness, 'g', 4));
+   }
+   if (!jobInfo_.batch.isEmpty ()) {
+      r.material += T (" · heat %1").arg (jobInfo_.batch);
+   }
+   r.machine = machine_.name;
+   r.post = QString::fromStdString (currentPost ().name);
+   for (const auto &plan : cutPlans_) {
+      r.sheets += plan.pierces > 0 ? 1 : 0;
+   }
+   r.parts = static_cast<int> (layout_.items ().size ());
+   r.seconds = jobSeconds_;
+   r.cost = jobSeconds_ / 3600.0 * effectiveCutParams ().costPerHour;
+   r.destination = destination;
+   r.result = result;
+   r.done = true;
+   return r;
+}
+
+ConnectionDialog *MainWindow::showConnection ()
+{
+   if (!connection_) {
+      ConnectionDialog::Hooks hooks;
+      hooks.program = [this] {
+         updateCutPanel ();
+         nestalis::PostProcessor post = currentPost ();
+         post.filePerSheet = false; // streamed: the whole job, with M0 between sheets
+         const auto files = programs (post);
+         streaming_ = jobRecord (link_->describe (), QString ());
+         link_->setRapid (effectiveCutParams ().rapid);
+         return files.empty () ? QString () : QString::fromUtf8 (files.front ().second);
+      };
+      hooks.writeToFolder = [this] (const QString &folder, QString *error) { return writeProgramsTo (folder, error); };
+      hooks.postName = [this] { return QString::fromStdString (currentPost ().name); };
+      hooks.postSpeaksGrbl = [this] {
+         const nestalis::PostProcessor post = currentPost ();
+         if (post.dialect != nestalis::PostProcessor::Dialect::Iso || post.machineKerf) {
+            return false; // HP-GL, or a control that offsets the kerf itself (G41)
+         }
+         updateCutPanel ();
+         const auto files = programs (post);
+         return files.empty () || GrblLink::accepts (QString::fromUtf8 (files.front ().second));
+      };
+      hooks.useGrblPost = [this] {
+         MachineProfile m = machine_;
+         const bool laser = m.kind == MachineKind::FiberLaser || m.kind == MachineKind::Co2Laser;
+         m.post = laser ? QStringLiteral ("grbl-laser") : QStringLiteral ("iso");
+         setMachine (m);
+      };
+      connection_ = new ConnectionDialog (link_, hooks, this);
+      // A program sent by cable (DNC) goes into the log when it has gone down the cable.
+      connect (connection_->dncLink (), &DncLink::finished, this, [this] (bool ok, const QString &message) {
+         if (streaming_) {
+            streaming_->destination = connection_->dncLink ()->describe ();
+            streaming_->result = ok ? T ("Sent by cable") : message;
+            streaming_->done = ok;
+            JobLog::append (*streaming_);
+            streaming_.reset ();
+         }
+      });
+   }
+   connection_->show ();
+   connection_->raise ();
+   connection_->activateWindow ();
+   return connection_;
+}
+
+void MainWindow::showPostprocessors ()
+{
+   updateCutPanel ();
+   PostDialog dialog (machine_.post, [this] (const nestalis::PostProcessor &post) {
+      const auto files = programs (post);
+      return files.empty () ? QString () : QString::fromUtf8 (files.front ().second);
+   }, this);
+   if (dialog.exec () == QDialog::Accepted && !dialog.chosen ().isEmpty ()) {
+      MachineProfile m = machine_;
+      m.post = dialog.chosen ();
+      setMachine (m);
+      statusBar ()->showMessage (T ("Postprocessor: %1").arg (QString::fromStdString (currentPost ().name)), 5000);
+   }
+}
+
+// ==================================================================================== command palette
+
+void MainWindow::arrangeMenus ()
+{
+   // Ver had grown into a mix of viewing and cutting: View, Cutting and Help now each have their
+   // own menu, and File groups its exports and documents. No action is lost: the same actions,
+   // with their shortcuts, in a clearer place.
+   QMenuBar *bar = menuBar ();
+   bar->clear (); // the old menus stay alive as owners of their actions, out of the bar
+   const auto add = [] (QMenu *m, std::initializer_list<QAction *> actions) {
+      for (QAction *a : actions) {
+         if (a) {
+            m->addAction (a);
+         } else {
+            m->addSeparator ();
+         }
+      }
+   };
+   QMenu *file = bar->addMenu (T ("&File"));
+   add (file, {newAction_, openAction_});
+   file->addMenu (recentMenu_);
+   QAction *programSlot = file->addSeparator (); // "Abrir programa CNC" goes here once it exists
+   programSlot->setObjectName (QStringLiteral ("programSlot"));
+   add (file, {nullptr, saveProjectAction_, saveAsAction_, nullptr});
+   QMenu *exports = file->addMenu (Theme::icon (QStringLiteral ("export")), T ("E&xport"));
+   add (exports, {exportAction_, dxfAction_, gcodeAction_, nullptr, saveAction_});
+   QMenu *docs = file->addMenu (Theme::icon (QStringLiteral ("doc")), T ("&Documents"));
+   add (docs, {quoteAction_, workshopAction_, labelsPdfAction_, csvAction_});
+   add (file, {nullptr, quitAction_});
+
+   QMenu *edit = bar->addMenu (T ("&Edit"));
+   add (edit, {undoAction_, redoAction_});
+
+   QMenu *parts = bar->addMenu (T ("&Parts"));
+   add (parts, {drawAction_, libraryAction_, textAction_, imageAction_, nullptr, editAction_, mirrorAction_, removeAction_, nullptr, clearAction_});
+
+   QMenu *place = bar->addMenu (T ("&Placement"));
+   stockAction_ = new QAction (T ("Sheet and remnant &stock…"), this);
+   stockAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+A")));
+   Ribbon::setIcon (stockAction_, QStringLiteral ("library"));
+   stockAction_->setIconText (T ("Stock"));
+   stockAction_->setToolTip (T ("The shop’s sheets and remnants: use one as the job’s sheet, keep the remnant the job "
+                                "leaves, take off what was used"));
+   connect (stockAction_, &QAction::triggered, this, [this] { showStock (); });
+   add (place, {nestAction_, fillAction_, clearSheetsAction_, nullptr, autoAction_, manualAction_, nullptr, stockAction_, compareSheetsAction_});
+
+   QMenu *view = bar->addMenu (T ("&View"));
+   add (view, {fitAction_, nullptr, labelsAction_, dimsAction_, routeAction_, nullptr, measureAction_, nullptr, darkAction_, lightAction_});
+   // The language of the interface, each in its own name.
+   QMenu *languages = view->addMenu (Theme::icon (QStringLiteral ("globe")), T ("&Language"));
+   auto *languageGroup = new QActionGroup (languages);
+   for (const I18n::Language &l : I18n::languages ()) {
+      QAction *a = languages->addAction (l.name, this, [this, code = l.code] { setLanguage (code); });
+      a->setCheckable (true);
+      a->setChecked (l.code == I18n::current ());
+      a->setData (l.code);
+      languageGroup->addAction (a);
+   }
+   languageAction_ = new QAction (T ("Language…"), this);
+   Ribbon::setIcon (languageAction_, QStringLiteral ("globe"));
+   languageAction_->setIconText (T ("Language"));
+   QStringList names; // each in its own language
+   for (const auto &l : I18n::languages ()) {
+      names << l.name;
+   }
+   languageAction_->setToolTip (names.join (QStringLiteral (", ")));
+   connect (languageAction_, &QAction::triggered, this, [languages] { languages->exec (QCursor::pos ()); });
+
+   QMenu *cut = bar->addMenu (T ("C&ut"));
+   add (cut, {simAction_});
+   simSpeedMenu_->setTitle (T ("Simulation &speed"));
+   simSpeedMenu_->setIcon (Theme::icon (QStringLiteral ("play")));
+   cut->addMenu (simSpeedMenu_);
+   postAction_ = new QAction (T ("&Postprocessors…"), this);
+   postAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+O")));
+   Ribbon::setIcon (postAction_, QStringLiteral ("code"));
+   postAction_->setIconText (T ("Postproc."));
+   postAction_->setToolTip (T ("Your control’s G-code dialect (GRBL, LinuxCNC, Mach3, Hypertherm, Fanuc, Sinumerik, "
+                               "HP-GL…): choose it, view it and create your own"));
+   connect (postAction_, &QAction::triggered, this, &MainWindow::showPostprocessors);
+   connectAction_ = new QAction (T ("&Connect to the machine…"), this);
+   connectAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+K")));
+   Ribbon::setIcon (connectAction_, QStringLiteral ("plug"));
+   connectAction_->setIconText (T ("Connect"));
+   connectAction_->setToolTip (T ("Sends the job to the real machine: to its folder (network or USB), or over USB or "
+                                  "network to a GRBL control, watching live where it is"));
+   connect (connectAction_, &QAction::triggered, this, [this] { showConnection (); });
+   viewerAction_ = new QAction (T ("CNC program &viewer…"), this);
+   viewerAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+V")));
+   Ribbon::setIcon (viewerAction_, QStringLiteral ("viewer"));
+   viewerAction_->setIconText (T ("Viewer"));
+   viewerAction_->setToolTip (T ("View and check a CNC program (this job’s or any .nc, .gcode, .tap, .plt…): path, "
+                                 "time, cut metres, pierces and what is not understood, line by line"));
+   connect (viewerAction_, &QAction::triggered, this, [this] { showProgramViewer (); });
+   openProgramAction_ = new QAction (T ("Open &CNC program…"), this);
+   Ribbon::setIcon (openProgramAction_, QStringLiteral ("viewer"));
+   openProgramAction_->setToolTip (T ("Opens a machine program (G-code or HP-GL) in the viewer"));
+   connect (openProgramAction_, &QAction::triggered, this, [this] {
+      const QString path = QFileDialog::getOpenFileName (
+            this, T ("Open CNC program"), QString (),
+            T ("CNC programs (*.nc *.gcode *.gc *.ngc *.tap *.mpf *.cnc *.iso *.txt *.plt "
+               "*.hpgl);;All files (*)"));
+      if (!path.isEmpty ()) {
+         openProgram (path);
+      }
+   });
+   logAction_ = new QAction (T ("Job &log…"), this);
+   logAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+J")));
+   Ribbon::setIcon (logAction_, QStringLiteral ("log"));
+   logAction_->setIconText (T ("Log"));
+   logAction_->setToolTip (T ("What has been cut: each program exported or sent to the machine, with date, "
+                              "material, time and cost"));
+   connect (logAction_, &QAction::triggered, this, [this] { showJobLog (); });
+   docs->addAction (logAction_);
+   jobInfoAction_ = new QAction (T ("&Job details…"), this);
+   jobInfoAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+I")));
+   Ribbon::setIcon (jobInfoAction_, QStringLiteral ("tag"));
+   jobInfoAction_->setIconText (T ("Job"));
+   jobInfoAction_->setToolTip (T ("Work order, customer, due date and notes for the operator: they go in the programs, "
+                                  "the shop sheet and the log"));
+   connect (jobInfoAction_, &QAction::triggered, this, [this] {
+      JobDialog dialog (jobInfo_, projectPath_.isEmpty () ? QString () : QFileInfo (projectPath_).completeBaseName (), this);
+      if (dialog.exec () == QDialog::Accepted) {
+         setJobInfo (dialog.job ());
+      }
+   });
+   sendAction_ = new QAction (T ("&Send to the machine"), this);
+   sendAction_->setShortcut (QKeySequence (QStringLiteral ("F9")));
+   Ribbon::setIcon (sendAction_, QStringLiteral ("send"));
+   sendAction_->setIconText (T ("Send"));
+   sendAction_->setToolTip (T ("Leaves the job’s programs in the machine’s folder (shared on the network or a USB "
+                               "stick), with their name, ready to load on the control and start. It is how shops "
+                               "work."));
+   connect (sendAction_, &QAction::triggered, this, &MainWindow::onSendToMachine);
+   for (QAction *a : file->actions ()) {
+      if (a == saveAsAction_) {
+         file->insertAction (file->actions ().value (file->actions ().indexOf (a) + 1), jobInfoAction_);
+         break;
+      }
+   }
+   for (QAction *a : file->actions ()) {
+      if (a->objectName () == QLatin1String ("programSlot")) {
+         file->insertAction (a, openProgramAction_);
+         break;
+      }
+   }
+   add (cut, {heatAction_, nullptr, sendAction_, machineAction_, compareAction_, postAction_, viewerAction_, connectAction_});
+   // The cutting order, also as a menu: kept in step with the list in the Cut block.
+   QMenu *order = cut->addMenu (T ("Cutting &order"));
+   auto *orders = new QActionGroup (order);
+   for (int i = 0; i < cutOrder_->count (); ++i) {
+      QAction *a = order->addAction (cutOrder_->itemText (i), this, [this, i] { cutOrder_->setCurrentIndex (i); });
+      a->setCheckable (true);
+      a->setChecked (i == cutOrder_->currentIndex ());
+      a->setToolTip (cutOrder_->itemData (i, Qt::ToolTipRole).toString ());
+      orders->addAction (a);
+   }
+   connect (cutOrder_, QOverload<int>::of (&QComboBox::currentIndexChanged), order, [orders] (int i) {
+      if (i >= 0 && i < orders->actions ().size ()) {
+         orders->actions ()[i]->setChecked (true);
+      }
+   });
+   add (cut, {nullptr, remnantAction_, markAction_, markBendsAction_, commonAction_, nullptr, gcodeAction_});
+
+   QMenu *help = bar->addMenu (T ("&Help"));
+   shortcutsAction_ = new QAction (T ("&Keyboard shortcuts"), this);
+   shortcutsAction_->setShortcut (QKeySequence::HelpContents);
+   Ribbon::setIcon (shortcutsAction_, QStringLiteral ("keyboard"));
+   shortcutsAction_->setIconText (T ("Shortcuts"));
+   shortcutsAction_->setToolTip (T ("All keyboard shortcuts (F1)"));
+   connect (shortcutsAction_, &QAction::triggered, this, &MainWindow::showShortcuts);
+   aboutAction_ = new QAction (T ("&About Nestalis"), this);
+   connect (aboutAction_, &QAction::triggered, this, [this] {
+      const QString version = QApplication::applicationVersion ().isEmpty () ? QStringLiteral ("dev") : QApplication::applicationVersion ();
+      QMessageBox::about (this, T ("About Nestalis"),
+                          T ("<h3>Nestalis %2</h3><p>Nesting of parts on sheet, with cutting plan, simulation, "
+                             "G-code, quotes and shop documents.</p><p>Free software under the MIT licence: it may "
+                             "be used, copied, modified and distributed, also in companies and for commercial "
+                             "purposes.</p><p>It uses Qt %1 (LGPL v3), Clipper2 (Boost Software License), pugixml "
+                             "(MIT) and the Inter font (SIL OFL 1.1); their licences are in "
+                             "THIRD_PARTY_NOTICES.md, next to the source code.</p><p>Ctrl+K finds any function and "
+                             "F1 shows the keyboard shortcuts. Without the window, from the command line: "
+                             "<code>Nestalis --batch list.csv --out folder</code> (more in <code>Nestalis "
+                             "--help</code>).</p>")
+                                .arg (QString::fromLatin1 (qVersion ()), version));
+   });
+   add (help, {paletteAction_, shortcutsAction_, nullptr, aboutAction_});
+
+   // The heat button of the simulation bar is the heat-map action.
+   heatButton_->setChecked (heatAction_->isChecked ());
+   connect (heatButton_, &QToolButton::clicked, heatAction_, [this] (bool on) {
+      if (heatAction_->isChecked () != on) {
+         heatAction_->trigger ();
+      }
+   });
+   connect (heatAction_, &QAction::toggled, heatButton_, &QToolButton::setChecked);
+
+   // The switches of the Cut block follow the actions, both ways.
+   const std::pair<ToggleSwitch *, QAction *> pairs[] = {{remnantSwitch_, remnantAction_}, {markSwitch_, markAction_}, {commonSwitch_, commonAction_}};
+   for (const auto &[toggle, action] : pairs) {
+      toggle->setChecked (action->isChecked ());
+      connect (action, &QAction::toggled, toggle, [toggle] (bool on) {
+         const QSignalBlocker block (toggle);
+         toggle->setChecked (on);
+      });
+      connect (toggle, &ToggleSwitch::toggled, action, [action] (bool on) {
+         if (action->isChecked () != on) {
+            action->trigger (); // the action's own behaviour (the common-line question, for one)
+         }
+      });
+   }
+}
+
+QString MainWindow::shortcutsText () const
+{
+   // Every menu action with a shortcut, by menu.
+   QString html = T ("<style>td{padding:3px 10px 3px 0;} td.k{color:%1;font-weight:600;white-space:nowrap;} h4{margin:12px 0 4px 0;}</style>")
+                        .arg (Theme::colors ().accent.name ());
+   QList<QAction *> seen; // an action in two menus is listed once
+   std::function<void (QMenu *, QStringList &)> walk = [&] (QMenu *menu, QStringList &rows) {
+      for (QAction *a : menu->actions ()) {
+         if (a->menu ()) {
+            walk (a->menu (), rows);
+         } else if (!a->shortcuts ().isEmpty () && !seen.contains (a)) {
+            seen << a;
+            QStringList keys;
+            for (const QKeySequence &k : a->shortcuts ()) {
+               keys << k.toString (QKeySequence::NativeText);
+            }
+            QString name = a->text ();
+            name.remove (QRegularExpression (QStringLiteral ("&(?!&)")));
+            name.remove (QChar (0x2026));
+            rows << T ("<tr><td class='k' width='170'>%1</td><td>%2</td></tr>").arg (keys.join (T ("  or  ")).toHtmlEscaped (), name.toHtmlEscaped ());
+         }
+      }
+   };
+   for (QAction *top : menuBar ()->actions ()) {
+      if (!top->menu ()) {
+         continue;
+      }
+      QStringList rows;
+      walk (top->menu (), rows);
+      if (!rows.isEmpty ()) {
+         QString title = top->text ();
+         title.remove (QLatin1Char ('&'));
+         html += T ("<h4>%1</h4><table>%2</table>").arg (title.toHtmlEscaped (), rows.join (QString ()));
+      }
+   }
+   const char *view[][2] = {{"Wheel", "Zoom in or out"},
+                            {"Drag the background", "Move the view"},
+                            {"Double click on the background", "Fit to window"},
+                            {"R  /  Shift+R", "Rotate the selected part (manual mode)"},
+                            {"← ↑ → ↓", "Move the selected part 1 mm; with Shift 10 mm, with Ctrl 0.1 mm (manual mode)"},
+                            {"Ctrl+Shift+← ↑ → ↓", "Push the selected part until it touches another one or the margin (manual mode)"},
+                            {"Del", "Remove the selected part from the sheet"},
+                            {"Esc", "Deselect; in Measure, clear the measurement and leave"}};
+   const char *sim[][2] = {{"Space", "Pause / resume"},
+                           {"+  /  −", "Double or half speed"},
+                           {"1", "Real machine time"},
+                           {"Esc", "Close the simulation"}};
+   auto table = [] (const char *title, const char *(*rows)[2], size_t n) {
+      QString h = T ("<h4>%1</h4><table>").arg (T (title));
+      for (size_t i = 0; i < n; ++i) {
+         h += T ("<tr><td class='k' width='170'>%1</td><td>%2</td></tr>").arg (T (rows[i][0]), T (rows[i][1]));
+      }
+      return h + T ("</table>");
+   };
+   html += table ("In the view", view, std::size (view));
+   html += table ("In the simulation", sim, std::size (sim));
+   return html;
+}
+
+void MainWindow::showShortcuts ()
+{
+   QDialog dialog (this);
+   dialog.setWindowTitle (T ("Keyboard shortcuts"));
+   auto *v = new QVBoxLayout (&dialog);
+   auto *text = new QLabel (shortcutsText ());
+   text->setTextFormat (Qt::RichText);
+   text->setWordWrap (true);
+   text->setAlignment (Qt::AlignTop | Qt::AlignLeft);
+   auto *scroll = new QScrollArea;
+   scroll->setWidget (text);
+   scroll->setWidgetResizable (true);
+   scroll->setFrameShape (QFrame::NoFrame);
+   v->addWidget (scroll, 1);
+   auto *buttons = new QDialogButtonBox (QDialogButtonBox::Close);
+   buttons->button (QDialogButtonBox::Close)->setText (T ("Close"));
+   connect (buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+   v->addWidget (buttons);
+   dialog.resize (560, 640);
+   dialog.exec ();
+}
+
+void MainWindow::showCommandPalette ()
+{
+   auto *palette = new CommandPalette (menuBar (), this);
+   palette->setAttribute (Qt::WA_DeleteOnClose);
+   palette->show ();
+}
+
+// ==================================================================================== work sheet
+
+bool MainWindow::exportWorkSheet (const QString &path)
+{
+   updateCutPanel ();
+   WorkSheet::Input in;
+   in.layout = &layout_;
+   in.plans = &cutPlans_;
+   in.remnants = remnant_ ? remnantCuts () : std::vector<double> ();
+   in.machine = machine_;
+   in.params = effectiveCutParams ();
+   const QuoteSettings quote = Quoting::loadSettings ();
+   in.job = !projectPath_.isEmpty () ? QFileInfo (projectPath_).completeBaseName () : (!quote.job.isEmpty () ? quote.job : T ("Job"));
+   in.material = T ("%1 · %2 mm").arg (quote.material.name, QLocale ().toString (quote.material.thickness, 'f', 1));
+   in.job = jobInfo_.name.isEmpty () && projectPath_.isEmpty () && !quote.job.isEmpty () ? quote.job : jobName ();
+   in.order = jobInfo_.order;
+   in.customer = jobInfo_.customer;
+   in.due = jobInfo_.due;
+   in.notes = jobInfo_.notes;
+   in.batch = jobInfo_.batch;
+   // Which program the operator loads for each sheet.
+   const nestalis::PostProcessor post = currentPost ();
+   const auto named = namedPrograms (post);
+   in.sheetPrograms.assign (static_cast<size_t> (layout_.sheetCount ()), named.size () == 1 ? named.front ().first : QString ());
+   if (named.size () > 1) {
+      size_t k = 0;
+      for (size_t s = 0; s < cutPlans_.size () && s < in.sheetPrograms.size () && k < named.size (); ++s) {
+         if (!cutPlans_[s].contours.empty ()) {
+            in.sheetPrograms[s] = named[k++].first;
+         }
+      }
+   }
+   return WorkSheet::writePdf (path, in);
+}
+
+bool MainWindow::exportLabels (const QString &path, bool perPiece)
+{
+   Labels::Input in;
+   in.layout = &layout_;
+   in.perPiece = perPiece;
+   const QuoteSettings quote = Quoting::loadSettings ();
+   in.job = !projectPath_.isEmpty () ? QFileInfo (projectPath_).completeBaseName () : (!quote.job.isEmpty () ? quote.job : T ("Job"));
+   if (!jobInfo_.name.isEmpty ()) {
+      in.job = jobInfo_.name;
+   }
+   if (!jobInfo_.order.isEmpty () || !jobInfo_.customer.isEmpty ()) {
+      // On a label the work order and the customer say whose part it is.
+      QStringList parts;
+      if (!jobInfo_.order.isEmpty ()) {
+         parts << T ("WO %1").arg (jobInfo_.order);
+      }
+      parts << (jobInfo_.customer.isEmpty () ? in.job : jobInfo_.customer);
+      in.job = parts.join (T (" · "));
+   }
+   in.material = T ("%1 · %2 mm").arg (quote.material.name, QLocale ().toString (quote.material.thickness, 'f', 1));
+   if (!jobInfo_.batch.isEmpty ()) {
+      in.material += T (" · heat %1").arg (jobInfo_.batch); // the part traced to its sheet
+   }
+   return Labels::writePdf (path, in);
+}
+
+// ==================================================================================== autosave
+
+QString MainWindow::recoveryPath ()
+{
+   const QString dir = QStandardPaths::writableLocation (QStandardPaths::AppDataLocation);
+   QDir ().mkpath (dir);
+   return dir + QStringLiteral ("/recuperacion.nestalis");
+}
+
+void MainWindow::setAutosaveEnabled (bool on)
+{
+   on ? autosaveTimer_->start () : autosaveTimer_->stop ();
+}
+
+void MainWindow::autosave ()
+{
+   if (job_ || !isModified () || (parts_.empty () && layout_.items ().empty ())) {
+      return;
+   }
+   if (Project::writeFile (recoveryPath (), projectData ())) {
+      QSettings settings;
+      settings.setValue (QStringLiteral ("recuperacion/proyecto"), projectPath_);
+      settings.setValue (QStringLiteral ("recuperacion/fecha"), QDateTime::currentDateTime ());
+   }
+}
+
+void MainWindow::discardRecovery ()
+{
+   QFile::remove (recoveryPath ());
+   QSettings ().remove (QStringLiteral ("recuperacion"));
+}
+
+bool MainWindow::recover ()
+{
+   if (!QFileInfo::exists (recoveryPath ())) {
+      return false;
+   }
+   return loadProject (recoveryPath (), true);
+}
+
+void MainWindow::checkRecovery ()
+{
+   if (!QFileInfo::exists (recoveryPath ())) {
+      return;
+   }
+   ProjectData d;
+   if (!Project::readFile (recoveryPath (), d)) {
+      discardRecovery ();
+      return;
+   }
+   QSettings settings;
+   const QDateTime when = settings.value (QStringLiteral ("recuperacion/fecha")).toDateTime ();
+   const QString name = settings.value (QStringLiteral ("recuperacion/proyecto")).toString ();
+   int units = 0;
+   for (const Part &p : d.parts) {
+      units += p.copies;
+   }
+   QMessageBox ask (QMessageBox::Question, T ("Recover work"),
+                    T ("Nestalis did not close properly last time. There is an automatic copy of your "
+                       "work%1%2: %3 part types, %4 units, %5 placed.\n\nDo you want to recover it?")
+                          .arg (name.isEmpty () ? QString () : T (" in “%1”").arg (QFileInfo (name).fileName ()))
+                          .arg (when.isValid () ? T (" (of the %1)").arg (QLocale ().toString (when, QLocale::ShortFormat)) : QString ())
+                          .arg (d.parts.size ())
+                          .arg (units)
+                          .arg (d.layout.items.size ()),
+                    QMessageBox::NoButton, this);
+   QPushButton *yes = ask.addButton (T ("Recover"), QMessageBox::AcceptRole);
+   ask.addButton (T ("Discard"), QMessageBox::DestructiveRole);
+   ask.setDefaultButton (yes);
+   ask.exec ();
+   if (ask.clickedButton () == yes) {
+      recover ();
+   } else {
+      discardRecovery ();
+   }
+}
+
+// ==================================================================================== CSV
+
+bool MainWindow::exportCsv (const QString &path)
+{
+   updateCutPanel ();
+   const QuoteSettings settings = Quoting::loadSettings ();
+   const Quote quote = Quoting::compute (layout_, cutPlans_, cutItems_, effectiveCutParams (), settings);
+   const std::vector<int> numbers = Labels::partNumbers (layout_);
+   const QLocale loc;
+   const bool comma = loc.decimalPoint () == QLatin1Char (',');
+   const QString sep = comma ? QStringLiteral (";") : QStringLiteral (",");
+   auto field = [&] (QString text) {
+      if (text.contains (sep) || text.contains (QLatin1Char ('"')) || text.contains (QLatin1Char ('\n'))) {
+         text.replace (QStringLiteral ("\""), QStringLiteral ("\"\""));
+         text = QLatin1Char ('"') + text + QLatin1Char ('"');
+      }
+      return text;
+   };
+   auto num = [&] (double v, int decimals) {
+      QString s = QString::number (v, 'f', decimals);
+      return comma ? s.replace (QLatin1Char ('.'), QLatin1Char (',')) : s;
+   };
+   QStringList rows;
+   rows << QStringList {T ("No."), T ("Part"), T ("Ordered"), T ("Placed"), T ("Width (mm)"), T ("Height (mm)"), T ("Area (cm²)"),
+                        T ("Weight/unit (kg)"), T ("Material/unit (€)"), T ("Cut/unit (€)"), T ("Price/unit (€)"), T ("Total (€)"), T ("Sheets")}
+                 .join (sep);
+   for (const QuoteLine &l : quote.lines) {
+      if (l.part < 0 || static_cast<size_t> (l.part) >= layout_.parts ().size ()) {
+         continue;
+      }
+      const Part &part = layout_.parts ()[static_cast<size_t> (l.part)];
+      int requested = 0;
+      for (const Part &p : parts_) {
+         if (p.id == part.id) {
+            requested = p.copies;
+         }
+      }
+      QStringList sheets;
+      for (const SolutionItem &it : layout_.items ()) {
+         if (it.partIndex == l.part && !sheets.contains (QString::number (it.binIndex + 1))) {
+            sheets << QString::number (it.binIndex + 1);
+         }
+      }
+      const Box b = Geometry::boundingBox (part.shape.outer);
+      rows << QStringList {QString::number (numbers[static_cast<size_t> (l.part)]),
+                           field (QString::fromStdString (part.id)),
+                           QString::number (requested),
+                           QString::number (l.quantity),
+                           num ((b.max_x - b.min_x) / kScale, 1),
+                           num ((b.max_y - b.min_y) / kScale, 1),
+                           num (static_cast<double> (Geometry::area (part.shape)) / (kScale * kScale) / 100.0, 2),
+                           num (l.unitKg, 3),
+                           num (l.unitMaterial, 2),
+                           num (l.unitMachine, 2),
+                           num (l.unitPrice, 2),
+                           num (l.total, 2),
+                           field (sheets.join (QStringLiteral (", ")))}
+                 .join (sep);
+   }
+   rows << QString ();
+   rows << QStringList {QString (), T ("Total"), QString (), QString::number (layout_.items ().size ()), QString (), QString (), QString (),
+                        num (quote.partsKg, 3), num (quote.materialCost, 2), num (quote.machineCost, 2), QString (), num (quote.total, 2),
+                        QString::number (quote.sheets)}
+                 .join (sep);
+   rows << QStringList {QString (), T ("Material"), field (T ("%1, %2 mm").arg (settings.material.name).arg (num (settings.material.thickness, 1)))}.join (sep);
+   rows << QStringList {QString (), T ("Machine"), field (machine_.name)}.join (sep);
+   rows << QStringList {QString (), T ("Machine time (min)"), num (quote.machineSeconds / 60.0, 1)}.join (sep);
+   QFile file (path);
+   if (!file.open (QIODevice::WriteOnly | QIODevice::Truncate)) {
+      return false;
+   }
+   // With the byte order mark, Excel reads the accents right.
+   const QByteArray data = QByteArrayLiteral ("\xEF\xBB\xBF") + rows.join (QStringLiteral ("\r\n")).toUtf8 () + QByteArrayLiteral ("\r\n");
+   return file.write (data) == data.size ();
+}
+
+// ==================================================================================== projects
+
+ProjectData MainWindow::projectData () const
+{
+   ProjectData d;
+   d.parts = parts_;
+   d.sheetWidth = sheetWidth_->value ();
+   d.sheetHeight = sheetHeight_->value ();
+   d.margin = margin_->value ();
+   d.spacing = spacing_->value ();
+   d.rotations = rotations_->currentIndex ();
+   d.optimiseSeconds = optimise_->value ();
+   d.manual = manualMode_;
+   d.layout = layout_.snapshot ();
+   d.fromNest = fromNest_;
+   d.editedByHand = editedByHand_;
+   d.nestCancelled = nestCancelled_;
+   d.nestSignature = nestSignature_;
+   d.machine = machine_;
+   d.remnant = remnant_;
+   d.mark = mark_;
+   d.cutOrder = cutOrder ();
+   d.commonLine = commonLine_;
+   d.job = jobInfo_;
+   return d;
+}
+
+QByteArray MainWindow::contentHash () const
+{
+   return QCryptographicHash::hash (Project::toJson (projectData ()), QCryptographicHash::Sha1);
+}
+
+bool MainWindow::isModified () const
+{
+   return contentHash () != savedHash_;
+}
+
+void MainWindow::updateWindowTitle ()
+{
+   if (savedHash_.isEmpty ()) {
+      return; // still being built
+   }
+   const QString name = projectPath_.isEmpty () ? T ("Untitled") : QFileInfo (projectPath_).fileName ();
+   setWindowTitle (T ("%1%2 — Nestalis").arg (name, isModified () ? T (" •") : QString ()));
+}
+
+void MainWindow::addRecent (const QString &path)
+{
+   QSettings settings;
+   QStringList recent = settings.value (QStringLiteral ("recientes")).toStringList ();
+   const QString full = QFileInfo (path).absoluteFilePath ();
+   recent.removeAll (full);
+   recent.prepend (full);
+   while (recent.size () > 10) {
+      recent.removeLast ();
+   }
+   settings.setValue (QStringLiteral ("recientes"), recent);
+}
+
+void MainWindow::fillRecentMenu ()
+{
+   recentMenu_->clear ();
+   const QStringList recent = QSettings ().value (QStringLiteral ("recientes")).toStringList ();
+   int n = 0;
+   for (const QString &path : recent) {
+      const QFileInfo info (path);
+      const QString icon = path.endsWith (QLatin1String (".nestalis"), Qt::CaseInsensitive) ? QStringLiteral ("doc") : QStringLiteral ("open");
+      QAction *a = recentMenu_->addAction (Theme::icon (icon), T ("&%1  %2").arg (++n % 10).arg (info.fileName ()), this, [this, path] {
+         if (!QFileInfo::exists (path)) {
+            QSettings settings;
+            QStringList list = settings.value (QStringLiteral ("recientes")).toStringList ();
+            list.removeAll (path);
+            settings.setValue (QStringLiteral ("recientes"), list);
+            QMessageBox::information (this, T ("Nestalis"), T ("The file no longer exists:\n%1").arg (path));
+            return;
+         }
+         loadSvgFile (path);
+      });
+      a->setToolTip (path);
+      a->setStatusTip (path);
+   }
+   if (recent.isEmpty ()) {
+      recentMenu_->addAction (T ("(none)"))->setEnabled (false);
+   } else {
+      recentMenu_->addSeparator ();
+      recentMenu_->addAction (T ("Clear the list"), this, [] { QSettings ().remove (QStringLiteral ("recientes")); });
+   }
+}
+
+bool MainWindow::saveProject (const QString &path)
+{
+   if (!Project::writeFile (path, projectData ())) {
+      return false;
+   }
+   projectPath_ = path;
+   savedHash_ = contentHash ();
+   addRecent (path);
+   discardRecovery ();
+   updateWindowTitle ();
+   return true;
+}
+
+bool MainWindow::onSaveProject (bool askPath)
+{
+   if (job_) {
+      return false;
+   }
+   QString path = projectPath_;
+   if (askPath || path.isEmpty ()) {
+      const QString suggestion = path.isEmpty () ? T ("project.nestalis") : path;
+      path = QFileDialog::getSaveFileName (this, T ("Save project"), suggestion, T ("Nestalis project (*.nestalis)"));
+      if (path.isEmpty ()) {
+         return false;
+      }
+      if (!path.endsWith (QLatin1String (".nestalis"), Qt::CaseInsensitive)) {
+         path += QLatin1String (".nestalis");
+      }
+   }
+   if (!saveProject (path)) {
+      QMessageBox::warning (this, T ("Nestalis"), T ("Could not save the project:\n%1").arg (path));
+      return false;
+   }
+   statusBar ()->showMessage (T ("Project saved in %1").arg (path), 6000);
+   return true;
+}
+
+bool MainWindow::maybeSave ()
+{
+   if (!isModified () || (parts_.empty () && layout_.items ().empty ())) {
+      return true;
+   }
+   const auto answer = QMessageBox::question (this, T ("Nestalis"), T ("The project has unsaved changes. Save them?"),
+                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+   if (answer == QMessageBox::Cancel) {
+      return false;
+   }
+   return answer == QMessageBox::Discard || onSaveProject (false);
+}
+
+void MainWindow::closeEvent (QCloseEvent *event)
+{
+   if (job_ || !maybeSave ()) {
+      event->ignore ();
+      return;
+   }
+   discardRecovery (); // a clean exit: nothing to recover next time
+   QMainWindow::closeEvent (event);
+}
+
+bool MainWindow::newProject (bool force)
+{
+   if (job_ || (!force && !maybeSave ())) {
+      return false;
+   }
+   stopSimulation ();
+   parts_.clear ();
+   refreshParts ();
+   layout_.reset ({}, currentBin (), toInternal (spacing_->value ()), toInternal (margin_->value ()), nullptr);
+   fromNest_ = editedByHand_ = nestCancelled_ = false;
+   nestSignature_.clear ();
+   jobInfo_ = JobInfo ();
+   undo_.clear ();
+   redo_.clear ();
+   haveCurrent_ = false;
+   view_->refresh (true);
+   setManualMode (false);
+   updateViewHeader ();
+   updateResultPanel ();
+   updateSelectionTools ();
+   updateCutPanel ();
+   recordState ();
+   projectPath_.clear ();
+   savedHash_ = contentHash ();
+   discardRecovery ();
+   updateWindowTitle ();
+   updateUndoActions ();
+   return true;
+}
+
+bool MainWindow::openProject (const QString &path)
+{
+   return loadProject (path, false);
+}
+
+bool MainWindow::loadProject (const QString &path, bool recovered)
+{
+   if (job_ || (!recovered && !maybeSave ())) {
+      return false;
+   }
+   ProjectData d;
+   QString error;
+   if (!Project::readFile (path, d, &error)) {
+      QMessageBox::warning (this, T ("Nestalis"), T ("Could not open the project:\n%1\n\n%2").arg (path, error));
+      return false;
+   }
+   stopSimulation ();
+   restoring_ = true;
+   parts_ = d.parts;
+   {
+      const QSignalBlocker a (sheetWidth_), b (sheetHeight_), c (margin_), e (spacing_), f (rotations_), g (optimise_);
+      sheetWidth_->setValue (d.sheetWidth);
+      sheetHeight_->setValue (d.sheetHeight);
+      margin_->setValue (d.margin);
+      spacing_->setValue (d.spacing);
+      rotations_->setCurrentIndex (std::clamp (d.rotations, 0, rotations_->count () - 1));
+      optimise_->setValue (d.optimiseSeconds);
+   }
+   syncSheetFormat ();
+   layout_.restore (d.layout);
+   fromNest_ = d.fromNest;
+   editedByHand_ = d.editedByHand;
+   nestCancelled_ = d.nestCancelled;
+   nestSignature_ = d.nestSignature;
+   refreshParts ();
+   restoring_ = false;
+   {
+      // The machine's folder belongs to this computer: a project from another one that names a
+      // folder not here keeps the one in use.
+      const QString folder = machine_.folder;
+      machine_ = d.machine;
+      if (machine_.folder.isEmpty () || !QFileInfo (machine_.folder).isDir ()) {
+         machine_.folder = folder;
+      }
+   }
+   jobInfo_ = d.job;
+   view_->setMachineKind (static_cast<int> (machine_.kind));
+   remnant_ = d.remnant;
+   if (remnantAction_) {
+      remnantAction_->setChecked (remnant_);
+   }
+   mark_ = d.mark;
+   if (markAction_) {
+      markAction_->setChecked (mark_);
+   }
+   {
+      const QSignalBlocker block (cutOrder_);
+      cutOrder_->setCurrentIndex (std::clamp (d.cutOrder, 0, 2));
+   }
+   commonLine_ = d.commonLine;
+   if (commonAction_) {
+      commonAction_->setChecked (commonLine_);
+   }
+   setManualMode (d.manual);
+   view_->refresh (true);
+   undo_.clear ();
+   redo_.clear ();
+   haveCurrent_ = false;
+   updateViewHeader ();
+   updateResultPanel ();
+   updateSelectionTools ();
+   updateCutPanel ();
+   recordState ();
+   updateUndoActions ();
+   if (recovered) {
+      // Back under its own name (or none), with its changes still unsaved.
+      projectPath_ = QSettings ().value (QStringLiteral ("recuperacion/proyecto")).toString ();
+      savedHash_ = QByteArrayLiteral ("recuperado");
+      updateWindowTitle ();
+      statusBar ()->showMessage (T ("Work recovered. Save it to keep it."), 8000);
+      return true;
+   }
+   projectPath_ = path;
+   savedHash_ = contentHash ();
+   addRecent (path);
+   discardRecovery ();
+   updateWindowTitle ();
+   if (d.layoutLost) {
+      // The list was saved; the placement was not readable.
+      statusBar ()->showMessage (T ("Project opened: %1. Its placement was damaged: the part list has been recovered; "
+                                    "nest again.")
+                                       .arg (QFileInfo (path).fileName ()),
+                                 15000);
+   } else {
+      statusBar ()->showMessage (T ("Project opened: %1").arg (QFileInfo (path).fileName ()), 6000);
+   }
+   return true;
+}
+
+// ==================================================================================== undo
+
+MainWindow::UndoState MainWindow::captureState () const
+{
+   return UndoState {layout_.snapshot (), fromNest_, editedByHand_, nestCancelled_, nestSignature_, parts_};
+}
+
+namespace
+{
+/// The same list: names, quantities, rotations and outlines.
+bool sameParts (const std::vector<Part> &a, const std::vector<Part> &b)
+{
+   if (a.size () != b.size ()) {
+      return false;
+   }
+   auto sameRing = [] (const Ring &x, const Ring &y) {
+      return x.size () == y.size () && std::equal (x.begin (), x.end (), y.begin (), [] (const Point &p, const Point &q) { return p.x == q.x && p.y == q.y; });
+   };
+   for (size_t i = 0; i < a.size (); ++i) {
+      const Part &p = a[i], &q = b[i];
+      if (p.id != q.id || p.copies != q.copies || p.rotations != q.rotations || !sameRing (p.shape.outer, q.shape.outer)
+          || p.shape.holes.size () != q.shape.holes.size ()) {
+         return false;
+      }
+      for (size_t h = 0; h < p.shape.holes.size (); ++h) {
+         if (!sameRing (p.shape.holes[h], q.shape.holes[h])) {
+            return false;
+         }
+      }
+   }
+   return true;
+}
+} // namespace
+
+void MainWindow::recordState ()
+{
+   if (restoring_ || job_) {
+      return; // while nesting, only the result counts (recorded when it finishes)
+   }
+   UndoState now = captureState ();
+   if (!haveCurrent_) {
+      current_ = std::move (now);
+      haveCurrent_ = true;
+      updateUndoActions ();
+      return;
+   }
+   if (ManualLayout::same (now.layout, current_.layout) && sameParts (now.parts, current_.parts)) {
+      current_ = std::move (now); // same layout and list; only flags may differ
+      return;
+   }
+   undo_.push_back (std::move (current_));
+   if (undo_.size () > 100) {
+      undo_.erase (undo_.begin ());
+   }
+   redo_.clear ();
+   current_ = std::move (now);
+   updateUndoActions ();
+}
+
+void MainWindow::applyState (const UndoState &state)
+{
+   restoring_ = true;
+   stopSimulation ();
+   layout_.restore (state.layout);
+   fromNest_ = state.fromNest;
+   editedByHand_ = state.editedByHand;
+   nestCancelled_ = state.nestCancelled;
+   nestSignature_ = state.nestSignature;
+   if (!sameParts (parts_, state.parts)) {
+      parts_ = state.parts;
+      refreshParts ();
+   }
+   // The sheet fields show the restored sheet.
+   const Box box = Geometry::boundingBox (state.layout.bin.boundary.outer);
+   const std::pair<QDoubleSpinBox *, double> fields[] = {{sheetWidth_, (box.max_x - box.min_x) / kScale},
+                                                         {sheetHeight_, (box.max_y - box.min_y) / kScale},
+                                                         {margin_, state.layout.margin / kScale},
+                                                         {spacing_, state.layout.spacing / kScale}};
+   for (const auto &f : fields) {
+      const QSignalBlocker block (f.first);
+      f.first->setValue (f.second);
+   }
+   syncSheetFormat ();
+   view_->refresh ();
+   updateViewHeader ();
+   updateResultPanel ();
+   updateSelectionTools ();
+   restoring_ = false;
+}
+
+void MainWindow::undo ()
+{
+   if (undo_.empty () || job_) {
+      return;
+   }
+   redo_.push_back (current_);
+   current_ = undo_.back ();
+   undo_.pop_back ();
+   applyState (current_);
+   updateUndoActions ();
+   statusBar ()->showMessage (T ("Undone"), 2500);
+}
+
+void MainWindow::redo ()
+{
+   if (redo_.empty () || job_) {
+      return;
+   }
+   undo_.push_back (current_);
+   current_ = redo_.back ();
+   redo_.pop_back ();
+   applyState (current_);
+   updateUndoActions ();
+   statusBar ()->showMessage (T ("Redone"), 2500);
+}
+
+void MainWindow::updateUndoActions ()
+{
+   const bool idle = !job_;
+   if (undoAction_) {
+      undoAction_->setEnabled (idle && !undo_.empty ());
+      redoAction_->setEnabled (idle && !redo_.empty ());
+   }
+   if (undoButton_) {
+      undoButton_->setEnabled (idle && !undo_.empty ());
+      redoButton_->setEnabled (idle && !redo_.empty ());
+   }
+}
+
+// ==================================================================================== labels, DXF, quote
+
+void MainWindow::setLabelsVisible (bool on)
+{
+   view_->setLabelsVisible (on);
+   {
+      const QSignalBlocker block (labelsButton_);
+      labelsButton_->setChecked (on);
+   }
+   if (labelsAction_) {
+      labelsAction_->setChecked (on);
+   }
+}
+
+bool MainWindow::exportDxf (const QString &path)
+{
+   if (layout_.items ().empty ()) {
+      return false;
+   }
+   const Box box = layout_.sheetBox ();
+   const double w = (box.max_x - box.min_x) / kScale, h = (box.max_y - box.min_y) / kScale;
+   const double gap = std::max (20.0, 0.1 * w);
+   DxfWriter dxf;
+   dxf.addLayer ("SHEETS", 8);
+   dxf.addLayer ("MARGIN", 9);
+   dxf.addLayer ("PARTS", 7);
+   dxf.addLayer ("HOLES", 4);
+   dxf.addLayer ("LABELS", 3);
+   const std::vector<double> remnants = remnant_ ? remnantCuts () : std::vector<double> ();
+   if (!remnants.empty ()) {
+      dxf.addLayer ("REMNANT", 3);
+   }
+   if (std::any_of (layout_.parts ().begin (), layout_.parts ().end (), [] (const Part &p) { return !p.marks.empty (); })) {
+      dxf.addLayer ("BEND", 1); // bend and marking lines: read back as such
+   }
+   // Sheets side by side along X; Y up, as in CAD.
+   auto pts = [&] (const Ring &ring, double ox, i64 tx, i64 ty) {
+      std::vector<std::pair<double, double>> out;
+      for (size_t i = 0; i < ring.size (); ++i) {
+         if (i + 1 == ring.size () && ring.size () > 1 && ring[i] == ring.front ()) {
+            break;
+         }
+         out.emplace_back (ox + (ring[i].x + tx - box.min_x) / kScale, h - (ring[i].y + ty - box.min_y) / kScale);
+      }
+      return out;
+   };
+   const double m = layout_.margin () / kScale;
+   for (int s = 0; s < layout_.sheetCount (); ++s) {
+      const double ox = s * (w + gap);
+      dxf.addPolyline ("SHEETS", {{ox, 0}, {ox + w, 0}, {ox + w, h}, {ox, h}});
+      if (m > 0.0) {
+         dxf.addPolyline ("MARGIN", {{ox + m, m}, {ox + w - m, m}, {ox + w - m, h - m}, {ox + m, h - m}});
+      }
+      dxf.addText ("LABELS", ox, h + 0.02 * h, std::max (5.0, 0.025 * h), T ("Sheet %1").arg (s + 1).toStdString ());
+      if (static_cast<size_t> (s) < remnants.size () && remnants[static_cast<size_t> (s)] >= 0.0) {
+         const double x = ox + remnants[static_cast<size_t> (s)] - box.min_x / kScale;
+         dxf.addPolyline ("REMNANT", {{x, 0}, {x, h}}, false);
+         dxf.addText ("REMNANT", x + 0.02 * h, h * 0.5, std::max (4.0, 0.02 * h),
+                      T ("Remnant %1 x %2").arg (ox + w - x, 0, 'f', 0).arg (h, 0, 'f', 0).toStdString ());
+      }
+   }
+   std::map<std::pair<int, long>, LabelSpot> spots;
+   for (const SolutionItem &it : layout_.items ()) {
+      if (it.binIndex < 0 || it.binIndex >= layout_.sheetCount ()) {
+         continue;
+      }
+      const double ox = it.binIndex * (w + gap);
+      const Polygon &shape = layout_.shape (it.partIndex, it.rotationDeg);
+      dxf.addPolyline ("PARTS", pts (shape.outer, ox, it.tx, it.ty));
+      for (const Ring &hole : shape.holes) {
+         dxf.addPolyline ("HOLES", pts (hole, ox, it.tx, it.ty));
+      }
+      for (const Ring &mk : layout_.marks (it.partIndex, it.rotationDeg)) {
+         dxf.addPolyline ("BEND", pts (mk, ox, it.tx, it.ty), mk.size () > 2 && mk.front () == mk.back ());
+      }
+      const auto key = std::make_pair (it.partIndex, std::lround (it.rotationDeg * 1000.0));
+      auto found = spots.find (key);
+      if (found == spots.end ()) {
+         found = spots.emplace (key, PartLabel::spot (shape)).first;
+      }
+      const QString name = QString::fromStdString (layout_.parts ()[static_cast<size_t> (it.partIndex)].id);
+      const double th = PartLabel::fitHeight (found->second, name, 1.0);
+      if (th > 0.0) {
+         // TEXT is anchored at its bottom-left corner: move it so that the text sits on the spot.
+         const double tx = ox + found->second.center.x () + (it.tx - box.min_x) / kScale - 0.3 * th * name.size ();
+         const double ty = h - (found->second.center.y () + (it.ty - box.min_y) / kScale) - 0.5 * th;
+         dxf.addText ("LABELS", tx, ty, th, name.toStdString ());
+      }
+   }
+   QFile file (path);
+   if (!file.open (QIODevice::WriteOnly | QIODevice::Truncate)) {
+      return false;
+   }
+   const std::string data = dxf.str ();
+   return file.write (data.data (), static_cast<qint64> (data.size ())) == static_cast<qint64> (data.size ());
+}
+
+void MainWindow::onExportDxf ()
+{
+   if (layout_.items ().empty ()) {
+      return;
+   }
+   QSettings settings;
+   const QString last = settings.value (QStringLiteral ("export/lastDxf"), T ("nesting.dxf")).toString ();
+   const QString path = QFileDialog::getSaveFileName (this, T ("Export result"), last, T ("DXF drawing (*.dxf)"));
+   if (path.isEmpty ()) {
+      return;
+   }
+   settings.setValue (QStringLiteral ("export/lastDxf"), path);
+   if (exportDxf (path)) {
+      statusBar ()->showMessage (T ("DXF saved in %1 (layers SHEETS, MARGIN, PARTS, HOLES and LABELS)").arg (path), 8000);
+   } else {
+      QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+   }
+}
+
+void MainWindow::onQuote ()
+{
+   updateCutPanel ();
+   if (layout_.items ().empty ()) {
+      statusBar ()->showMessage (T ("Place parts on the sheet to make the quote"), 5000);
+      return;
+   }
+   QuoteDialog dialog (layout_, cutPlans_, cutItems_, machine_, effectiveCutParams (), this);
+   dialog.exec ();
+}
+
+bool MainWindow::exportQuotePdf (const QString &path)
+{
+   updateCutPanel ();
+   if (layout_.items ().empty ()) {
+      return false;
+   }
+   const QuoteSettings settings = Quoting::loadSettings ();
+   const Quote quote = Quoting::compute (layout_, cutPlans_, cutItems_, effectiveCutParams (), settings);
+   return Quoting::writePdf (path, layout_, quote, settings, machine_, cutPlans_);
+}
+
+void MainWindow::dragEnterEvent (QDragEnterEvent *event)
+{
+   if (event->mimeData ()->hasUrls () && !job_) {
+      for (const QUrl &url : event->mimeData ()->urls ()) {
+         const QString f = url.toLocalFile ();
+         if (f.endsWith (QLatin1String (".svg"), Qt::CaseInsensitive) || f.endsWith (QLatin1String (".dxf"), Qt::CaseInsensitive) ||
+             f.endsWith (QLatin1String (".nestalis"), Qt::CaseInsensitive) || isCncProgram (f)) {
+            event->acceptProposedAction ();
+            return;
+         }
+      }
+   }
+   QMainWindow::dragEnterEvent (event);
+}
+
+void MainWindow::dropEvent (QDropEvent *event)
+{
+   if (!event->mimeData ()->hasUrls () || job_) {
+      QMainWindow::dropEvent (event);
+      return;
+   }
+   for (const QUrl &url : event->mimeData ()->urls ()) {
+      const QString f = url.toLocalFile ();
+      if (f.endsWith (QLatin1String (".svg"), Qt::CaseInsensitive) || f.endsWith (QLatin1String (".dxf"), Qt::CaseInsensitive) ||
+          f.endsWith (QLatin1String (".nestalis"), Qt::CaseInsensitive) || isCncProgram (f)) {
+         loadSvgFile (f);
+      }
+   }
+   event->acceptProposedAction ();
+}
+
+// ==================================================================================== export
+
+void MainWindow::onExport ()
+{
+   if (layout_.items ().empty ()) {
+      return;
+   }
+   const QString path = QFileDialog::getSaveFileName (this, T ("Export result"), T ("nesting.svg"), T ("SVG drawing (*.svg)"));
+   if (path.isEmpty ()) {
+      return;
+   }
+   if (exportSvg (path)) {
+      statusBar ()->showMessage (T ("Result saved in %1").arg (path), 6000);
+   } else {
+      QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+   }
+}
+
+bool MainWindow::exportSvg (const QString &path)
+{
+   if (layout_.items ().empty ()) {
+      return false;
+   }
+   QFile file (path);
+   if (!file.open (QIODevice::WriteOnly | QIODevice::Truncate)) {
+      return false;
+   }
+   const Solution solution = layout_.solution ();
+   const std::vector<Part> &parts = layout_.parts ();
+   const Bin &bin = layout_.bin ();
+
+   const Box box = Geometry::boundingBox (bin.boundary.outer);
+   const double w = (box.max_x - box.min_x) / kScale, h = (box.max_y - box.min_y) / kScale;
+   const double gap = 0.05 * w;
+   const int sheets = std::max (1, solution.binsUsed);
+   const double totalW = sheets * w + (sheets - 1) * gap;
+
+   auto ringData = [] (const Ring &ring, QString &d) {
+      if (ring.size () < 3) {
+         return;
+      }
+      for (size_t i = 0; i < ring.size (); ++i) {
+         if (i + 1 == ring.size () && ring[i] == ring[0]) {
+            break;
+         }
+         d += (i == 0 ? QStringLiteral ("M ") : QStringLiteral (" L ")) + QString::number (ring[i].x / kScale, 'f', 4)
+              + QLatin1Char (' ') + QString::number (ring[i].y / kScale, 'f', 4);
+      }
+      d += QStringLiteral (" Z ");
+   };
+   auto pathData = [&] (const Polygon &polygon) {
+      QString d;
+      ringData (polygon.outer, d);
+      for (const auto &hole : polygon.holes) {
+         ringData (hole, d);
+      }
+      return d.trimmed ();
+   };
+
+   QString out;
+   QTextStream svg (&out);
+   svg << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+   svg << "<!-- Nestalis: " << solution.placements.size () << " parts on " << sheets << " sheet(s). Units: mm -->\n";
+   svg << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" << totalW << "mm\" height=\"" << h << "mm\" viewBox=\"0 0 " << totalW
+       << " " << h << "\">\n";
+   for (int s = 0; s < sheets; ++s) {
+      svg << "  <g id=\"sheet" << (s + 1) << "\" transform=\"translate(" << s * (w + gap) << " 0)\">\n";
+      svg << "    <path class=\"sheet\" fill=\"none\" stroke=\"#888888\" stroke-width=\"0.5\" d=\"" << pathData (bin.boundary) << "\"/>\n";
+      for (const auto &item : solution.placements) {
+         if (item.binIndex != s) {
+            continue;
+         }
+         const Part &part = parts[static_cast<size_t> (item.partIndex)];
+         svg << "    <path id=\"" << QString::fromStdString (part.id).toHtmlEscaped () << "_" << (item.copyIndex + 1)
+             << "\" fill=\"none\" fill-rule=\"evenodd\" stroke=\"#000000\" stroke-width=\"0.3\" d=\""
+             << pathData (NestingSolver::placedShape (part, item)) << "\"/>\n";
+      }
+      svg << "  </g>\n";
+   }
+   svg << "</svg>\n";
+   svg.flush ();
+
+   const QByteArray bytes = out.toUtf8 ();
+   return file.write (bytes) == bytes.size ();
+}

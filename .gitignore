@@ -1,0 +1,19 @@
+# Builds
+build*/
+bld*/
+out/
+cmake-build-*/
+CMakeUserPresets.json
+
+# What the tests and the checks write when run from the sources
+results/
+tests/results/
+test_temp.dxf
+*.png.tmp
+
+# Editors
+.vs/
+.vscode/
+.idea/
+*.user
+*~
