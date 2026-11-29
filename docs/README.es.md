@@ -41,14 +41,14 @@ innerNfp(A, C) =            { t : A + t queda dentro de C }
 
 **Colocador** (`Nester::place` en `src/NestingSolver.cpp`). Dado un orden de las copias:
 
-1. Para cada copia prueba los giros permitidos en cada chapa abierta.
+1. Para cada copia prueba los giros permitidos en cada chapa abierta. Primero los ángulos rectos; con «cada 45°» o «cada 15°», los demás ángulos solo si la pieza no cabe recta en ningún sitio. Una pieza inclinada solo porque así su centro de gravedad queda un pelo más a la izquierda deja huecos en cuña que nadie aprovecha.
 2. Las posiciones candidatas salen de: región interior de la chapa menos los NFP de las piezas ya colocadas. Como los NFP conservan los huecos legítimos, una pieza puede ir dentro del agujero o de la concavidad de otra.
 3. Se quedan las 4 posiciones (con su giro) que dejan el centro de gravedad de la pieza más a la izquierda. De ellas gana la que más contorno apoya contra otras piezas o contra el borde: dar un paso a la derecha compensa si la pieza encaja justa en vez de dejar rendijas. (El contacto se mide como la superficie que cubren los vecinos de una banda fina alrededor de la pieza.)
 4. Si no cabe en ninguna chapa abierta, abre una nueva.
 
 **Búsqueda** (`NestingSolver::solve`). El primer anidado usa las copias de mayor a menor área y se muestra enseguida. Si se da un presupuesto (`NestConfig::timeLimitSec` o `maxGenerations`), se mejora **chapa a chapa**:
 
-1. Para la chapa actual, una búsqueda local prueba variaciones del orden y los giros de las copias que quedan: meter una que se había quedado fuera, intercambiar dos que entraron, retrasar una o girarla. Cada prueba solo llena esa chapa, así que es barata, y las pruebas de cada paso se evalúan en paralelo.
+1. Para la chapa actual, una búsqueda local prueba variaciones del orden y los giros de las copias que quedan: meter una que se había quedado fuera, intercambiar dos que entraron, retrasar una o girarla (también a un ángulo inclinado, si están permitidos). Cada prueba solo llena esa chapa, así que es barata, y las pruebas de cada paso se evalúan en paralelo.
 2. Se queda con el relleno que más mete en la chapa, con algo de preferencia por las piezas grandes (`kSizeBias`): así las primeras chapas se llevan las piezas grandes y difíciles, y las pequeñas quedan para rellenar huecos en las siguientes. Con solo área, las primeras chapas se comían todos los rellenos y las últimas quedaban con piezas que no encajan entre sí.
 3. Fija esa chapa y pasa a la siguiente con lo que queda. En la última (cuando todo lo que queda cabe) busca la longitud más corta.
 4. El tiempo se reparte a partes iguales entre las chapas que se calcula que faltan; la última se queda con lo que sobre. Tras cada chapa se informa del anidado completo si mejora al mejor conocido.
@@ -252,7 +252,7 @@ Se puede cambiar en cualquier momento y en los dos modos. En modo manual las pie
 
 ### 3 · Colocación
 
-**Automática.** Eliges los giros permitidos (ninguno, 0° y 180°, cada 90°, cada 45° o **cada 15°** para piezas irregulares: más apretado y más lento) y el tiempo de optimización y pulsas **Anidar** (F5). El primer anidado (también con «Sin optimizar») prueba tres maneras a la vez: cada pieza girada como mejor encaja en ese momento, todas como están dibujadas y todas giradas 90°, y se queda con la mejor. Así, ocho placas de 400 × 250 en chapa de 1000 × 600 salen en dos chapas de cuatro, y no en tres de tres puestas de pie. El primer anidado aparece enseguida y se va sustituyendo por otros mejores; **Detener** se queda con el mejor hasta ese momento. Si después cambias la lista o la chapa, el informe avisa de que el anidado ya no corresponde. Si habías retocado la colocación a mano, se pide confirmación antes de sustituirla.
+**Automática.** Eliges los giros permitidos (ninguno, 0° y 180°, cada 90°, cada 45° o **cada 15°** para piezas irregulares: más apretado y más lento) y el tiempo de optimización y pulsas **Anidar** (F5). El primer anidado (también con «Sin optimizar») prueba tres maneras a la vez: cada pieza girada como mejor encaja en ese momento, todas como están dibujadas y todas giradas 90°, y se queda con la mejor. Así, ocho placas de 400 × 250 en chapa de 1000 × 600 salen en dos chapas de cuatro, y no en tres de tres puestas de pie. El primer anidado aparece enseguida y se va sustituyendo por otros mejores; **Detener** se queda con el mejor hasta ese momento. Con «cada 45°» o «cada 15°» van primero los ángulos rectos: una pieza se inclina donde no cabe de otra manera o donde la búsqueda ve que compensa, así que las chapas nunca salen más vacías que con «cada 90°». Si después cambias la lista o la chapa, el informe avisa de que el anidado ya no corresponde. Si habías retocado la colocación a mano, se pide confirmación antes de sustituirla.
 
 **Manual (mecanizado).** Parte de lo que haya en pantalla: el último anidado o una chapa vacía. Ctrl+1 y Ctrl+2 cambian de modo, y el cambio no borra nada.
 

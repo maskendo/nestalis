@@ -60,8 +60,9 @@ namespace
       std::vector<Placed> placed;
       i64 usedMaxX {std::numeric_limits<i64>::min ()};
       long double area {0.0L}; ///< Area of the parts placed on it.
-      /// Per part: 1 once it did not fit in any rotation. A sheet only ever gets fuller, so
-      /// every later copy of that part can skip this sheet straight away.
+      /// Per part: 1 once it did not fit in any rotation, 2 once it did not fit at any right angle
+      /// (the others not tried). A sheet only ever gets fuller, so every later copy of that part
+      /// can skip this sheet straight away.
       std::vector<char> full;
       std::map<std::pair<int, int>, Forbidden> forbidden;
       std::vector<Clipper2Lib::Paths64> geom; ///< Shapes of the placed parts, at their positions.
@@ -95,6 +96,28 @@ namespace
     * nothing but awkward parts.)
     */
    const double kSizeBias = 1.2;
+
+   /**
+    * Rotation gene that lets the placer pick any allowed angle on equal terms. The usual gene,
+    * -1, tries the right angles (0°, 90°, 180°, 270°) first and turns to the others (15°, 45°…)
+    * only when the part fits nowhere square: see Nester::tryOnSheet.
+    */
+   const int kAnyAngle = -2;
+
+   /// Which angles a free rotation gene (-1) tries.
+   enum class Turns
+   {
+      Square, ///< Right angles only.
+      SquareThenTilted, ///< Right angles, then the others if the part fits nowhere square.
+      Tilted ///< The others only (the part is known not to fit square).
+   };
+
+   /// True for 0°, 90°, 180° and 270°.
+   bool isRightAngle (double deg)
+   {
+      const double r = std::fmod (std::fabs (deg), 90.0);
+      return std::min (r, 90.0 - r) < 1e-6;
+   }
 
    /// Centre of gravity of a polygon with holes.
    Point centroidOf (const Polygon &p)
@@ -347,6 +370,23 @@ namespace
             }
          }
 
+         // ---- right angles and the others
+         for (size_t k = 0; k < nRot; ++k) {
+            (isRightAngle (angles_[k]) ? square_ : tilted_).push_back (static_cast<int> (k));
+            if (std::fabs (angles_[k] - 90.0) < 1e-6) {
+               quarterTurn_ = static_cast<int> (k);
+            }
+         }
+         if (quarterTurn_ < 0 && nRot > 1) {
+            quarterTurn_ = 1;
+         }
+         // Parts that fit on an empty sheet only tilted (a bar longer than the sheet, across it).
+         onlyTilted_.assign (parts.size (), 0);
+         for (size_t i = 0; i < parts.size () && tiered (); ++i) {
+            const bool square = std::any_of (square_.begin (), square_.end (), [&] (int k) { return !fits_[i][static_cast<size_t> (k)].empty (); });
+            onlyTilted_[i] = square ? 0 : 1;
+         }
+
          // ---- copies
          for (size_t i = 0; i < parts.size (); ++i) {
             for (int c = 0; c < std::max (0, parts[i].copies); ++c) {
@@ -357,6 +397,13 @@ namespace
 
       int copyCount () const { return static_cast<int> (copies_.size ()); }
       int rotationCount () const { return static_cast<int> (angles_.size ()); }
+      /// Index of 90° (or of the second angle if 90° is not allowed; -1 with a single angle).
+      int quarterTurn () const { return quarterTurn_; }
+      /// Indices of the right angles and of the other angles.
+      const std::vector<int> &squareAngles () const { return square_; }
+      const std::vector<int> &tiltedAngles () const { return tilted_; }
+      /// Both kinds of angle are allowed: the placer tries the right angles first.
+      bool tiered () const { return !square_.empty () && !tilted_.empty (); }
       const Copy &copy (int c) const { return copies_[static_cast<size_t> (c)]; }
       int partCount () const { return static_cast<int> (parts_.size ()); }
       /// Threads used to compute missing NFPs in bulk (only while nothing else runs in parallel).
@@ -377,10 +424,14 @@ namespace
       /**
        * Places one copy on a sheet if it fits.
        *
-       * @param pinned Rotation to use, or -1 to try them all. If the pinned rotation does not
-       *               fit, the others are tried too.
+       * @param pinned Rotation to use, -1 for the best one (right angles first) or kAnyAngle
+       *               for the best one of all. If the pinned rotation does not fit, the others
+       *               are tried too.
+       * @param tilts  With -1, also try the angles that are not right angles when the part fits
+       *               nowhere square. Without, the search stays fast (tilts then come only from
+       *               the angles it pins).
        */
-      bool placeOn (Sheet &sheet, int c, int pinned) const
+      bool placeOn (Sheet &sheet, int c, int pinned, bool tilts = true) const
       {
          const int part = copy (c).part;
          if (!sheetUsable_ || !variants_[static_cast<size_t> (part)][0].valid) {
@@ -389,15 +440,26 @@ namespace
          if (sheet.full.empty ()) {
             sheet.full.assign (parts_.size (), 0);
          }
-         if (sheet.full[static_cast<size_t> (part)]) {
+         tilts = tilts || onlyTilted_[static_cast<size_t> (part)] != 0; // square would never do
+         char &full = sheet.full[static_cast<size_t> (part)];
+         if (full == 1) {
             return false;
          }
-         Best best = tryOnSheet (sheet, part, pinned);
+         Turns turns = tilts ? Turns::SquareThenTilted : Turns::Square;
+         if (full == 2) { // known not to fit square
+            if (!tilts && (pinned == -1 || (pinned >= 0 && isRightAngle (angles_[static_cast<size_t> (pinned)])))) {
+               return false;
+            }
+            if (tilts) {
+               turns = Turns::Tilted;
+            }
+         }
+         Best best = tryOnSheet (sheet, part, pinned, turns);
          if (!best.found && pinned >= 0) {
-            best = tryOnSheet (sheet, part, -1);
+            best = tryOnSheet (sheet, part, -1, turns);
          }
          if (!best.found) {
-            sheet.full[static_cast<size_t> (part)] = 1;
+            full = (!tiered () || turns != Turns::Square || pinned == kAnyAngle) ? 1 : 2;
             return false;
          }
          sheet.placed.push_back (Placed {part, best.rot, best.pos.x, best.pos.y, c});
@@ -417,9 +479,10 @@ namespace
        * @param rot   Per copy: pinned rotation index, or -1 to try them all. May be empty (= all -1).
        * @param maxSheets Most sheets to open (0 = no limit).
        * @param step  Called after each copy with the number processed; return false to abort.
+       * @param tilts See placeOn().
        */
       Layout layout (const std::vector<int> &order, const std::vector<int> &rot, int maxSheets,
-                     const std::function<bool (int)> &step) const
+                     const std::function<bool (int)> &step, bool tilts = true) const
       {
          Layout out;
          int done = 0;
@@ -434,7 +497,7 @@ namespace
                   }
                   out.sheets.emplace_back ();
                }
-               placed = placeOn (out.sheets[s], c, pinned);
+               placed = placeOn (out.sheets[s], c, pinned, tilts);
                if (!placed && isNew) {
                   out.sheets.pop_back (); // does not even fit on an empty sheet
                   break;
@@ -463,7 +526,7 @@ namespace
        *               incomplete and the result must not be used).
        * @param aborted Set to true if `abort` stopped the fill.
        */
-      Sheet fillSheet (const std::vector<int> &copies, const std::vector<int> &order, const std::vector<int> &rot,
+      Sheet fillSheet (const std::vector<int> &copies, const std::vector<int> &order, const std::vector<int> &rot, bool tilts,
                        const std::function<bool ()> &abort, bool *aborted = nullptr) const
       {
          Sheet sheet;
@@ -472,7 +535,7 @@ namespace
          }
          for (int i : order) {
             const int pinned = rot.empty () ? -1 : rot[static_cast<size_t> (i)];
-            if (placeOn (sheet, copies[static_cast<size_t> (i)], pinned) && abort && abort ()) {
+            if (placeOn (sheet, copies[static_cast<size_t> (i)], pinned, tilts) && abort && abort ()) {
                if (aborted) {
                   *aborted = true;
                }
@@ -536,10 +599,10 @@ namespace
       }
 
       /// Builds one complete layout by first fit (see layout()).
-      Solution place (const std::vector<int> &order, const std::vector<int> &rot,
+      Solution place (const std::vector<int> &order, const std::vector<int> &rot, bool tilts,
                       const std::function<bool (int)> &step) const
       {
-         return assemble (layout (order, rot, maxBins_, step));
+         return assemble (layout (order, rot, maxBins_, step, tilts));
       }
 
       long double sheetArea () const { return sheetArea_; }
@@ -630,8 +693,38 @@ namespace
          return band / static_cast<double> (kContactBand);
       }
 
-      /// Best position of `part` on `sheet` (updates the sheet's forbidden-region cache).
-      Best tryOnSheet (Sheet &sheet, int part, int pinnedRot) const
+      /**
+       * Best position of `part` on `sheet` (updates the sheet's forbidden-region cache).
+       *
+       * With -1 the right angles are tried first, and the other allowed angles only if the part
+       * fits nowhere square. Left free, the placer would turn most parts a little (the tilted
+       * position often has its centre of gravity a hair further left), and tilted parts leave
+       * wedge-shaped gaps that nothing fills: with every 15° allowed the sheets came out emptier
+       * than with right angles only, and the NFPs of all the tilted angles made the first layout
+       * many times slower. Tilts still go where they pay: into gaps no square part fits, and
+       * wherever the search pins them (or frees a copy with kAnyAngle).
+       */
+      Best tryOnSheet (Sheet &sheet, int part, int pinnedRot, Turns turns) const
+      {
+         if (pinnedRot >= 0 && pinnedRot < rotationCount ()
+             && !fits_[static_cast<size_t> (part)][static_cast<size_t> (pinnedRot)].empty ()) {
+            return tryAngles (sheet, part, pinnedRot, nullptr);
+         }
+         if (pinnedRot == kAnyAngle || !tiered ()) {
+            return tryAngles (sheet, part, -1, nullptr);
+         }
+         if (turns != Turns::Tilted) {
+            const Best square = tryAngles (sheet, part, -1, &square_);
+            if (square.found || turns == Turns::Square) {
+               return square;
+            }
+         }
+         return tryAngles (sheet, part, -1, &tilted_);
+      }
+
+      /// Best position of `part` on `sheet` in rotation `pinnedRot`, or in the best of `only`
+      /// (nullptr = every rotation) if `pinnedRot` is -1.
+      Best tryAngles (Sheet &sheet, int part, int pinnedRot, const std::vector<int> *only) const
       {
          struct Cand {
             i64 gx, gy;
@@ -646,6 +739,9 @@ namespace
          }
          for (int k = 0; k < nRot; ++k) {
             if (pinnedRot >= 0 && k != pinnedRot) {
+               continue;
+            }
+            if (only && std::find (only->begin (), only->end (), k) == only->end ()) {
                continue;
             }
             const Variant &v = variants_[static_cast<size_t> (part)][static_cast<size_t> (k)];
@@ -774,6 +870,9 @@ namespace
       i64 margin_;
       int maxBins_;
       std::vector<double> angles_;
+      std::vector<int> square_, tilted_; ///< Indices into angles_: right angles, the others.
+      int quarterTurn_ {-1};
+      std::vector<char> onlyTilted_; ///< Per part: fits no right angle, even on an empty sheet.
 
       std::optional<Box> sheetBox_;
       std::vector<Polygon> sheetPolys_;
@@ -912,7 +1011,12 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
                                           : static_cast<int> (std::max (1u, std::thread::hardware_concurrency ()));
    const std::vector<int> byArea = sortedBy (total, [&] (int c) { return nester.areaOfCopy (c); });
    nester.setNfpThreads (threads); // the first layout runs alone: let it compute NFPs in parallel
-   Solution best = nester.place (byArea, {}, [&] (int done) {
+   // With every 15° allowed, trying the tilted angles for each part that fits nowhere square makes
+   // the first layout several times slower: worth it only when no search follows. The search fills
+   // much faster at right angles and brings in the tilts where they pay (the angles it pins).
+   const bool searchAhead = (config.timeLimitSec > 0.0 || config.maxGenerations > 0) && total > 1;
+   const bool firstTilts = !searchAhead;
+   Solution best = nester.place (byArea, {}, firstTilts, [&] (int done) {
       return !config.onProgress || config.onProgress (done, total);
    });
    nester.setNfpThreads (1); // from here on, whole layouts run in parallel instead
@@ -922,16 +1026,16 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
    // The greedy pass turns each part the way that packs it tightest right now, which is not
    // always best for the sheet as a whole: three 400 × 250 plates stood upright side by side
    // leave no room for a fourth, while two rows lying down take four. So the same order is also
-   // laid out with every part as drawn and with every part a quarter turn round, in parallel
-   // (the NFPs are already cached), and the best of the three stays.
+   // laid out with every part as drawn and with every part a quarter turn round (90°, whatever
+   // other angles are allowed), in parallel (the NFPs are already cached), and the best stays.
    int evaluationsSoFar = 1;
    if (total > 1 && nester.rotationCount () > 1 && !(config.shouldStop && config.shouldStop ())) {
-      const int alternatives = std::min (2, nester.rotationCount ());
-      std::vector<Solution> tried (static_cast<size_t> (alternatives));
+      const int turns[2] = {0, nester.quarterTurn ()};
+      std::vector<Solution> tried (2);
       std::vector<std::thread> workers;
-      for (int r = 0; r < alternatives; ++r) {
+      for (int r = 0; r < 2; ++r) {
          workers.emplace_back ([&, r] {
-            tried[static_cast<size_t> (r)] = nester.place (byArea, std::vector<int> (static_cast<size_t> (total), r), {});
+            tried[static_cast<size_t> (r)] = nester.place (byArea, std::vector<int> (static_cast<size_t> (total), turns[r]), firstTilts, {});
          });
       }
       for (std::thread &t : workers) {
@@ -1071,13 +1175,26 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
          }
          return GaEngine::evaluate (inds, [&] (const Individual &ind) -> double {
             bool aborted = false;
-            const Sheet sh = nester.fillSheet (remaining, ind.order, ind.rotIndex, abortFill, &aborted);
+            const Sheet sh = nester.fillSheet (remaining, ind.order, ind.rotIndex, false, abortFill, &aborted);
             auto &flags = took[static_cast<size_t> (&ind - base)];
             for (const Placed &q : sh.placed) {
                flags[static_cast<size_t> (localOf[static_cast<size_t> (q.copy)])] = 1;
             }
             return aborted ? std::numeric_limits<double>::max () : sheetFitness (sh);
          }, threads);
+      };
+
+      // A new rotation gene for one copy. With right angles and others allowed, half the time a
+      // right angle (or -1: right angles first), half the time a tilted one (or kAnyAngle: any
+      // angle on equal terms), so the many tilted angles do not crowd out the square ones.
+      auto turnGene = [&] {
+         if (!nester.tiered ()) {
+            return std::uniform_int_distribution<int> (-1, ga.rotations - 1) (rng);
+         }
+         const bool square = rng () % 2 == 0;
+         const std::vector<int> &pool = square ? nester.squareAngles () : nester.tiltedAngles ();
+         const int i = std::uniform_int_distribution<int> (0, static_cast<int> (pool.size ())) (rng);
+         return i == static_cast<int> (pool.size ()) ? (square ? -1 : kAnyAngle) : pool[static_cast<size_t> (i)];
       };
 
       // A small change aimed at the fill: bring in a copy that was left out, swap two copies
@@ -1110,8 +1227,7 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
                const int from = pick (in);
                moveTo (from, std::uniform_int_distribution<int> (from, n - 1) (rng)); // push back
             } else if (ga.rotations > 1) {
-               ind.rotIndex[static_cast<size_t> (ind.order[static_cast<size_t> (pick (in))])] =
-                     std::uniform_int_distribution<int> (-1, ga.rotations - 1) (rng);
+               ind.rotIndex[static_cast<size_t> (ind.order[static_cast<size_t> (pick (in))])] = turnGene ();
             } else {
                std::swap (ind.order[static_cast<size_t> (pick (in))], ind.order[static_cast<size_t> (pick (in))]);
             }
@@ -1135,7 +1251,7 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
       // The biggest first, every part as drawn / a quarter turn round (see the first layout).
       for (int r = 0; r < std::min (2, ga.rotations) && ga.rotations > 1; ++r) {
          Individual ind = seeds.front ();
-         ind.rotIndex.assign (static_cast<size_t> (n), r);
+         ind.rotIndex.assign (static_cast<size_t> (n), r == 0 ? 0 : nester.quarterTurn ());
          seeds.push_back (std::move (ind));
       }
       addSeed ([&] (int c) {
@@ -1191,7 +1307,7 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
       }
 
       // Fix the best fill of this sheet.
-      Sheet sheet = nester.fillSheet (remaining, current.order, current.rotIndex, {});
+      Sheet sheet = nester.fillSheet (remaining, current.order, current.rotIndex, false, {});
       ++evaluations;
       if (sheet.placed.empty ()) {
          break; // nothing left fits on an empty sheet
@@ -1204,14 +1320,15 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
                        remaining.end ());
       fixed.push_back (std::move (sheet));
 
-      // The fixed sheets plus a quick first fit of the rest make a complete layout to report.
+      // The fixed sheets plus a quick first fit of the rest (at right angles: it is only a
+      // stopgap until those sheets are filled in turn) make a complete layout to report.
       std::vector<int> restOrder = remaining;
       std::stable_sort (restOrder.begin (), restOrder.end (), [&] (int a, int b) {
          return nester.areaOfCopy (a) > nester.areaOfCopy (b);
       });
       const int binsLeft = nester.maxBins () > 0 ? nester.maxBins () - static_cast<int> (fixed.size ()) : 0;
       const Layout rest = nester.maxBins () > 0 && binsLeft <= 0 ? Layout {{}, restOrder, false}
-                                                               : nester.layout (restOrder, {}, std::max (0, binsLeft), {});
+                                                               : nester.layout (restOrder, {}, std::max (0, binsLeft), {}, false);
       ++evaluations;
       std::vector<const Sheet *> all;
       for (const Sheet &sh : fixed) {

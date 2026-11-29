@@ -378,6 +378,62 @@ TEST (NestingSolver, FirstLayoutAlsoTriesEveryPartTheSameWay)
    EXPECT_GE (sol.evaluations, 2);
 }
 
+TEST (NestingSolver, Every15Degrees_RightAnglesFirst)
+{
+   // Every 15° includes the right angles, so it must not do worse than every 90°: the plates of
+   // the test above still go four to a sheet, and none of them tilted (a tilted plate leaves
+   // wedges that nothing fills).
+   const std::vector<Part> parts {rectPart ("placa", 400, 250, 8)};
+   const Bin bin = rectBin (1000, 600);
+   NestConfig cfg;
+   cfg.spacing = 2 * Config::SCALE;
+   cfg.margin = 5 * Config::SCALE;
+   std::vector<double> every15;
+   for (int a = 0; a < 360; a += 15) {
+      every15.push_back (a);
+   }
+   cfg.rotations = RotationPolicy::discrete (every15);
+   for (int generations : {0, 20}) {
+      cfg.maxGenerations = generations;
+      const Solution sol = NestingSolver::solve (parts, bin, cfg);
+      EXPECT_EQ (verify (parts, bin, cfg, sol), 8) << generations;
+      EXPECT_EQ (sol.binsUsed, 2) << generations;
+      for (const auto &it : sol.placements) {
+         EXPECT_NEAR (std::fmod (it.rotationDeg, 90.0), 0.0, 1e-9) << generations;
+      }
+   }
+}
+
+TEST (NestingSolver, Every15Degrees_PartThatFitsOnlyTilted)
+{
+   // A bar longer than the sheet goes across it, tilted; with right angles only it cannot go.
+   const std::vector<Part> parts {rectPart ("bar", 1050, 20, 1), rectPart ("plate", 200, 100, 3)};
+   const Bin bin = rectBin (1000, 600);
+   NestConfig cfg;
+   cfg.spacing = 2 * Config::SCALE;
+   cfg.margin = 5 * Config::SCALE;
+   const Solution square = NestingSolver::solve (parts, bin, cfg);
+   EXPECT_EQ (square.unplaced.size (), 1u);
+
+   std::vector<double> every15;
+   for (int a = 0; a < 360; a += 15) {
+      every15.push_back (a);
+   }
+   cfg.rotations = RotationPolicy::discrete (every15);
+   for (int generations : {0, 20}) { // the first layout alone, and with the search
+      cfg.maxGenerations = generations;
+      const Solution sol = NestingSolver::solve (parts, bin, cfg);
+      EXPECT_EQ (verify (parts, bin, cfg, sol), 4) << generations;
+      EXPECT_TRUE (sol.unplaced.empty ()) << generations;
+      EXPECT_EQ (sol.binsUsed, 1) << generations;
+      for (const auto &it : sol.placements) {
+         if (it.partIndex == 0) {
+            EXPECT_GT (std::fmod (it.rotationDeg, 90.0), 1e-6) << generations;
+         }
+      }
+   }
+}
+
 TEST (NestingSolver, NestsPartsInsideHolesOfOtherParts)
 {
    Part frame = rectPart ("frame", 100, 100, 1);

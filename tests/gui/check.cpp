@@ -2483,6 +2483,35 @@ int main (int argc, char **argv)
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
+   if (qEnvironmentVariableIsSet ("ROTATION_SHOTS")) {
+      // The example job nested with every 90° and with every 15°, ROTATION_SHOTS seconds each:
+      // every 15° includes the right angles, so it must not come out emptier.
+      const int seconds = qEnvironmentVariableIntValue ("ROTATION_SHOTS");
+      QComboBox *rotations = nullptr;
+      for (auto *c : w.findChildren<QComboBox *> ()) if (c->count () == 5 && c->itemText (4).contains ("15")) rotations = c;
+      CHECK (rotations != nullptr);
+      w.loadDemo (1);
+      for (int index : {2, 4}) {
+         if (!rotations) break;
+         rotations->setCurrentIndex (index);
+         w.setOptimiseSeconds (seconds);
+         bool done = false;
+         auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+         QElapsedTimer clock;
+         clock.start ();
+         w.startNesting ();
+         for (int k = 0; k < 12000 && !done; ++k) pump (50);
+         QObject::disconnect (conn);
+         CHECK (done);
+         pump (300);
+         const auto &sol = w.manualLayout ().solution ();
+         std::printf ("rotations %d: %d sheets, %d placed, %d unplaced, %.1f s\n", index, sol.binsUsed,
+                      int (w.manualLayout ().items ().size ()), int (sol.unplaced.size ()), clock.elapsed () / 1000.0);
+         w.grab ().save (QStringLiteral ("rotations_%1.png").arg (index));
+      }
+      std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+      return fails ? 1 : 0;
+   }
    if (qEnvironmentVariableIsSet ("FEATURES_ONLY")) { // the newest features alone, for a quick check
       partDetails (w);
       drawPro (w);

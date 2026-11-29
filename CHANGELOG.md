@@ -36,6 +36,7 @@ The program in English (with Spanish, German, French and Chinese), a new window,
 - Check the parts: round parts (washers, rings, discs) were reported as thinner than the beam, and the tips of triangles, stars and arrows as thin webs. A narrow place now has to lie between two edges (two contours, or two separate stretches of one) or be long; plain corners and the arcs of round parts are fine.
 - The ribbon, the decimal boxes, the switches and the chip rows were not real Qt classes (`Q_OBJECT` was missing), so looking them up by type could return another widget.
 - The Windows program carries its version and description (Properties › Details).
+- Rotations every 45° or every 15° could fill the sheets worse than every 90° (the example job: 81/77/72/67/37 % against 83/78/77/72/23 %), although they include the right angles. The placer turned most parts a little because the centre of gravity ended up a hair further left, which left wedge-shaped gaps; working out the tilted angles of every part also made the first layout about 13 times slower (54 s against 4 s) and left the search almost no time. Now the right angles go first: tilts go where a part fits no other way and where the search pins them. The example job with every 15° and 20 s now ends as well as, or better than, with every 90°, and starts as fast. The layout "all a quarter turn round" also took 15° (or 45°) for 90° with those settings.
 
 ### For developers
 

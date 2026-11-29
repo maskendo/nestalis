@@ -32,6 +32,7 @@ It must end with `RESULT: all correct`. Environment variables:
 | `CHECK_LANGUAGE=en` (or `es`, `de`, `fr`, `zh`) | Runs the interface in that language and lists what is left untranslated. |
 | `FEATURES_ONLY=1` | Only the newest features (part details, the editor tools, the part check, lead-ins and the head shield), in a minute. |
 | `SCREENS_ONLY=1` | Only the window at several screen sizes, with screenshots, and whether the right column fits. |
+| `ROTATION_SHOTS=20` | Only the example job nested with every 90° and with every 15°, 20 s each, with a screenshot of each (`rotations_2.png`, `rotations_4.png`). |
 | `MAKE_EXAMPLES=<folder>` | Writes the example files of the program (`apps/gui/examples/`) again, in English. |
 
 By default the checks run the interface in Spanish: many of them compare the texts the user sees, and running in a translation also proves that the translation table is complete. Every new feature should bring its check, there or in `tests/`.
