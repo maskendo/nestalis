@@ -337,7 +337,7 @@ static void realMachine (MainWindow &w)
          ssize_t n;
          while ((n = ::read (master, buf, sizeof buf)) > 0) board.write (QByteArray (buf, static_cast<int> (n)));
       });
-      QObject::connect (&board, &Transport::received, [&] (const QByteArray &data) { (void) ::write (master, data.constData (), static_cast<size_t> (data.size ())); });
+      QObject::connect (&board, &Transport::received, [&] (const QByteArray &data) { if (::write (master, data.constData (), static_cast<size_t> (data.size ())) < 0) {} });
       d->setMode (ConnectionDialog::Serial);
       d->setSerial (QString::fromLatin1 (name), 115200);
       CHECK (d->connectNow ());
@@ -972,13 +972,18 @@ static void collectTexts (QWidget *root, const QString &where)
 {
    // Words that only Spanish has: whatever shows them was not translated.
    static const QRegularExpression es (QString::fromUtf8 ("[ñáíóú¿¡]|\\b(chapa|chapas|pieza|piezas|retal|corte|máquina|agujero|guardar|abrir|el|la|los|las|del|de la|con|sin|para|una)\\b"),
-                                       QRegularExpression::CaseInsensitiveOption);
+                                       QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+   // French has accents and "la" too, and German has "Los" (a batch): for them, only what is
+   // Spanish and nothing else.
+   static const QRegularExpression esStrict (QString::fromUtf8 ("[ñ¿¡]|\\b(chapa|chapas|pieza|piezas|retal|máquina|agujero|guardar|abrir|las|del|para|una)\\b"),
+                                             QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+   const bool strict = I18n::current () == QLatin1String ("fr") || I18n::current () == QLatin1String ("de");
    auto check = [&] (const QString &text, const char *kind) {
       QString plain = text;
       plain.remove (QRegularExpression ("<[^>]*>"));
       for (const auto &l : I18n::languages ()) plain.remove (l.name); // their own names, on purpose
       plain.remove (QRegularExpression ("\\bDel\\b")); // the key, not the Spanish word
-      if (!plain.trimmed ().isEmpty () && es.match (plain).hasMatch ()) {
+      if (!plain.trimmed ().isEmpty () && (strict ? esStrict : es).match (plain).hasMatch ()) {
          spanishLeft << QString ("%1 · %2: %3").arg (where, kind, plain.simplified ().left (110));
       }
    };
@@ -1219,7 +1224,7 @@ static void improvements (MainWindow &w)
       CHECK (PartIo::writeFile ("list/placa.svg", {demoPart ("large_panel")}));
       QFile csv ("list/pedido.csv");
       CHECK (csv.open (QIODevice::WriteOnly));
-      csv.write (QString::fromUtf8 ("\xEF\xBB\xBFArchivo;Cantidad;Nombre\r\n"
+      csv.write (QString::fromUtf8 ("\xEF\xBB\xBF" "Archivo;Cantidad;Nombre\r\n"
                                     "disco.svg;5;Disco A\r\n"
                                     "placa;3 uds;\r\n"
                                     "# una nota\r\n"
@@ -1344,7 +1349,7 @@ static void improvements (MainWindow &w)
       bool done = false;
       auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
       w.startNesting ();
-      for (int k = 0; k < 600 && !done; ++k) pump (50);
+      for (int k = 0; k < 4000 && !done; ++k) pump (50); // minutes under the sanitizers, seconds otherwise
       QObject::disconnect (conn);
       CHECK (done);
       QString text;
@@ -1644,6 +1649,23 @@ static void drawPro (MainWindow &w)
 // ---- the check of the parts, and the arc lead-in and the lead-out of the machine
 static void partCheckAndLeads (MainWindow &w)
 {
+   {
+      CHECK (w.newProject (true));
+      w.loadDemo (1);
+      pump (100);
+      const auto demo = w.partCheckRows ();
+      // The example job is made of good parts: round ones, stars, triangles... nothing to look at
+      // (no false alarms from plain corners or from the arcs of round parts).
+      int flagged = 0;
+      for (const auto &r : demo) {
+         const auto issues = checkPart (r.part, r.params);
+         if (worstSeverity (issues) >= PartIssue::Warning) {
+            ++flagged;
+            std::printf ("check of the example: %s: %s\n", r.part.id.c_str (), PartCheckDialog::summary (issues).toUtf8 ().constData ());
+         }
+      }
+      CHECK (!demo.empty () && flagged == 0);
+   }
    CHECK (w.newProject (true));
    w.setSheetSize (1000, 600);
    auto rect = [] (double x, double y, double wd, double h) {
@@ -2090,7 +2112,7 @@ static void bendLines (MainWindow &w)
    bool done = false;
    auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
    w.startNesting ();
-   for (int k = 0; k < 600 && !done; ++k) pump (50);
+   for (int k = 0; k < 4000 && !done; ++k) pump (50); // minutes under the sanitizers, seconds otherwise
    QObject::disconnect (conn);
    CHECK (done);
    pump (200);
@@ -2216,7 +2238,7 @@ static void sheetFormats (MainWindow &w)
    bool done = false;
    auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
    if (best >= 0) w.useSheetCandidate (cands[size_t (best)]);
-   for (int k = 0; k < 600 && !done; ++k) pump (50);
+   for (int k = 0; k < 4000 && !done; ++k) pump (50); // minutes under the sanitizers, seconds otherwise
    QObject::disconnect (conn);
    CHECK (done);
    const Box box = w.manualLayout ().sheetBox ();
@@ -2240,7 +2262,7 @@ static void fillers (MainWindow &w)
    bool done = false;
    auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
    w.startNesting ();
-   for (int k = 0; k < 600 && !done; ++k) pump (50);
+   for (int k = 0; k < 4000 && !done; ++k) pump (50); // minutes under the sanitizers, seconds otherwise
    QObject::disconnect (conn);
    CHECK (done);
    pump (100);
@@ -2626,7 +2648,7 @@ int main (int argc, char **argv)
    QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
    w.startNesting ();
    CHECK (!w.manualMode ()); // nesting shows its result in automatic mode
-   for (int k = 0; k < 600 && !done; ++k) pump (50);
+   for (int k = 0; k < 4000 && !done; ++k) pump (50); // minutes under the sanitizers, seconds otherwise
    CHECK (done);
    CHECK (L.items ().size () == 486);
    CHECK (v->conflictCount () == 0);

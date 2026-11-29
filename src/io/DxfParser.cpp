@@ -543,7 +543,6 @@ void DxfParser::parseSPLINE (DxfReader &r)
 {
    auto e = std::make_shared<DxfSpline> ();
    int expectedKnots = -1, expectedCtrlPts = -1, expectedFitPts = 0;
-   bool rational = false;
    while (auto p = r.next ()) {
       if (p->code == 0) {
          r.unread (*p);
@@ -556,7 +555,7 @@ void DxfParser::parseSPLINE (DxfReader &r)
          case 70: {
             int flags = (int)to_double (p->value);
             e->closed = (flags & 1) != 0;
-            rational = (flags & 4) != 0;
+            // Rational splines (flag 4) are told by their weights (group 41).
             break;
          }
          case 71:

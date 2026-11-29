@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace nestalis;
 
@@ -159,4 +160,37 @@ TEST (PartCheck, SquareCornersAreNotThinWebs)
    Part p;
    p.shape.outer = ring ({{0, 0}, {60, 0}, {60, 20}, {20, 20}, {20, 60}, {0, 60}});
    EXPECT_TRUE (checkPart (p, params ()).empty ());
+}
+
+TEST (PartCheck, RoundPartsAndPlainCornersAreFine)
+{
+   // A washer: two circles of 96 sides. The rounding leaves hair-thin slivers along them, which
+   // are not material thinner than the beam.
+   Part washer;
+   for (int k = 0; k < 96; ++k) {
+      const double a = 2.0 * 3.14159265358979 * k / 96;
+      washer.shape.outer.push_back (Point {static_cast<i64> ((50 + 40 * std::cos (a)) * S), static_cast<i64> ((50 + 40 * std::sin (a)) * S)});
+   }
+   Ring hole;
+   for (int k = 95; k >= 0; --k) {
+      const double a = 2.0 * 3.14159265358979 * k / 96;
+      hole.push_back (Point {static_cast<i64> ((50 + 20 * std::cos (a)) * S), static_cast<i64> ((50 + 20 * std::sin (a)) * S)});
+   }
+   washer.shape.holes.push_back (hole);
+   EXPECT_TRUE (checkPart (washer, params ()).empty ());
+   // A triangle and a five-pointed star: their tips are corners, not thin webs.
+   Part triangle;
+   triangle.shape.outer = ring ({{0, 0}, {100, 0}, {50, 86.6}});
+   EXPECT_TRUE (checkPart (triangle, params ()).empty ());
+   Part star;
+   for (int k = 0; k < 10; ++k) {
+      const double a = 3.14159265358979 / 2 + 3.14159265358979 * k / 5, rr = k % 2 == 0 ? 50.0 : 22.0;
+      star.shape.outer.push_back (Point {static_cast<i64> ((60 + rr * std::cos (a)) * S), static_cast<i64> ((60 - rr * std::sin (a)) * S)});
+   }
+   EXPECT_TRUE (checkPart (star, params ()).empty ());
+   // A long needle (a 6° spike) is worth a look.
+   Part needle;
+   needle.shape.outer = ring ({{0, 0}, {40, 0}, {40, 30}, {200, 15}});
+   const auto issues = checkPart (needle, params ());
+   EXPECT_NE (find (issues, PartIssue::ThinWebs), nullptr);
 }

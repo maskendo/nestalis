@@ -261,7 +261,11 @@ TEST (HeadShield, AFullSheetOfSmallPiecesStaysQuick)
    std::printf ("1200 contours: %.2f s, %zu pieces that may tip, %d detours (+%.0f mm), %d with no way round\n", seconds,
                 plan.hazards.size (), plan.shieldDetours, plan.shieldDetour, plan.shieldBlocked);
    EXPECT_EQ (plan.contours.size (), 1200u);
-   EXPECT_LT (seconds, 30.0);
+#ifdef NDEBUG
+   EXPECT_LT (seconds, 30.0); // optimised builds only: sanitised debug ones are many times slower
+#else
+   (void)seconds;
+#endif
    expectNoCrossing (plan, params.shieldClearance);
 }
 

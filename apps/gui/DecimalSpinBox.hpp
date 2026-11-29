@@ -13,6 +13,8 @@
  */
 class DecimalSpinBox : public QDoubleSpinBox
 {
+   Q_OBJECT
+
 public:
    using QDoubleSpinBox::QDoubleSpinBox;
 

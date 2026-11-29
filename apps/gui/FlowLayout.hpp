@@ -7,6 +7,8 @@
 /// (the chips of the cutting options). Every row is as tall as its tallest item.
 class FlowLayout : public QLayout
 {
+   Q_OBJECT
+
 public:
    explicit FlowLayout (QWidget *parent = nullptr, int spacing = 6);
    ~FlowLayout () override;

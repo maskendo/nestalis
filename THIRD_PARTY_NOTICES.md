@@ -12,9 +12,10 @@ Nestalis is under the MIT licence (file `LICENSE`). It uses these components, ea
 
 ## Qt and the LGPL
 
-- **Linux (AppImage):** Qt is inside the AppImage as shared libraries, which can be replaced by others.
+- **Linux (AppImage):** Qt is inside the AppImage as shared libraries, which can be replaced by others. The AppImage carries `LICENSE`, this file and the copyright and licence notices of Qt and of the other libraries it includes, in `usr/share/doc/nestalis/`.
 - **Windows (`Nestalis.exe`):** Qt is linked statically so that the program is a single file. The LGPL v3 allows static linking when whoever receives the program can link it again against another version of Qt: since all of Nestalis's code is free and is in this repository with the instructions to build it (README, «Download and build»), anyone can build it with their own Qt, modified or not.
 - Qt's source code is at <https://download.qt.io/archive/qt/>.
+- **Whoever distributes the program** (a release, a download page) should put `LICENSE` and this file next to `Nestalis.exe` (for example in the same `.zip`), as the AppImage does inside.
 
 ## System libraries
 

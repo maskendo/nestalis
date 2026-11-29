@@ -9,7 +9,7 @@ Thank you for wanting to improve Nestalis. It is free software (MIT licence): wh
 ```
 cmake -B build -S .                 # Release by default
 cmake --build build -j
-build/tests/nestalis_tests          # engine tests (including robustness with damaged files)
+ctest --test-dir build              # engine tests (including robustness with damaged files)
 ```
 
 The interface needs Qt 5.15 or Qt 6 (Widgets and Network). If CMake does not find Qt it builds the rest and says so; tell it where Qt is with `-DCMAKE_PREFIX_PATH=…`. The details for Linux and Windows are in the README («Download and build»).
@@ -30,9 +30,25 @@ It must end with `RESULT: all correct`. Environment variables:
 |---|---|
 | `CONNECTION_ONLY=1` | Only the machine link and the newest features (about two minutes; also runs on Windows). |
 | `CHECK_LANGUAGE=en` (or `es`, `de`, `fr`, `zh`) | Runs the interface in that language and lists what is left untranslated. |
+| `FEATURES_ONLY=1` | Only the newest features (part details, the editor tools, the part check, lead-ins and the head shield), in a minute. |
+| `SCREENS_ONLY=1` | Only the window at several screen sizes, with screenshots, and whether the right column fits. |
 | `MAKE_EXAMPLES=<folder>` | Writes the example files of the program (`apps/gui/examples/`) again, in English. |
 
 By default the checks run the interface in Spanish: many of them compare the texts the user sees, and running in a translation also proves that the translation table is complete. Every new feature should bring its check, there or in `tests/`.
+
+## Sanitizers and static analysis
+
+Before a release, build once with AddressSanitizer and UndefinedBehaviorSanitizer and run both the engine tests and the application checks; they must report nothing:
+
+```
+cmake -B asan -S . -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNESTALIS_BUILD_SHARED=OFF -DNESTALIS_GUI_CHECKS=ON \
+      -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+cmake --build asan -j
+ctest --test-dir asan
+cd asan/apps/gui && QT_QPA_PLATFORM=offscreen ASAN_OPTIONS=detect_leaks=0 ./nestalis_gui_checks
+```
+
+The engine also builds with `-DNESTALIS_WARNINGS_AS_ERRORS=ON`. `clang-tidy -p <build> src/*.cpp apps/gui/*.cpp` with the `clang-analyzer-*` and `bugprone-*` checks is worth a run too: what it reports should be fixed, or be known to be harmless (Qt objects owned by their parent, the `bi-- > 0` loop idiom, `_USE_MATH_DEFINES` for MSVC).
 
 ## Style
 

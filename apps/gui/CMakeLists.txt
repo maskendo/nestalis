@@ -94,7 +94,9 @@ target_link_libraries(nestalis_gui PRIVATE Nestalis::nestalis Qt${QT_VERSION_MAJ
 
 if(WIN32)
   target_compile_definitions(nestalis_gui PRIVATE NOMINMAX)
-  target_sources(nestalis_gui PRIVATE nestalis.rc)   # icon of the .exe
+  # Icon and version information of the .exe
+  configure_file(nestalis.rc.in ${CMAKE_CURRENT_BINARY_DIR}/nestalis.rc @ONLY)
+  target_sources(nestalis_gui PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/nestalis.rc)
   target_link_libraries(nestalis_gui PRIVATE dwmapi) # dark title bar
 endif()
 

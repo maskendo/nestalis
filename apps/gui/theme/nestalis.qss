@@ -217,9 +217,8 @@ QLabel#keyHint { color: @muted; font-size: 8pt; border: 1px solid @border; borde
 QToolButton#cardTool { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px; }
 QToolButton#cardTool:hover { background: @buttonHover; border-color: @border; }
 QToolButton#cardTool::menu-indicator { image: none; width: 0; }
-QToolButton#addParts { background: @accent; border: none; color: white; font-weight: 600; border-radius: 7px; padding: 4px 10px 4px 7px; }
-QToolButton#addParts:hover { background: @accentHover; }
-QToolButton#addParts:disabled { background: @primaryDisabled; color: @disabled; }
+/* Add: a plain button, as Edit and Remove under the list (only Nest stands out) */
+QToolButton#addParts { padding: 5px 10px 5px 8px; }
 QToolButton#addParts::menu-indicator { image: none; width: 0; }
 QPushButton#machineChip { text-align: left; padding: 5px 8px; background: @input; }
 QPushButton#machineChip:hover { border-color: @borderStrong; }

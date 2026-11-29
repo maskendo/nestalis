@@ -524,15 +524,10 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       poly ({{9, 8}, {15, 8}, {13.5, 13}, {10.5, 13}}, true);
       line (12, 13, 12, 16.5);
    } else if (name == QLatin1String ("check")) {
-      // A shield with a tick: the parts looked over.
-      QPainterPath shield;
-      shield.moveTo (12, 3);
-      shield.lineTo (19.5, 6);
-      shield.cubicTo (19.5, 13, 16.5, 18, 12, 21);
-      shield.cubicTo (7.5, 18, 4.5, 13, 4.5, 6);
-      shield.closeSubpath ();
-      p.drawPath (shield);
-      poly ({{8.5, 12}, {11, 14.5}, {15.5, 9.5}});
+      // A part on a sheet of paper, ticked: the parts looked over.
+      p.drawRoundedRect (QRectF (5, 3, 14, 18), 2, 2);
+      line (8, 7.5, 16, 7.5);
+      poly ({{8.5, 13.5}, {11, 16}, {15.5, 11}});
    } else if (name == QLatin1String ("drill")) {
       // A hole marked with a cross on its centre.
       p.drawEllipse (QPointF (12, 12), 7.5, 7.5);

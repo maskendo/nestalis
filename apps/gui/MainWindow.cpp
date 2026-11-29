@@ -546,7 +546,7 @@ QWidget *MainWindow::buildPartsPanel ()
    addButton_->setPopupMode (QToolButton::InstantPopup);
    addButton_->setCursor (Qt::PointingHandCursor);
    addButton_->setToolTip (T ("Add parts: from SVG or DXF files, the library, a drawing, a text, an image or a part list"));
-   Theme::setIcon (addButton_, QStringLiteral ("plus"), true);
+   Theme::setIcon (addButton_, QStringLiteral ("plus"));
    addMenu_ = new QMenu (addButton_);
    addButton_->setMenu (addMenu_);
    titleRow->addWidget (addButton_);
@@ -1984,7 +1984,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->addSmall ({machineAction_, compareAction_, gcodeAction_});
    r->addSmall ({postAction_, viewerAction_, connectAction_});
    r->addSmall ({remnantAction_, markAction_, commonAction_});
-   r->addSmall ({shieldAction_, shieldSettingsAction_});
+   r->addSmall ({shieldAction_});
 
    // The papers of a job, apart from the machine: for the office and the workshop.
    r->beginGroup (T ("Documents"));
@@ -2037,7 +2037,9 @@ void MainWindow::addParts (std::vector<Part> parts, const QString &sourceName)
       ++added;
    }
    refreshParts ();
-   statusBar ()->showMessage (T ("%1: %2 parts added to the list").arg (sourceName).arg (added), 6000);
+   statusBar ()->showMessage (added == 1 ? T ("%1: one part added to the list").arg (sourceName)
+                                         : T ("%1: %2 parts added to the list").arg (sourceName).arg (added),
+                              6000);
 }
 
 bool MainWindow::loadSvgFile (const QString &path)
@@ -2920,6 +2922,9 @@ void MainWindow::updatePartButtons ()
       fillAction_->setEnabled (idle && selected);
    }
    nestButton_->setEnabled (job_ != nullptr || !parts_.empty ());
+   if (nestAction_) {
+      nestAction_->setEnabled (job_ != nullptr || !parts_.empty ()); // as the Nest button
+   }
 }
 
 // ==================================================================================== sheet
@@ -3045,7 +3050,7 @@ void MainWindow::setBusy (bool busy)
       nestAction_->setProperty ("ribbonIcon", QLatin1String (busy ? "stop" : "play"));
       nestAction_->setIconText (busy ? T ("Stop") : T ("Nest"));
       nestAction_->setText (busy ? T ("&Stop nesting") : T ("&Nest automatically"));
-      nestAction_->setEnabled (true);
+      nestAction_->setEnabled (busy || !parts_.empty ()); // Stop while busy; nothing to nest without parts
       for (QAction *a : {openAction_, drawAction_, clearAction_}) {
          a->setEnabled (!busy);
       }
@@ -3397,6 +3402,12 @@ void MainWindow::updateResultPanel ()
    if (dxfAction_) {
       dxfAction_->setEnabled (placed > 0);
       quoteAction_->setEnabled (placed > 0);
+   }
+   // What needs a result (a program, a shop sheet, labels), off until there is one, as the quote.
+   for (QAction *a : {workshopAction_, sendAction_, gcodeAction_, labelsPdfAction_}) {
+      if (a) {
+         a->setEnabled (placed > 0);
+      }
    }
 
    if (placed == 0) {

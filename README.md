@@ -4,6 +4,8 @@
 
 *Leer en español: [docs/README.es.md](docs/README.es.md).*
 
+![Nestalis: the example job nested on five sheets](docs/images/nestalis.png)
+
 It is made of two parts:
 
 - **The engine** (`include/`, `src/`): a C++20 library for nesting arbitrary shapes (no-fit polygons computed on an integer grid with Clipper2, a greedy placer and a sheet-by-sheet search), cutting plans, postprocessors and a CNC program reader. It has no GUI dependency.
@@ -15,7 +17,9 @@ It is made of two parts:
 | NFP / IFP (`NfpEngine`) | Works, checked against a brute-force oracle |
 | Nesting (`NestingSolver`) | Works: several sheets, rotations, gaps, margins, parts inside the holes and hollows of others |
 | Optimisation (`NestingSolver`) | Works: sheet-by-sheet local search over order and rotations, on several threads |
-| Cutting plan (`CutPlan`) | Works: cutting order, lead-ins, kerf, micro-joints, overcut, common line, engraving, time and cost |
+| Cutting plan (`CutPlan`) | Works: cutting order, straight or arc lead-ins, lead-outs, kerf, micro-joints, overcut, common line, engraving, skeleton cut, head shield, time and cost |
+| Head shield (`HeadShield`) | Works: which pieces may tip on the slats, and travel moves that go round them |
+| Part check (`PartCheck`) | Works: holes, webs, slots and notches narrower than the thickness, places thinner than the kerf, parts that do not fit |
 | Postprocessors (`PostProcessor`) | 10 built in (ISO, GRBL, LinuxCNC, Mach3/4, Hypertherm, Fanuc, Sinumerik, router, DXF per sheet, HP-GL) and your own |
 | Program reader (`ProgramReader`) | Reads G-code, HP-GL and DXF programs back for the viewer |
 | Desktop application (`apps/gui`) | Works, in five languages |
@@ -273,6 +277,7 @@ A position is valid if it is **not** inside any `outerNfp` (on its border the pa
 ## Tests
 
 - `tests/` (`nestalis_tests`, run by `ctest`): the engine. NFPs against an oracle of exact Boolean operations for thousands of positions; in every solution no part overlaps another or leaves the sheet; per-part rotations; the cutting plan (order, lead-ins, kerf, micro-joints, overcut, holes to drill, engraving, remnant line, common line); every postprocessor, read back by the program reader with the same metres, pierces and sheets as the plan.
+- Sanitizers: the engine tests and the application check also run clean built with `-fsanitize=address,undefined`.
 - `tests/test_robustness.cpp`: damaged input. The examples cut short in many places, with random bytes, with lines lost, and pure garbage, fed to the DXF, SVG and program readers; parts that make no sense fed to the nesting and the cutting plan. Nothing may hang or crash. (It found a real bug: a damaged SVG could hang the program for ever.)
 - `tests/gui/check.cpp` (`-DNESTALIS_GUI_CHECKS=ON`): the whole application driven from code, with a screenshot of each step, including the DNC link against a pseudo-terminal acting as the control and damaged projects. See `CONTRIBUTING.md`.
 

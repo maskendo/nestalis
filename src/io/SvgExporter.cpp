@@ -62,15 +62,15 @@ bool SvgExporter::writeSvg (const std::string &filename,
       std::error_code ec;
       fs::create_directories (dir, ec);
       if (ec) {
-         std::cerr << "[SvgExporter] No pude crear directorios: " << dir << " (" << ec.message () << ")\n";
+         std::cerr << "[SvgExporter] Could not create the folder: " << dir << " (" << ec.message () << ")\n";
          return false;
       }
    }
 
    std::ofstream out (path);
    if (!out) {
-      std::cerr << "[SvgExporter] No pude abrir para escritura: " << fs::absolute (path)
-                << "\nCWD: " << fs::current_path () << "\n";
+      std::cerr << "[SvgExporter] Could not open for writing: " << fs::absolute (path)
+                << "\nWorking folder: " << fs::current_path () << "\n";
       return false;
    }
 
@@ -115,10 +115,10 @@ bool SvgExporter::writeSvg (const std::string &filename,
    const std::vector<std::string> colors = {"black",  "red",   "green", "blue",    "orange",
                                             "purple", "brown", "teal",  "darkcyan"};
 
-   const std::string containerColor = colors[0];
-   const std::string fitColor = colors[2];
-   const std::string overlayColor = colors[3];
-   const std::string obstacleColor = colors[0];
+   const std::string &containerColor = colors[0];
+   const std::string &fitColor = colors[2];
+   const std::string &overlayColor = colors[3];
+   const std::string &obstacleColor = colors[0];
 
    const double pixelSize = static_cast<double> (canvasSize) / scaleFactor;
 

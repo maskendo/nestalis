@@ -235,6 +235,9 @@ namespace
       const Path64 p = startAtLowest (pIn);
       const Path64 q = startAtLowest (qIn);
       const size_t n = p.size (), m = q.size ();
+      if (n == 0 || m == 0) {
+         return {}; // nothing to add up (never happens with real parts)
+      }
 
       Path64 out;
       out.reserve (n + m);

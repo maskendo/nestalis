@@ -19,6 +19,9 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScreen>
+#include <QGuiApplication>
 #include <QSettings>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -390,9 +393,23 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    Theme::applyTitleBar (this);
    setMinimumWidth (620);
 
-   auto *v = new QVBoxLayout (this);
-   v->setContentsMargins (20, 18, 20, 16);
+   // Everything but the buttons in a scroll area: on a low screen (768 px) it scrolls rather
+   // than running off the bottom; where there is room it shows whole, as before.
+   auto *root = new QVBoxLayout (this);
+   root->setContentsMargins (20, 18, 20, 16);
+   root->setSpacing (14);
+   auto *scroll = new QScrollArea;
+   scroll->setObjectName (QStringLiteral ("settingsScroll"));
+   scroll->setWidgetResizable (true);
+   scroll->setFrameShape (QFrame::NoFrame);
+   scroll->setHorizontalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
+   scroll->setSizeAdjustPolicy (QAbstractScrollArea::AdjustToContents);
+   auto *body = new QWidget;
+   auto *v = new QVBoxLayout (body);
+   v->setContentsMargins (0, 0, 6, 0);
    v->setSpacing (14);
+   scroll->setWidget (body);
+   root->addWidget (scroll, 1);
 
    preset_ = new QComboBox;
    fillMachines ();
@@ -592,7 +609,7 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    ok->setIcon (QIcon ());
    buttons->button (QDialogButtonBox::Cancel)->setText (T ("Cancel"));
    buttons->button (QDialogButtonBox::Cancel)->setIcon (QIcon ());
-   v->addWidget (buttons);
+   root->addWidget (buttons);
    connect (buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
    connect (buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
@@ -604,6 +621,10 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
       filling_ = false;
    }
    removeShop_->setEnabled (preset_->currentData ().toString ().startsWith (QLatin1String ("shop")));
+   // Never taller than the screen: the settings scroll instead.
+   if (QScreen *screen = parent ? parent->screen () : QGuiApplication::primaryScreen ()) {
+      setMaximumHeight (screen->availableGeometry ().height () - 40);
+   }
 
    connect (preset_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, [this] (int) {
       const QString key = preset_->currentData ().toString ();

@@ -156,7 +156,7 @@ TEST (PostProcessor, DxfForControlsWithTheirOwnCam)
    CutParams params = parameters ();
    params.kerf = 0.0; // as the GUI does: the control offsets the kerf
    const auto plans = job (params);
-   const PostProcessor &dxf = PostProcessor::byId ("dxf");
+   const PostProcessor dxf = PostProcessor::byId ("dxf");
    ASSERT_EQ (dxf.dialect, PostProcessor::Dialect::Dxf);
    EXPECT_TRUE (dxf.filePerSheet && dxf.machineKerf);
    const std::string first = dxf.write ({plans[0]}, params, 300.0, "Test");

@@ -20,8 +20,8 @@ using namespace nestalis;
 TEST (CommonLine, MergeSharedEdges)
 {
    // Two 100x100 squares adjacent along the X axis.
-   Polygon a {{{0, 0}, {100, 0}, {100, 100}, {0, 100}, {0, 0}}};
-   Polygon b {{{100, 0}, {200, 0}, {200, 100}, {100, 100}, {100, 0}}};
+   Polygon a {{{0, 0}, {100, 0}, {100, 100}, {0, 100}, {0, 0}}, {}};
+   Polygon b {{{100, 0}, {200, 0}, {200, 100}, {100, 100}, {100, 0}}, {}};
 
    std::vector<Polygon> v {a, b};
 
@@ -48,8 +48,8 @@ TEST (CommonLine, MergeSharedEdges)
 TEST (ToolpathOrder, OrdersByProximity)
 {
    // Two unit squares separated along X.
-   Polygon a {{{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0, 0}}};
-   Polygon b {{{100, 0}, {101, 0}, {101, 1}, {100, 1}, {100, 0}}};
+   Polygon a {{{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0, 0}}, {}};
+   Polygon b {{{100, 0}, {101, 0}, {101, 1}, {100, 1}, {100, 0}}, {}};
 
    // Input intentionally reversed to test ordering logic.
    std::vector<Polygon> v {b, a};

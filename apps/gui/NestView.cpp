@@ -2175,6 +2175,9 @@ void NestView::placeMachine ()
    if (machineSheet_ != simSheet_ || !gantry_) {
       buildMachine (); // the sheet changed: the machine moves to the next one
    }
+   if (!gantry_ || !carriage_) {
+      return;
+   }
    gantry_->setPos (simHeadPos_.x (), 0.0);
    carriage_->setPos (simHeadPos_);
 }

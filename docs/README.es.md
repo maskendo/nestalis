@@ -2,19 +2,28 @@
 
 *Versión en español del manual. La de referencia, en inglés, es [README.md](../README.md).*
 
-Librería C++20 para *nesting* de contornos SVG (inspirada en SVGnest), con motor geométrico robusto en enteros (Clipper2), y una aplicación de escritorio (Qt) para usarla.
+**Programa libre de anidado y corte para talleres de chapa, madera, plástico y textil.** Nestalis coloca las piezas en las chapas con el menor desperdicio posible, planifica el corte, lo simula, escribe el programa para el control de tu máquina e imprime los documentos que necesita el taller. Funciona en Linux y Windows, en español, inglés, alemán, francés y chino, y es software libre con licencia MIT.
+
+Tiene dos partes:
+
+- **El motor** (`include/`, `src/`): una librería C++20 de anidado de formas cualesquiera (polígonos de no ajuste calculados en una rejilla de enteros con Clipper2, un colocador voraz y una búsqueda chapa a chapa), planes de corte, postprocesadores y un lector de programas CNC. No depende de ninguna interfaz gráfica.
+- **La aplicación de escritorio** (`apps/gui/`): un programa Qt que un taller puede usar a diario, de la lista de piezas a la máquina.
+
+![Nestalis: el trabajo de ejemplo anidado en cinco chapas](images/nestalis-es.png)
 
 ## Qué hay ahora mismo
 
 | Parte | Estado |
 |---|---|
-| Lectura de SVG (`SvgParser`) | Funciona |
-| Lectura de DXF (`DxfParser`) | Lee entidades; todavía no las convierte en piezas |
+| Lectura de SVG y DXF (`SvgParser`, `DxfImport`) | Funciona: líneas, arcos, círculos, polilíneas con curvatura, elipses, splines, textos con nombres y cantidades, capas de plegado |
 | NFP / IFP (`NfpEngine`) | Funciona, verificado contra un oráculo de fuerza bruta |
-| Posiciones candidatas (`Placement`) | Funciona |
-| Anidado (`NestingSolver`) | Funciona: varias chapas, giros, separación, margen, piezas dentro de agujeros y huecos de otras |
-| Optimización (`NestingSolver`) | Funciona: búsqueda local chapa a chapa sobre el orden y los giros, en varios hilos (usa las mutaciones y la evaluación en paralelo de `GaEngine`) |
-| Ruta de corte (`CutPlan`) | Funciona: orden de corte, entradas, tiempo, coste y G-code |
+| Anidado (`NestingSolver`) | Funciona: varias chapas, giros, separación, margen, piezas dentro de agujeros y huecos de otras, piezas de relleno |
+| Optimización (`NestingSolver`) | Funciona: búsqueda local chapa a chapa sobre el orden y los giros, en varios hilos |
+| Ruta de corte (`CutPlan`) | Funciona: orden de corte, entradas rectas o en arco, salidas, ancho de corte, microuniones, sobrecorte, línea común, grabado, esqueleto, escudo del cabezal, tiempo y coste |
+| Escudo del cabezal (`HeadShield`) | Funciona: qué piezas pueden volcar sobre las lamas y desplazamientos que las rodean |
+| Revisión de piezas (`PartCheck`) | Funciona: agujeros, almas, ranuras y entallas más estrechos que el espesor, zonas más finas que el haz, piezas que no caben |
+| Postprocesadores (`PostProcessor`) | 10 incluidos (ISO, GRBL, LinuxCNC, Mach3/4, Hypertherm, Fanuc, Sinumerik, router, DXF por chapa, HP-GL) y los tuyos |
+| Lector de programas (`ProgramReader`) | Lee G-code, HP-GL y DXF para el visor |
 | Aplicación de escritorio (`apps/gui`) | Funciona, en español, inglés, alemán, francés y chino |
 
 ## Convención del NFP

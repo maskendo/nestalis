@@ -20,6 +20,8 @@ class QToolButton;
  */
 class Ribbon : public QWidget
 {
+   Q_OBJECT
+
 public:
    explicit Ribbon (QWidget *parent = nullptr);
 

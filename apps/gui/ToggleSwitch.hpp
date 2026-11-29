@@ -4,6 +4,8 @@
 /// On/off switch with its label on the right, painted with the colours of the current theme.
 class ToggleSwitch : public QAbstractButton
 {
+   Q_OBJECT
+
 public:
    explicit ToggleSwitch (const QString &text, QWidget *parent = nullptr);
 

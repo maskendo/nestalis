@@ -57,6 +57,15 @@ cp "$ROOT/apps/gui/theme/logo.png" "$APPDIR/nestalis.png"
 mkdir -p "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 cp "$HERE/nestalis.desktop" "$APPDIR/usr/share/applications/"
 cp "$ROOT/apps/gui/theme/logo.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/nestalis.png"
+# The licences travel with the program: Nestalis (MIT), its components, and Qt's (LGPL v3)
+# with the copyright notices of the libraries copied in above.
+DOC="$APPDIR/usr/share/doc/nestalis"
+mkdir -p "$DOC"
+cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$DOC/"
+cp "$ROOT/apps/gui/theme/Inter-LICENSE.txt" "$DOC/" 2>/dev/null || true
+for pkg in libqt5core5t64 libqt5core5a libqt5gui5t64 libqt5gui5 libqt5widgets5t64 libqt5widgets5 libqt5network5t64 libqt5network5 libicu74 libicu72 libharfbuzz0b libpng16-16t64 libpng16-16 zlib1g libdouble-conversion3 libpcre2-16-0 libmd4c0; do
+   [ -f "/usr/share/doc/$pkg/copyright" ] && cp "/usr/share/doc/$pkg/copyright" "$DOC/copyright.$pkg"
+done
 
 ARCH=x86_64 "$TOOL" --no-appstream "$APPDIR" "$OUT/Nestalis-x86_64.AppImage"
 echo "Done: $OUT/Nestalis-x86_64.AppImage"
