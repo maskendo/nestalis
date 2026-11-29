@@ -62,6 +62,16 @@ struct NESTALIS_API CutParams {
    /// switched off, so the end leaves no mark on the part (mm, 0 = none). A quarter circle when
    /// CutParams::leadArc is on, else straight away from the contour; none where there is no room.
    double leadOut {0.0};
+
+   // ---- head shield (HeadShield.hpp): keep the head away from pieces that may tip
+   bool headShield {false};
+   double slatPitch {50.0}; ///< mm between the slats of the table
+   bool slatsAlongX {false}; ///< the slats run along X (else along Y, the usual)
+   double shieldClearance {5.0}; ///< mm the head keeps from a piece that may be up
+   double shieldRange {20.0}; ///< contours this close (mm) are cut before a piece that may tip is freed
+   int shieldJoints {1}; ///< micro-joints that hold a part that would tip (0: none, travel round it)
+   double shieldRisk {0.3}; ///< share of the slat positions where a piece tips, to count as a risk
+   double shieldMinSize {5.0}; ///< mm: smaller pieces cannot hurt the head
 };
 
 /// A point in mm, in sheet coordinates (Y down, as the layout).
@@ -83,6 +93,13 @@ struct NESTALIS_API CutContour {
    /// over it with the beam off, at travel speed).
    std::vector<char> cutting;
    int tabs {0}; ///< Micro-joints left on it.
+   /// Travel before the pierce point: the corners the head passes by to keep clear of the pieces
+   /// that may have tipped (head shield). Empty: straight from where the head was.
+   std::vector<CutPoint> approach;
+   /// Share of the slat positions where the piece this contour frees tips (head shield; 0 if off).
+   double tipRisk {0.0};
+   /// The piece it frees may tip and nothing holds it: from then on the head goes round it.
+   bool hazard {false};
    double length {0.0}; ///< Cut length, lead-in included, micro-joints excluded (mm).
 };
 
@@ -111,6 +128,14 @@ struct NESTALIS_API CutSheetPlan {
    double markLength {0.0}; ///< mm
    double sharedLength {0.0}; ///< mm of common lines, cut once instead of twice
    int markedHoles {0}; ///< holes left for the drill: marked on their centre (CutParams::markHolesBelow)
+   // ---- head shield
+   /// The pieces that may tip once cut (a convex 16-gon round each, mm), in cutting order.
+   std::vector<std::vector<CutPoint>> hazards;
+   int shieldHeld {0}; ///< parts given micro-joints because they would tip
+   int shieldDeferred {0}; ///< pieces freed later than the nearest-first order would have, to cut round them first
+   int shieldDetours {0}; ///< travel moves taken round them
+   double shieldDetour {0.0}; ///< extra travel for that (mm)
+   int shieldBlocked {0}; ///< travel moves with no way round (straight over a piece that may be up)
 };
 
 /**

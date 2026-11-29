@@ -260,6 +260,9 @@ std::string PostProcessor::write (const std::vector<CutSheetPlan> &sheets, const
             if (c.path.empty ()) {
                continue;
             }
+            for (const CutPoint &p : c.approach) {
+               out += "PU" + pu (p) + ";\n";
+            }
             out += "PU" + pu (c.path[0]) + ";\n";
             // Runs with the knife down (cutting) or up (micro-joints, common lines).
             size_t k = 1;
@@ -413,6 +416,9 @@ std::string PostProcessor::write (const std::vector<CutSheetPlan> &sheets, const
          note (c.item == -2  ? say ("skeleton cut")
                : c.item < 0 ? say ("remnant line")
                             : name + (c.hole < 0 ? say (", contour") : say (", hole %1", {std::to_string (c.hole + 1)})));
+         for (const CutPoint &p : c.approach) {
+            code (G0 + " " + xy (p)); // round a piece that may have tipped (head shield)
+         }
          code (G0 + " " + xy (c.path[0]));
          down (true);
          if (machineKerf) {

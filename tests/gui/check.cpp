@@ -28,6 +28,7 @@
 #include "SheetCompare.hpp"
 #include "PartInfo.hpp"
 #include "PartCheckDialog.hpp"
+#include "ShieldDialog.hpp"
 #include "PartEditor.hpp"
 #include <QRadioButton>
 #include "PartCanvas.hpp"
@@ -1760,6 +1761,138 @@ static void partCheckAndLeads (MainWindow &w)
    pump (100);
 }
 
+// ---- the head shield: pieces that may tip, cut round, held, and the travel round them
+static void headShieldGui (MainWindow &w)
+{
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   auto rect = [] (double x, double y, double wd, double h) {
+      const i64 S = Config::SCALE;
+      return Ring {{static_cast<i64> (x * S), static_cast<i64> (y * S)}, {static_cast<i64> ((x + wd) * S), static_cast<i64> (y * S)},
+                   {static_cast<i64> ((x + wd) * S), static_cast<i64> ((y + h) * S)}, {static_cast<i64> (x * S), static_cast<i64> ((y + h) * S)}};
+   };
+   Part strip;
+   strip.id = "strip";
+   strip.copies = 6;
+   strip.shape.outer = rect (0, 0, 22, 260);
+   Part tab;
+   tab.id = "tab";
+   tab.copies = 30;
+   tab.shape.outer = rect (0, 0, 34, 34);
+   Part plate;
+   plate.id = "plate";
+   plate.copies = 2;
+   plate.shape.outer = rect (0, 0, 300, 200);
+   plate.shape.holes.push_back (rect (40, 40, 24, 120)); // a slug that tips
+   plate.shape.holes.push_back (rect (200, 60, 60, 60));
+   w.addParts ({strip, tab, plate}, "shield");
+   MachineProfile m = w.machine ();
+   const MachineProfile was = m;
+   m.params.slatPitch = 50.0;
+   m.params.slatsAlongX = false;
+   m.params.shieldJoints = 0;
+   m.params.shieldClearance = 4.0;
+   m.params.shieldRange = 15.0;
+   m.params.tabs = 0;
+   w.setMachine (m);
+   w.setHeadShield (false);
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.setOptimiseSeconds (0);
+   w.startNesting ();
+   for (int k = 0; k < 1200 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   CHECK (done);
+   pump (200);
+   auto totals = [&] {
+      struct {
+         int hazards = 0, held = 0, detours = 0, blocked = 0, approach = 0;
+         double rapid = 0.0, cut = 0.0;
+      } t;
+      for (const auto &plan : w.cutPlan ()) {
+         t.hazards += static_cast<int> (plan.hazards.size ());
+         t.held += plan.shieldHeld;
+         t.detours += plan.shieldDetours;
+         t.blocked += plan.shieldBlocked;
+         t.rapid += plan.rapidLength;
+         t.cut += plan.cutLength;
+         for (const auto &c : plan.contours) t.approach += static_cast<int> (c.approach.size ());
+      }
+      return t;
+   };
+   const auto off = totals ();
+   CHECK (off.hazards == 0 && off.approach == 0);
+   w.setHeadShield (true);
+   pump (300);
+   const auto on = totals ();
+   std::printf ("shield: %d pieces may tip, %d detours (%d corners), %d blocked; travel %.0f -> %.0f mm\n", on.hazards, on.detours, on.approach,
+                on.blocked, off.rapid, on.rapid);
+   CHECK (on.hazards > 10 && std::abs (on.cut - off.cut) < 1e-6 && on.rapid >= off.rapid - 1e-6);
+   CHECK (w.headShield ());
+   // Held with a micro-joint: the parts stop being a risk, the slugs still are.
+   m.params.shieldJoints = 1;
+   w.setMachine (m);
+   pump (300);
+   const auto held = totals ();
+   std::printf ("shield with joints: %d held, %d still may tip (slugs)\n", held.held, held.hazards);
+   CHECK (held.held > 10 && held.hazards < on.hazards && held.hazards > 0);
+   // The settings, with the count of what may tip.
+   {
+      ShieldDialog dlg (w.machine ().params, true, w.partList (), &w);
+      const auto e = ShieldDialog::estimate (w.partList (), w.machine ().params);
+      std::printf ("shield estimate: %d of %d kinds, %d of %d slugs\n", e.partsTip, e.parts, e.slugsTip, e.slugs);
+      CHECK (e.parts == 3 && e.partsTip == 2 && e.slugs == 2 && e.slugsTip == 2);
+      CHECK (dlg.isOn ());
+      dlg.resize (900, 560);
+      dlg.show ();
+      pump (100);
+      dlg.grab ().save ("ui_78_shield_settings.png");
+      dlg.close ();
+   }
+   // The machine keeps the slats, the shield and the lead-out (saved in the workshop and in QSettings).
+   {
+      MachineProfile k = w.machine ();
+      k.params.leadOut = 1.5;
+      k.params.slatPitch = 62.0;
+      k.params.slatsAlongX = true;
+      k.params.shieldJoints = 3;
+      k.folder = QStringLiteral ("/tmp/somewhere");
+      const MachineProfile back = MachineDialog::fromJson (MachineDialog::toJson (k), MachineProfile ());
+      CHECK (std::abs (back.params.leadOut - 1.5) < 1e-9 && std::abs (back.params.slatPitch - 62.0) < 1e-9 && back.params.slatsAlongX
+             && back.params.shieldJoints == 3 && back.folder == k.folder);
+      MachineDialog md (k, &w);
+      const MachineProfile kept = md.profile ();
+      CHECK (std::abs (kept.params.slatPitch - 62.0) < 1e-9 && kept.params.shieldJoints == 3); // not lost by the machine dialog
+   }
+   // Saved with the project.
+   m.params.shieldJoints = 0;
+   w.setMachine (m);
+   CHECK (w.saveProject ("project_shield.nestalis"));
+   CHECK (w.newProject (true));
+   CHECK (w.openProject ("project_shield.nestalis"));
+   pump (300);
+   CHECK (w.headShield () && totals ().hazards == on.hazards);
+   // The view: the cut path with the pieces that may tip.
+   w.setCutPathVisible (true);
+   pump (100);
+   w.grab ().save ("ui_79_shield_view.png");
+   // The program carries the detours: its travel is the plan's.
+   {
+      const auto plans = w.cutPlan ();
+      ProgramReader::Options o;
+      o.rapid = w.machine ().params.rapid;
+      const auto r = ProgramReader::read (PostProcessor::byId ("iso").write (plans, w.machine ().params, 600.0, "Shield"), o);
+      double rapid = 0.0;
+      for (const auto &p : plans) rapid += p.rapidLength;
+      std::printf ("shield program: travel %.0f mm (plan %.0f)\n", r.rapidLength, rapid);
+      CHECK (std::abs (r.rapidLength - rapid) < 0.01 * rapid + 5.0);
+   }
+   w.setCutPathVisible (false);
+   w.setHeadShield (false);
+   w.setMachine (was);
+   pump (100);
+}
+
 static void skeletonAndRotations (MainWindow &w)
 {
    auto nest = [&] {
@@ -2332,6 +2465,7 @@ int main (int argc, char **argv)
       partDetails (w);
       drawPro (w);
       partCheckAndLeads (w);
+      headShieldGui (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -2367,6 +2501,7 @@ int main (int argc, char **argv)
       partDetails (w);
       drawPro (w);
       partCheckAndLeads (w);
+      headShieldGui (w);
       bendLines (w);
       sheetFormats (w);
       fillers (w);
@@ -3512,6 +3647,7 @@ int main (int argc, char **argv)
    partDetails (w);
    drawPro (w);
    partCheckAndLeads (w);
+   headShieldGui (w);
    bendLines (w);
    sheetFormats (w);
    fillers (w);

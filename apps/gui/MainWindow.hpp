@@ -203,6 +203,11 @@ public:
 
    /// Common-line cutting: edges shared by two parts (one kerf apart) are cut once.
    void setCommonLine (bool on);
+   /// The head shield (HeadShield.hpp): keep the head away from pieces that may tip.
+   void setHeadShield (bool on);
+   bool headShield () const { return headShield_; }
+   /// Its settings (the slats of the table, the clearance...), with a count of what may tip.
+   void showShieldSettings ();
    bool commonLine () const { return commonLine_; }
 
    /// Cutting order: 0 nearest first, 1 in columns from the left, 2 spreading the heat.
@@ -447,6 +452,7 @@ private:
    QToolButton *markChip_ {nullptr};
    QToolButton *bendChip_ {nullptr};
    QToolButton *commonChip_ {nullptr};
+   QToolButton *shieldChip_ {nullptr};
    QStackedWidget *partsStack_ {nullptr};
    QLineEdit *partsFilter_ {nullptr}; ///< finds a part in a long list
    void applyPartsFilter ();
@@ -567,6 +573,9 @@ private:
    QAction *markBendsAction_ {nullptr};
    bool commonLine_ {false};
    QAction *commonAction_ {nullptr};
+   bool headShield_ {false};
+   QAction *shieldAction_ {nullptr};
+   QAction *shieldSettingsAction_ {nullptr};
    QAction *compareAction_ {nullptr};
    QAction *heatAction_ {nullptr};
    QAction *postAction_ {nullptr};

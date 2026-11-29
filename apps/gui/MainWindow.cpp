@@ -28,6 +28,7 @@
 #include "SheetCompare.hpp"
 #include "PartInfo.hpp"
 #include "PartCheckDialog.hpp"
+#include "ShieldDialog.hpp"
 #include "PartLabel.hpp"
 #include "nestalis/io/DxfImport.hpp"
 #include "Theme.hpp"
@@ -1456,9 +1457,12 @@ QWidget *MainWindow::buildSettingsPanel ()
    commonChip_ = chip ("common", T ("Common line"));
    skeletonChip_ = chip ("skeleton", T ("Skeleton"));
    skeletonChip_->setContextMenuPolicy (Qt::CustomContextMenu);
+   shieldChip_ = chip ("shield", T ("Shield"));
+   shieldChip_->setContextMenuPolicy (Qt::CustomContextMenu);
+   connect (shieldChip_, &QWidget::customContextMenuRequested, this, &MainWindow::showShieldSettings);
    auto *chipBox = new QWidget;
    auto *chips = new FlowLayout (chipBox, 6);
-   for (QToolButton *c : {routeChip_, remnantChip_, markChip_, bendChip_, commonChip_, skeletonChip_}) {
+   for (QToolButton *c : {routeChip_, remnantChip_, markChip_, bendChip_, commonChip_, skeletonChip_, shieldChip_}) {
       c->setSizePolicy (QSizePolicy::Preferred, QSizePolicy::Fixed);
       chips->addWidget (c);
    }
@@ -1824,6 +1828,15 @@ void MainWindow::buildMenus ()
    });
    commonAction_->setCheckable (true);
    commonAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+L")));
+   shieldAction_ = viewMenu->addAction (T ("Head &shield"), this, [this] (bool on) { setHeadShield (on); });
+   shieldAction_->setCheckable (true);
+   shieldAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+U")));
+   shieldSettingsAction_ = new QAction (T ("Head shield &settings…"), this);
+   Ribbon::setIcon (shieldSettingsAction_, QStringLiteral ("shield"));
+   shieldSettingsAction_->setIconText (T ("Shield…"));
+   shieldSettingsAction_->setToolTip (T ("The slats of the table, the clearance of the head, the micro-joints for parts that "
+                                         "would tip… and how many of the job's pieces may tip"));
+   connect (shieldSettingsAction_, &QAction::triggered, this, &MainWindow::showShieldSettings);
    markAction_ = viewMenu->addAction (T ("&Engrave each part’s number"), this, [this] (bool on) { setMarkNumbers (on); });
    markAction_->setCheckable (true);
    markAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+G")));
@@ -1894,6 +1907,8 @@ void MainWindow::buildMenus ()
       {heatAction_, "heat", "Heat", "Heat map in the simulation: where the sheet heats up according to the cutting order"},
       {compareAction_, "compare", "Compare", "Time and cost of this job on each machine of the list, to choose the best one"},
       {commonAction_, "common", "Common line", "Edges shared by two parts are cut only once: less time and fewer pierces and less heat"},
+      {shieldAction_, "shield", "Shield", "Keeps the head away from pieces that may tip once cut: cuts round them first, holds the "
+                                          "parts with micro-joints and takes the travel round them (right click: settings)"},
       {markAction_, "engrave", "Engrave", "Engraves each part’s number (the one on the shop sheet and labels) before cutting it"},
       {remnantAction_, "remnant", "Remnant", "Separates the reusable leftover of each sheet with a straight cut and marks it in the view"},
       {paletteAction_, "search", "Find", "Finds any command by its name and runs it (Ctrl+K)"},
@@ -1969,6 +1984,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->addSmall ({machineAction_, compareAction_, gcodeAction_});
    r->addSmall ({postAction_, viewerAction_, connectAction_});
    r->addSmall ({remnantAction_, markAction_, commonAction_});
+   r->addSmall ({shieldAction_, shieldSettingsAction_});
 
    // The papers of a job, apart from the machine: for the office and the workshop.
    r->beginGroup (T ("Documents"));
@@ -3592,6 +3608,7 @@ CutParams MainWindow::effectiveCutParams () const
    p.leadIn = std::max (0.0, std::min (p.leadIn, spacing_->value ()));
    p.order = static_cast<CutOrder> (cutOrder ());
    p.commonLine = commonLine_;
+   p.headShield = headShield_;
    return p;
 }
 
@@ -3680,6 +3697,8 @@ void MainWindow::updateCutPanel ()
           << params.tabWidth << params.tabMinSize << static_cast<int> (machine_.kind) << remnant_ << spacing_->value () << mark_ << markBends_ << skeleton_ << skeletonStep_
           << params.markFeed << params.markPower << static_cast<int> (params.order) << params.commonLine << params.sheetChange
           << params.markHolesBelow << params.overcut << params.entryOnEdges << params.leadArc << params.leadOut
+          << params.headShield << params.slatPitch << params.slatsAlongX << params.shieldClearance << params.shieldRange << params.shieldJoints
+          << params.shieldRisk << params.shieldMinSize
           << machine_.name << machine_.post; // both are named in the summary
    }
    const std::vector<double> remnants = remnant_ ? remnantCuts () : std::vector<double> ();
@@ -3797,6 +3816,38 @@ void MainWindow::updateCutPanel ()
    }
    if (drilled > 0) {
       lines << T ("Holes to drill: %1, marked with a cross (smaller than %2 mm)").arg (drilled).arg (number (params.markHolesBelow, 1));
+   }
+   if (headShield_) {
+      int hazards = 0, held = 0, deferred = 0, detours = 0, blocked = 0;
+      double detour = 0.0;
+      for (const CutSheetPlan &plan : cutPlans_) {
+         hazards += static_cast<int> (plan.hazards.size ());
+         held += plan.shieldHeld;
+         deferred += plan.shieldDeferred;
+         detours += plan.shieldDetours;
+         blocked += plan.shieldBlocked;
+         detour += plan.shieldDetour;
+      }
+      if (hazards + held == 0) {
+         lines << T ("Head shield: no piece should tip (slats %1 mm apart)").arg (number (params.slatPitch, 0));
+      } else {
+         QStringList what;
+         if (held > 0) {
+            what << T ("%1 held with micro-joints").arg (held);
+         }
+         if (deferred > 0) {
+            what << T ("%1 cut after their neighbours").arg (deferred);
+         }
+         if (detours > 0) {
+            what << T ("%1 travel moves round them (+%2 m)").arg (detours).arg (number (detour / 1000.0, 2));
+         }
+         lines << T ("Head shield: %1 pieces may tip").arg (hazards + held) + (what.isEmpty () ? QString () : QStringLiteral (" · ") + what.join (QStringLiteral (" · ")));
+         if (blocked > 0) {
+            lines << T ("<span style='color:%1'>Head shield: %2 moves have no way round and pass over a piece that may be up</span>")
+                        .arg (Theme::colors ().warning.name ())
+                        .arg (blocked);
+         }
+      }
    }
    if (skeleton_) {
       int pieces = 0;
@@ -3975,6 +4026,15 @@ std::vector<MachineResult> MainWindow::compareMachines () const
       p.entryOnEdges = r.current ? p.entryOnEdges : job.entryOnEdges;
       p.leadArc = r.current ? p.leadArc : job.leadArc;
       p.leadOut = r.current ? p.leadOut : job.leadOut;
+      // The table and the shield are the job's: the same pieces tip whatever the machine.
+      p.headShield = job.headShield;
+      p.slatPitch = job.slatPitch;
+      p.slatsAlongX = job.slatsAlongX;
+      p.shieldClearance = job.shieldClearance;
+      p.shieldRange = job.shieldRange;
+      p.shieldJoints = job.shieldJoints;
+      p.shieldRisk = job.shieldRisk;
+      p.shieldMinSize = job.shieldMinSize;
       p.leadIn = std::max (0.0, std::min (p.leadIn, spacing_->value ()));
       r.machine.params = p;
       // Changing sheets takes the same whatever the machine: the job's own value for all.
@@ -3992,6 +4052,28 @@ std::vector<MachineResult> MainWindow::compareMachines () const
       out.push_back (std::move (r));
    }
    return out;
+}
+
+void MainWindow::setHeadShield (bool on)
+{
+   headShield_ = on;
+   if (shieldAction_) {
+      shieldAction_->setChecked (on);
+   }
+   updateCutPanel ();
+   updateWindowTitle ();
+}
+
+void MainWindow::showShieldSettings ()
+{
+   ShieldDialog dialog (machine_.params, headShield_, parts_, this);
+   if (dialog.exec () != QDialog::Accepted) {
+      return;
+   }
+   MachineProfile m = machine_;
+   m.params = dialog.params (m.params);
+   setMachine (m); // the slats belong to the machine
+   setHeadShield (dialog.isOn ());
 }
 
 void MainWindow::setCommonLine (bool on)
@@ -5180,7 +5262,7 @@ void MainWindow::arrangeMenus ()
          orders->actions ()[i]->setChecked (true);
       }
    });
-   add (cut, {nullptr, remnantAction_, markAction_, markBendsAction_, commonAction_, skeletonAction_});
+   add (cut, {nullptr, remnantAction_, markAction_, markBendsAction_, commonAction_, skeletonAction_, nullptr, shieldAction_, shieldSettingsAction_});
    // The size of the skeleton pieces: in the Cut menu and on the right click of its chip.
    QMenu *pieces = cut->addMenu (T ("S&keleton pieces"));
    auto *sizes = new QActionGroup (pieces);
@@ -5233,7 +5315,8 @@ void MainWindow::arrangeMenus ()
 
    // The chips of the Cut block follow the actions, both ways.
    const std::pair<QToolButton *, QAction *> pairs[] = {{routeChip_, routeAction_},     {remnantChip_, remnantAction_}, {markChip_, markAction_},
-                                                        {bendChip_, markBendsAction_}, {commonChip_, commonAction_}, {skeletonChip_, skeletonAction_}};
+                                                        {bendChip_, markBendsAction_}, {commonChip_, commonAction_}, {skeletonChip_, skeletonAction_},
+                                                        {shieldChip_, shieldAction_}};
    for (const auto &[chip, action] : pairs) {
       chip->setChecked (action->isChecked ());
       chip->setToolTip (action->toolTip () + (action->shortcut ().isEmpty () ? QString () : QStringLiteral (" (%1)").arg (action->shortcut ().toString (QKeySequence::NativeText))));
@@ -5598,6 +5681,7 @@ ProjectData MainWindow::projectData () const
    d.mark = mark_;
    d.cutOrder = cutOrder ();
    d.commonLine = commonLine_;
+   d.headShield = headShield_;
    d.job = jobInfo_;
    return d;
 }
@@ -5817,6 +5901,10 @@ bool MainWindow::loadProject (const QString &path, bool recovered)
    commonLine_ = d.commonLine;
    if (commonAction_) {
       commonAction_->setChecked (commonLine_);
+   }
+   headShield_ = d.headShield;
+   if (shieldAction_) {
+      shieldAction_->setChecked (headShield_);
    }
    setManualMode (d.manual);
    view_->refresh (true);

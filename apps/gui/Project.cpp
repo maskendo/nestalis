@@ -211,6 +211,7 @@ QByteArray toJson (const ProjectData &d)
    view[QStringLiteral ("grabado")] = d.mark;
    view[QStringLiteral ("ordenCorte")] = d.cutOrder;
    view[QStringLiteral ("lineaComun")] = d.commonLine;
+   view[QStringLiteral ("escudoCabezal")] = d.headShield;
    root[QStringLiteral ("vista")] = view;
    return QJsonDocument (root).toJson (QJsonDocument::Indented);
 }
@@ -346,6 +347,7 @@ bool fromJson (const QByteArray &json, ProjectData &d, QString *error)
    out.remnant = root.value (QStringLiteral ("vista")).toObject ().value (QStringLiteral ("retal")).toBool (false);
    out.skeleton = std::clamp (root.value (QStringLiteral ("vista")).toObject ().value (QStringLiteral ("esqueleto")).toDouble (0.0), 0.0, 5000.0);
    out.commonLine = root.value (QStringLiteral ("vista")).toObject ().value (QStringLiteral ("lineaComun")).toBool (false);
+   out.headShield = root.value (QStringLiteral ("vista")).toObject ().value (QStringLiteral ("escudoCabezal")).toBool (false);
    out.cutOrder = root.value (QStringLiteral ("vista")).toObject ().value (QStringLiteral ("ordenCorte")).toInt (0);
    out.mark = root.value (QStringLiteral ("vista")).toObject ().value (QStringLiteral ("grabado")).toBool (false);
    d = std::move (out);

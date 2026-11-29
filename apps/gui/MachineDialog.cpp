@@ -96,7 +96,9 @@ bool sameParams (const nestalis::CutParams &p, const nestalis::CutParams &q)
 {
    return p.feed == q.feed && p.rapid == q.rapid && p.pierceSeconds == q.pierceSeconds && p.leadIn == q.leadIn && p.costPerHour == q.costPerHour
           && p.kerf == q.kerf && p.tabs == q.tabs && p.tabWidth == q.tabWidth && p.tabMinSize == q.tabMinSize
-          && p.markHolesBelow == q.markHolesBelow && p.overcut == q.overcut && p.entryOnEdges == q.entryOnEdges && p.leadArc == q.leadArc && p.leadOut == q.leadOut;
+          && p.markHolesBelow == q.markHolesBelow && p.overcut == q.overcut && p.entryOnEdges == q.entryOnEdges && p.leadArc == q.leadArc && p.leadOut == q.leadOut
+          && p.slatPitch == q.slatPitch && p.slatsAlongX == q.slatsAlongX && p.shieldClearance == q.shieldClearance && p.shieldRange == q.shieldRange
+          && p.shieldJoints == q.shieldJoints && p.shieldRisk == q.shieldRisk && p.shieldMinSize == q.shieldMinSize;
 }
 } // namespace
 
@@ -182,6 +184,13 @@ MachineProfile MachineDialog::load ()
    m.params.entryOnEdges = s.value (QStringLiteral ("entryOnEdges"), m.params.entryOnEdges).toBool ();
    m.params.leadArc = s.value (QStringLiteral ("leadArc"), m.params.leadArc).toBool ();
    m.params.leadOut = get ("leadOut", m.params.leadOut);
+   m.params.slatPitch = get ("slatPitch", m.params.slatPitch);
+   m.params.slatsAlongX = s.value (QStringLiteral ("slatsAlongX"), m.params.slatsAlongX).toBool ();
+   m.params.shieldClearance = get ("shieldClearance", m.params.shieldClearance);
+   m.params.shieldRange = get ("shieldRange", m.params.shieldRange);
+   m.params.shieldJoints = s.value (QStringLiteral ("shieldJoints"), m.params.shieldJoints).toInt ();
+   m.params.shieldRisk = get ("shieldRisk", m.params.shieldRisk);
+   m.params.shieldMinSize = get ("shieldMinSize", m.params.shieldMinSize);
    m.post = s.value (QStringLiteral ("post"), m.post).toString ();
    m.folder = s.value (QStringLiteral ("folder"), m.folder).toString ();
    m.names = s.value (QStringLiteral ("names"), m.names).toString ();
@@ -214,6 +223,13 @@ void MachineDialog::save (const MachineProfile &m)
    s.setValue (QStringLiteral ("entryOnEdges"), m.params.entryOnEdges);
    s.setValue (QStringLiteral ("leadArc"), m.params.leadArc);
    s.setValue (QStringLiteral ("leadOut"), m.params.leadOut);
+   s.setValue (QStringLiteral ("slatPitch"), m.params.slatPitch);
+   s.setValue (QStringLiteral ("slatsAlongX"), m.params.slatsAlongX);
+   s.setValue (QStringLiteral ("shieldClearance"), m.params.shieldClearance);
+   s.setValue (QStringLiteral ("shieldRange"), m.params.shieldRange);
+   s.setValue (QStringLiteral ("shieldJoints"), m.params.shieldJoints);
+   s.setValue (QStringLiteral ("shieldRisk"), m.params.shieldRisk);
+   s.setValue (QStringLiteral ("shieldMinSize"), m.params.shieldMinSize);
    s.setValue (QStringLiteral ("post"), m.post);
    s.setValue (QStringLiteral ("folder"), m.folder);
    s.setValue (QStringLiteral ("names"), m.names);
@@ -243,7 +259,14 @@ QJsonObject MachineDialog::toJson (const MachineProfile &m)
    machine[QStringLiteral ("sobrecorte")] = p.overcut;
    machine[QStringLiteral ("entrarPorArista")] = p.entryOnEdges;
    machine[QStringLiteral ("entradaEnArco")] = p.leadArc;
-   machine[QStringLiteral ("salida")] = p.leadOut;
+   machine[QStringLiteral ("longitudSalida")] = p.leadOut;
+   machine[QStringLiteral ("pasoLamas")] = p.slatPitch;
+   machine[QStringLiteral ("lamasEnX")] = p.slatsAlongX;
+   machine[QStringLiteral ("escudoHolgura")] = p.shieldClearance;
+   machine[QStringLiteral ("escudoVecinas")] = p.shieldRange;
+   machine[QStringLiteral ("escudoMicrouniones")] = p.shieldJoints;
+   machine[QStringLiteral ("escudoRiesgo")] = p.shieldRisk;
+   machine[QStringLiteral ("escudoMinimo")] = p.shieldMinSize;
    machine[QStringLiteral ("cambioChapa")] = p.sheetChange;
    machine[QStringLiteral ("postprocesador")] = m.post;
    QJsonObject out;
@@ -277,7 +300,14 @@ MachineProfile MachineDialog::fromJson (const QJsonObject &machine, const Machin
    p.overcut = machine.value (QStringLiteral ("sobrecorte")).toDouble (p.overcut);
    p.entryOnEdges = machine.value (QStringLiteral ("entrarPorArista")).toBool (p.entryOnEdges);
    p.leadArc = machine.value (QStringLiteral ("entradaEnArco")).toBool (p.leadArc);
-   p.leadOut = machine.value (QStringLiteral ("salida")).toDouble (p.leadOut);
+   p.leadOut = machine.value (QStringLiteral ("longitudSalida")).toDouble (p.leadOut);
+   p.slatPitch = machine.value (QStringLiteral ("pasoLamas")).toDouble (p.slatPitch);
+   p.slatsAlongX = machine.value (QStringLiteral ("lamasEnX")).toBool (p.slatsAlongX);
+   p.shieldClearance = machine.value (QStringLiteral ("escudoHolgura")).toDouble (p.shieldClearance);
+   p.shieldRange = machine.value (QStringLiteral ("escudoVecinas")).toDouble (p.shieldRange);
+   p.shieldJoints = machine.value (QStringLiteral ("escudoMicrouniones")).toInt (p.shieldJoints);
+   p.shieldRisk = machine.value (QStringLiteral ("escudoRiesgo")).toDouble (p.shieldRisk);
+   p.shieldMinSize = machine.value (QStringLiteral ("escudoMinimo")).toDouble (p.shieldMinSize);
    p.sheetChange = machine.value (QStringLiteral ("cambioChapa")).toDouble (p.sheetChange);
    m.post = machine.value (QStringLiteral ("postprocesador")).toString (QStringLiteral ("iso"));
    const QJsonObject out = machine.value (QStringLiteral ("salida")).toObject ();
@@ -354,7 +384,7 @@ QString programFileName (const MachineProfile &machine, const QHash<QString, QSt
 }
 
 MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
-   : QDialog (parent)
+   : QDialog (parent), kept_ (current.params)
 {
    setWindowTitle (T ("Cutting machine"));
    Theme::applyTitleBar (this);
@@ -784,6 +814,14 @@ MachineProfile MachineDialog::profile () const
    m.params.entryOnEdges = entryOnEdges_->isChecked ();
    m.params.leadArc = leadArc_->isChecked ();
    m.params.leadOut = leadOut_->value ();
+   // The table's slats and the head shield are set in their own dialog: kept as they were.
+   m.params.slatPitch = kept_.slatPitch;
+   m.params.slatsAlongX = kept_.slatsAlongX;
+   m.params.shieldClearance = kept_.shieldClearance;
+   m.params.shieldRange = kept_.shieldRange;
+   m.params.shieldJoints = kept_.shieldJoints;
+   m.params.shieldRisk = kept_.shieldRisk;
+   m.params.shieldMinSize = kept_.shieldMinSize;
    m.post = post_->currentData ().toString ();
    m.folder = folder_->text ().trimmed ();
    m.names = names_->text ().trimmed ().isEmpty () || names_->text ().trimmed () == T ("{job}") ? QStringLiteral ("{job}") : names_->text ().trimmed ();

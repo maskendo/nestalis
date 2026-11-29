@@ -2,6 +2,7 @@
 #include "nestalis/PostProcessor.hpp"
 
 #include "nestalis/Config.hpp"
+#include "nestalis/HeadShield.hpp"
 
 #include "clipper2/clipper.h"
 
@@ -386,6 +387,58 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
       }
    }
 
+   // ---- head shield: which pieces may tip once free, and which contours to cut before them
+   const bool shield = params.headShield && params.slatPitch > 0.0;
+   std::vector<double> tip (n, 0.0);
+   std::vector<char> risky (n, 0);
+   std::vector<std::vector<int>> watchers (n); // the risky loops that wait for this one
+   std::vector<int> waiting (n, 0); // loops near a risky one, still to cut
+   std::vector<char> deferred (n, 0);
+   TravelShield guard (params.shieldClearance);
+   if (shield) {
+      std::unordered_map<int, std::vector<size_t>> holesOf;
+      for (size_t i = 0; i < n; ++i) {
+         if (loops[i].hole >= 0) {
+            holesOf[loops[i].item].push_back (i);
+         }
+      }
+      for (size_t i = 0; i < n; ++i) {
+         const Loop &l = loops[i];
+         if (std::max (l.maxX - l.minX, l.maxY - l.minY) < params.shieldMinSize) {
+            continue; // too small to hurt the head
+         }
+         // A part rests on its material (outline less holes); a slug on all of itself.
+         std::vector<std::vector<CutPoint>> rings {l.ring};
+         if (l.hole < 0) {
+            for (size_t h : holesOf[l.item]) {
+               rings.push_back (loops[h].ring);
+            }
+         }
+         tip[i] = tipRisk (rings, params.slatPitch, params.slatsAlongX).tip;
+         risky[i] = tip[i] >= params.shieldRisk ? 1 : 0;
+      }
+      // The contours near a risky piece are cut before it is freed: afterwards nothing has to
+      // be cut next to it. (Its own holes come before it and its outline after it anyway.)
+      for (size_t i = 0; i < n; ++i) {
+         if (!risky[i]) {
+            continue;
+         }
+         const Loop &a = loops[i];
+         for (size_t j = 0; j < n; ++j) {
+            const Loop &b = loops[j];
+            if (i == j || (a.item == b.item && (a.hole < 0 || b.hole < 0))) {
+               continue;
+            }
+            const double dx = std::max ({b.minX - a.maxX, a.minX - b.maxX, 0.0});
+            const double dy = std::max ({b.minY - a.maxY, a.minY - b.maxY, 0.0});
+            if (std::hypot (dx, dy) <= params.shieldRange) {
+               watchers[j].push_back (static_cast<int> (i));
+               ++waiting[i];
+            }
+         }
+      }
+   }
+
    // Nearest available loop next.
    std::vector<char> done (n, 0);
    CutPoint head = start;
@@ -434,11 +487,23 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
       size_t best = n;
       size_t bestVertex = 0;
       double bestDist = std::numeric_limits<double>::max ();
+      // A risky piece waits for its neighbours, unless nothing else can go.
+      bool someFree = false;
+      for (size_t i = 0; shield && i < n && !someFree; ++i) {
+         someFree = !done[i] && blocked[i] == 0 && !(risky[i] && waiting[i] > 0);
+      }
+      auto waits = [&] (size_t i) {
+         if (someFree && risky[i] && waiting[i] > 0) {
+            deferred[i] = 1;
+            return true;
+         }
+         return false;
+      };
       if (params.order != CutOrder::Nearest) {
          // Pick the loop by its score, then enter it at its vertex nearest the head.
          double bestScore = std::numeric_limits<double>::max ();
          for (size_t i = 0; i < n; ++i) {
-            if (done[i] || blocked[i] > 0) {
+            if (done[i] || blocked[i] > 0 || waits (i)) {
                continue;
             }
             const double travel = boxDistance (head, loops[i]);
@@ -478,7 +543,7 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
          }
       } else {
          for (size_t i = 0; i < n; ++i) {
-            if (done[i] || blocked[i] > 0 || boxDistance (head, loops[i]) >= bestDist) {
+            if (done[i] || blocked[i] > 0 || waits (i) || boxDistance (head, loops[i]) >= bestDist) {
                continue;
             }
             for (size_t k = 0; k < loops[i].ring.size (); ++k) {
@@ -509,6 +574,9 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
       for (int o : outerOf[best]) {
          --blocked[static_cast<size_t> (o)];
       }
+      for (int w : watchers[best]) {
+         --waiting[static_cast<size_t> (w)];
+      }
 
       CutContour c;
       c.item = l.item;
@@ -534,16 +602,24 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
       c.cutting.assign (c.path.size (), 1);
       // Micro-joints: evenly round the outline, the first half a step after the entry point.
       const bool big = std::max (l.maxX - l.minX, l.maxY - l.minY) >= params.tabMinSize;
-      if (l.hole < 0 && params.tabs > 0 && params.tabWidth > 0.0 && big) {
+      int tabsHere = (l.hole < 0 && params.tabs > 0 && params.tabWidth > 0.0 && big) ? params.tabs : 0;
+      const bool heldAnyway = tabsHere > 0;
+      if (shield && risky[best] && l.hole < 0 && tabsHere == 0 && params.shieldJoints > 0 && params.tabWidth > 0.0) {
+         tabsHere = params.shieldJoints; // it would tip: hold it, opposite the entry
+         ++plan.shieldHeld;
+      }
+      c.tipRisk = tip[best];
+      c.hazard = shield && risky[best] && tabsHere == 0 && !heldAnyway;
+      if (tabsHere > 0) {
          const size_t first = c.path.size () - l.ring.size () - 1; // index of the entry point
          double perimeter = 0.0;
          for (size_t k = first + 1; k < c.path.size (); ++k) {
             perimeter += dist (c.path[k - 1], c.path[k]);
          }
-         const double width = std::min (params.tabWidth, perimeter / (4.0 * params.tabs));
+         const double width = std::min (params.tabWidth, perimeter / (4.0 * tabsHere));
          std::vector<std::pair<double, double>> gaps; // along the contour, from the entry point
-         for (int t = 0; t < params.tabs; ++t) {
-            const double centre = perimeter * (t + 0.5) / params.tabs;
+         for (int t = 0; t < tabsHere; ++t) {
+            const double centre = perimeter * (t + 0.5) / tabsHere;
             gaps.emplace_back (centre - width / 2.0, centre + width / 2.0);
          }
          std::vector<CutPoint> path (c.path.begin (), c.path.begin () + static_cast<std::ptrdiff_t> (first) + 1);
@@ -579,7 +655,7 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
          }
          c.path = std::move (path);
          c.cutting = std::move (on);
-         c.tabs = params.tabs;
+         c.tabs = tabsHere;
       }
       if (params.overcut > 0.0) {
          // Past the entry point along the contour, as far as asked (never more than a quarter of it).
@@ -705,9 +781,31 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
 
       const int index = static_cast<int> (plan.contours.size ());
       const CutPoint pierce = c.path.front ();
-      const double travel = dist (head, pierce);
-      if (travel > 1e-9) {
-         addStep (CutStep::Rapid, head, pierce, travel * rapidPerMm, index);
+      double travel = 0.0;
+      {
+         // Round the pieces that may be up (head shield), else straight.
+         std::vector<CutPoint> via;
+         if (shield) {
+            bool stuck = false;
+            via = guard.route (head, pierce, &stuck);
+            plan.shieldBlocked += stuck ? 1 : 0;
+            plan.shieldDetours += via.empty () ? 0 : 1;
+         }
+         CutPoint from = head;
+         via.push_back (pierce);
+         for (const CutPoint &p : via) {
+            const double d = dist (from, p);
+            if (d > 1e-9) {
+               addStep (CutStep::Rapid, from, p, d * rapidPerMm, index);
+            }
+            travel += d;
+            from = p;
+         }
+         via.pop_back ();
+         if (shield) {
+            plan.shieldDetour += travel - dist (head, pierce);
+         }
+         c.approach = std::move (via);
       }
       addStep (CutStep::Pierce, pierce, pierce, params.pierceSeconds, index);
       for (size_t k = 1; k < c.path.size (); ++k) {
@@ -723,7 +821,14 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
       plan.cutLength += c.length;
       ++plan.pierces;
       head = c.path.back ();
+      if (c.hazard) {
+         guard.add (l.ring); // from now on the head goes round it
+         plan.hazards.push_back (guard.cores ().back ());
+      }
       plan.contours.push_back (std::move (c));
+   }
+   for (size_t i = 0; i < n; ++i) {
+      plan.shieldDeferred += deferred[i] ? 1 : 0;
    }
    const double home = dist (head, start);
    if (home > 1e-9) {
@@ -960,15 +1065,41 @@ void CutPlanner::appendLine (CutSheetPlan &plan, CutPoint a, CutPoint b, const C
       plan.steps.push_back (CutStep {kind, from, to, t, t + seconds, contour});
       t += seconds;
    };
-   const double travel = dist (head, a);
-   if (travel > 1e-9) {
-      addStep (CutStep::Rapid, head, a, travel * rapidPerMm, index);
+   // Round the pieces that may be up (head shield), else straight.
+   std::vector<CutPoint> via;
+   if (params.headShield && !plan.hazards.empty ()) {
+      TravelShield guard (params.shieldClearance);
+      for (const auto &h : plan.hazards) {
+         guard.addCore (h);
+      }
+      bool stuck = false;
+      via = guard.route (head, a, &stuck);
+      plan.shieldBlocked += stuck ? 1 : 0;
+      plan.shieldDetours += via.empty () ? 0 : 1;
+   }
+   {
+      CutPoint from = head;
+      double travel = 0.0;
+      via.push_back (a);
+      for (const CutPoint &p : via) {
+         const double d = dist (from, p);
+         if (d > 1e-9) {
+            addStep (CutStep::Rapid, from, p, d * rapidPerMm, index);
+         }
+         travel += d;
+         from = p;
+      }
+      via.pop_back ();
+      if (params.headShield) {
+         plan.shieldDetour += travel - dist (head, a);
+      }
       plan.rapidLength += travel;
    }
    addStep (CutStep::Pierce, a, a, params.pierceSeconds, index);
    const double length = dist (a, b);
    addStep (CutStep::Cut, a, b, length * cutPerMm, index);
    CutContour c;
+   c.approach = via;
    c.item = item;
    c.path = {a, b};
    c.cutting = {0, 1};

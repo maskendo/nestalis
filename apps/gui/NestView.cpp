@@ -378,6 +378,28 @@ void NestView::drawCutOverlay ()
                }
             }
          }
+         // Head shield: the pieces that may tip once cut, the head keeps round them.
+         if (!plans_[s].hazards.empty ()) {
+            QPainterPath hazards;
+            for (const auto &h : plans_[s].hazards) {
+               QPolygonF poly;
+               for (const CutPoint &p : h) {
+                  poly << QPointF (p.x, p.y);
+               }
+               hazards.addPolygon (poly);
+               hazards.closeSubpath ();
+            }
+            QColor fill = c.warning;
+            fill.setAlpha (38);
+            QPen hazardPen (c.warning, 1.0, Qt::DotLine);
+            hazardPen.setCosmetic (true);
+            auto *hazardItem = scene_->addPath (hazards, hazardPen, fill);
+            hazardItem->setPos (origin);
+            hazardItem->setZValue (8);
+            hazardItem->setAcceptedMouseButtons (Qt::NoButton);
+            hazardItem->setToolTip (I18n::text ("Head shield: pieces that may tip once cut; the head goes round them"));
+            overlay_.push_back (hazardItem);
+         }
          QPainterPath marks;
          for (const auto &stroke : plans_[s].marks) {
             for (size_t k = 0; k < stroke.size (); ++k) {

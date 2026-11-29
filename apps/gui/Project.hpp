@@ -47,6 +47,7 @@ struct ProjectData {
    bool mark {false}; ///< part numbers engraved
    int cutOrder {0}; ///< nestalis::CutOrder
    bool commonLine {false};
+   bool headShield {false}; ///< keep the head away from pieces that may tip
    bool layoutLost {false}; ///< the placement was damaged: only the list of parts could be read
    JobInfo job;
 };

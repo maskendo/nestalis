@@ -198,6 +198,20 @@ bool writePdf (const QString &path, const Input &in)
       if (cp.overcut > 0.0) {
          facts.push_back ({T ("Overcut"), T ("%1 mm when closing each contour").arg (num (cp.overcut, 1))});
       }
+      if (cp.headShield) {
+         int pieces = 0, held = 0, detours = 0;
+         for (const CutSheetPlan &plan : plans) {
+            pieces += static_cast<int> (plan.hazards.size ()) + plan.shieldHeld;
+            held += plan.shieldHeld;
+            detours += plan.shieldDetours;
+         }
+         facts.push_back ({T ("Head shield"), T ("%1 pieces may tip on slats %2 mm apart: %3 held with micro-joints, the head goes round "
+                                                 "the rest (%4 moves). Take out any piece standing up before going on.")
+                                                 .arg (pieces)
+                                                 .arg (num (cp.slatPitch, 0))
+                                                 .arg (held)
+                                                 .arg (detours)});
+      }
       if (cp.leadOut > 0.0) {
          facts.push_back ({T ("Lead-out"), (cp.leadArc ? T ("%1 mm, an arc into the scrap") : T ("%1 mm into the scrap")).arg (num (cp.leadOut, 1))});
       }

@@ -90,6 +90,7 @@ private:
    QDoubleSpinBox *leadOut_ {nullptr}; ///< away into the scrap before the beam goes off
    class QCheckBox *entryOnEdges_ {nullptr}; ///< enter in the middle of a side, never at a corner
    class QCheckBox *leadArc_ {nullptr}; ///< lead-in as a tangent arc
+   nestalis::CutParams kept_; ///< what this dialog does not show (the slats, the head shield)
    QDoubleSpinBox *sheetChange_ {nullptr}; ///< minutes
    QDoubleSpinBox *tabWidth_ {nullptr};
    QDoubleSpinBox *tabMin_ {nullptr};

@@ -64,6 +64,8 @@ add_executable(nestalis_gui WIN32
   PartInfo.cpp
   PartCheckDialog.hpp
   PartCheckDialog.cpp
+  ShieldDialog.hpp
+  ShieldDialog.cpp
   PostDialog.hpp
   PostDialog.cpp
   ProgramViewer.cpp

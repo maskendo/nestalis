@@ -98,6 +98,7 @@ set(NESTALIS_PUBLIC_HEADERS
   include/nestalis/io/DxfParser.hpp
   include/nestalis/io/DxfReader.hpp
   include/nestalis/PartCheck.hpp
+  include/nestalis/HeadShield.hpp
   include/nestalis/io/DxfImport.hpp
   #include/nestalis/io/DxfToSvgConverter.hpp
   include/nestalis/io/GifExporter.hpp
@@ -117,6 +118,7 @@ set(NESTALIS_SOURCES
   src/CommonLine.cpp
   src/CutPlan.cpp
   src/PartCheck.cpp
+  src/HeadShield.cpp
   src/Outline.cpp
   src/PostProcessor.cpp
   src/ProgramReader.cpp

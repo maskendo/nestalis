@@ -512,6 +512,17 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
          const double a = qDegreesToRadians (90.0 + 60.0 * k);
          p.drawEllipse (QPointF (12 + 7 * std::cos (a), 12 - 7 * std::sin (a)), 2.1, 2.1);
       }
+   } else if (name == QLatin1String ("shield")) {
+      // A shield over the nozzle of the head.
+      QPainterPath shield;
+      shield.moveTo (12, 2.5);
+      shield.lineTo (20, 5.5);
+      shield.cubicTo (20, 12.5, 17, 18, 12, 21.5);
+      shield.cubicTo (7, 18, 4, 12.5, 4, 5.5);
+      shield.closeSubpath ();
+      p.drawPath (shield);
+      poly ({{9, 8}, {15, 8}, {13.5, 13}, {10.5, 13}}, true);
+      line (12, 13, 12, 16.5);
    } else if (name == QLatin1String ("check")) {
       // A shield with a tick: the parts looked over.
       QPainterPath shield;
