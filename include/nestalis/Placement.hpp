@@ -46,19 +46,21 @@ struct NESTALIS_API Placement {
     * @param innerFit  Region returned by innerFitBox() (may be degenerate).
     * @param forbidden Outer NFPs of the part against every part already placed, already
     *                  translated to the position of each placed part.
+    * @param united    @p forbidden already is the output of unite() (saves merging it again).
     * @return Distinct candidate translations (corner-like positions: sheet corners, contact
     *         points with placed parts). Empty if there is no room left.
     */
-   static std::vector<Point> candidatePositions (const Box &innerFit, const std::vector<Polygon> &forbidden);
+   static std::vector<Point> candidatePositions (const Box &innerFit, const std::vector<Polygon> &forbidden, bool united = false);
 
    /**
     * @brief Candidate positions inside a general (polygonal) inner-fit region.
     *
     * @param innerFit  Regions returned by NfpEngine::innerNfp().
     * @param forbidden Same as in the Box overload.
+    * @param united    Same as in the Box overload.
     */
    static std::vector<Point> candidatePositions (const std::vector<Polygon> &innerFit,
-                                                 const std::vector<Polygon> &forbidden);
+                                                 const std::vector<Polygon> &forbidden, bool united = false);
 
    /**
     * @brief Union of a set of regions, as disjoint polygons (outer ring + holes).

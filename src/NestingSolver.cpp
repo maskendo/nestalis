@@ -52,7 +52,9 @@ namespace
 
    /// Union of the NFPs of one (part, rotation) against everything placed so far on a sheet.
    struct Forbidden {
-      std::vector<Polygon> regions;
+      /// Shared and never changed once made (an update makes a new one), so that copying a sheet
+      /// (see FillMarks) costs next to nothing.
+      std::shared_ptr<const std::vector<Polygon>> regions;
       size_t included {0}; ///< How many placed parts are already merged in.
    };
 
@@ -64,10 +66,21 @@ namespace
       /// (the others not tried). A sheet only ever gets fuller, so every later copy of that part
       /// can skip this sheet straight away.
       std::vector<char> full;
-      std::map<std::pair<int, int>, Forbidden> forbidden;
-      std::vector<Clipper2Lib::Paths64> geom; ///< Shapes of the placed parts, at their positions.
+      /// Per (part, rotation), at part * rotations + rotation (empty until the first placement).
+      std::vector<Forbidden> forbidden;
+      /// Shapes of the placed parts, at their positions (shared, as `Forbidden::regions`).
+      std::vector<std::shared_ptr<const Clipper2Lib::Paths64>> geom;
       std::vector<Box> geomBox; ///< Their bounding boxes.
    };
+
+   /**
+    * Copies of a sheet part way through fillSheet(): (position in the order, the sheet before the
+    * copy at that position was tried). A trial of the search differs from the current fill only
+    * from some position on, and fillSheet() is deterministic, so the trial can start from the
+    * last copy before that position instead of placing everything before it again. Same result,
+    * found sooner.
+    */
+   using FillMarks = std::vector<std::pair<int, std::shared_ptr<const Sheet>>>;
 
    /// Several sheets plus the copies that found no room.
    struct Layout {
@@ -84,8 +97,9 @@ namespace
 
    /// Width of the band used to measure how much of a part's outline touches its neighbours.
    const i64 kContactBand = Config::SCALE * 3 / 2;
-   /// Candidate positions (best by gravity) compared by contact.
-   const size_t kContactCandidates = 4;
+   /// Candidate positions (best by gravity) compared by contact. (16 rather than 4: on the
+   /// benchmark jobs the sheets come out fuller, from the first layout on; more add nothing.)
+   const size_t kContactCandidates = 16;
    /// Millimetres of contact worth one millimetre further to the right.
    const double kContactWeight = 0.5;
    /**
@@ -439,6 +453,7 @@ namespace
          }
          if (sheet.full.empty ()) {
             sheet.full.assign (parts_.size (), 0);
+            sheet.forbidden.resize (parts_.size () * angles_.size ());
          }
          tilts = tilts || onlyTilted_[static_cast<size_t> (part)] != 0; // square would never do
          char &full = sheet.full[static_cast<size_t> (part)];
@@ -464,7 +479,7 @@ namespace
          }
          sheet.placed.push_back (Placed {part, best.rot, best.pos.x, best.pos.y, c});
          const Variant &v = variants_[static_cast<size_t> (part)][static_cast<size_t> (best.rot)];
-         sheet.geom.push_back (Clipper2Lib::TranslatePaths (v.solid, best.pos.x, best.pos.y));
+         sheet.geom.push_back (std::make_shared<const Clipper2Lib::Paths64> (Clipper2Lib::TranslatePaths (v.solid, best.pos.x, best.pos.y)));
          sheet.geomBox.push_back (boxOf (part, best.rot, best.pos.x, best.pos.y));
          sheet.usedMaxX = best.used;
          sheet.area += partArea_[static_cast<size_t> (part)];
@@ -525,15 +540,37 @@ namespace
        * @param abort  Polled after each placement; return true to give up (the sheet is then
        *               incomplete and the result must not be used).
        * @param aborted Set to true if `abort` stopped the fill.
+       * @param from   Marks of a fill that matches this one up to position `same` (exclusive):
+       *               the fill starts from the last of them at or before `same`. May be null.
+       * @param marks  If not null, receives marks of this fill every `every` positions.
        */
       Sheet fillSheet (const std::vector<int> &copies, const std::vector<int> &order, const std::vector<int> &rot, bool tilts,
-                       const std::function<bool ()> &abort, bool *aborted = nullptr) const
+                       const std::function<bool ()> &abort, bool *aborted = nullptr, const FillMarks *from = nullptr,
+                       int same = 0, FillMarks *marks = nullptr, int every = 1) const
       {
          Sheet sheet;
          if (aborted) {
             *aborted = false;
          }
-         for (int i : order) {
+         int start = 0;
+         if (from) {
+            for (const auto &m : *from) {
+               if (m.first > same) {
+                  break;
+               }
+               start = m.first;
+               sheet = *m.second;
+               if (marks) {
+                  marks->push_back (m);
+               }
+            }
+         }
+         const int n = static_cast<int> (order.size ());
+         for (int p = start; p < n; ++p) {
+            if (marks && p % every == 0 && (p > start || marks->empty ())) {
+               marks->emplace_back (p, std::make_shared<const Sheet> (sheet));
+            }
+            const int i = order[static_cast<size_t> (p)];
             const int pinned = rot.empty () ? -1 : rot[static_cast<size_t> (i)];
             if (placeOn (sheet, copies[static_cast<size_t> (i)], pinned, tilts) && abort && abort ()) {
                if (aborted) {
@@ -627,10 +664,11 @@ namespace
          const int part = copy (c).part;
          if (sheet.full.empty ()) {
             sheet.full.assign (parts_.size (), 0);
+            sheet.forbidden.resize (parts_.size () * angles_.size ());
          }
          sheet.placed.push_back (Placed {part, rot, tx, ty, c});
          const Variant &v = variants_[static_cast<size_t> (part)][static_cast<size_t> (rot)];
-         sheet.geom.push_back (Clipper2Lib::TranslatePaths (v.solid, tx, ty));
+         sheet.geom.push_back (std::make_shared<const Clipper2Lib::Paths64> (Clipper2Lib::TranslatePaths (v.solid, tx, ty)));
          sheet.geomBox.push_back (boxOf (part, rot, tx, ty));
          sheet.usedMaxX = std::max (sheet.usedMaxX, tx + v.bounds.max_x);
          sheet.area += partArea_[static_cast<size_t> (part)];
@@ -659,7 +697,7 @@ namespace
          for (size_t i = 0; i < sheet.geom.size (); ++i) {
             const Box &b = sheet.geomBox[i];
             if (b.max_x >= hb.min_x && b.min_x <= hb.max_x && b.max_y >= hb.min_y && b.min_y <= hb.max_y) {
-               near.insert (near.end (), sheet.geom[i].begin (), sheet.geom[i].end ());
+               near.insert (near.end (), sheet.geom[i]->begin (), sheet.geom[i]->end ());
             }
          }
          double band = 0.0;
@@ -751,21 +789,22 @@ namespace
             }
 
             // Bring the merged forbidden region of this (part, rotation) up to date.
-            Forbidden &forb = sheet.forbidden[std::make_pair (part, k)];
-            if (forb.included < sheet.placed.size ()) {
+            Forbidden &forb = sheet.forbidden[static_cast<size_t> (part * nRot + k)];
+            if (forb.included < sheet.placed.size () || !forb.regions) {
                prefetch (part, k, sheet.placed, forb.included);
+               std::vector<Polygon> regions = forb.regions ? *forb.regions : std::vector<Polygon> {};
                for (size_t i = forb.included; i < sheet.placed.size (); ++i) {
                   const Placed &q = sheet.placed[i];
                   for (const Polygon &p : *nfp (part, k, q.part, q.rot)) {
-                     forb.regions.push_back (Geometry::translatePoly (p, q.tx, q.ty));
+                     regions.push_back (Geometry::translatePoly (p, q.tx, q.ty));
                   }
                }
-               forb.regions = Placement::unite (forb.regions);
+               forb.regions = std::make_shared<const std::vector<Polygon>> (Placement::unite (regions));
                forb.included = sheet.placed.size ();
             }
 
-            const std::vector<Point> pts = fit.box ? Placement::candidatePositions (*fit.box, forb.regions)
-                                                   : Placement::candidatePositions (fit.regions, forb.regions);
+            const std::vector<Point> pts = fit.box ? Placement::candidatePositions (*fit.box, *forb.regions, true)
+                                                   : Placement::candidatePositions (fit.regions, *forb.regions, true);
             for (const Point &c : pts) {
                cands.push_back (Cand {c.x + v.centroid.x, c.y + v.centroid.y, k, c, std::max (sheet.usedMaxX, c.x + v.bounds.max_x)});
             }
@@ -1165,9 +1204,17 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
          }
          return -value + 1e-6 * used;
       };
-      // Evaluates a batch; also records which copies each fill took (by index into `remaining`).
-      auto evalBatch = [&] (std::vector<Individual> &inds, std::vector<std::vector<char>> &took) {
+      // Marks of the current fill (see FillMarks), about every `every` copies of the order: 24 a
+      // fill, fewer when there are so many parts and turns that each mark is big.
+      FillMarks currentMarks;
+      const Individual *currentInd = nullptr;
+      const int marksPerFill = std::clamp (48000 / std::max (1, static_cast<int> (parts.size ()) * ga.rotations), 4, 24);
+      const int every = std::max (1, n / marksPerFill);
+      // Evaluates a batch; also records which copies each fill took (by index into `remaining`),
+      // and its marks. A trial starts from the marks of the current fill where they agree.
+      auto evalBatch = [&] (std::vector<Individual> &inds, std::vector<std::vector<char>> &took, std::vector<FillMarks> &marks) {
          took.assign (inds.size (), std::vector<char> (static_cast<size_t> (n), 0));
+         marks.assign (inds.size (), {});
          const Individual *base = inds.data ();
          std::vector<int> localOf (static_cast<size_t> (total), -1);
          for (int i = 0; i < n; ++i) {
@@ -1175,7 +1222,20 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
          }
          return GaEngine::evaluate (inds, [&] (const Individual &ind) -> double {
             bool aborted = false;
-            const Sheet sh = nester.fillSheet (remaining, ind.order, ind.rotIndex, false, abortFill, &aborted);
+            int same = 0;
+            if (currentInd) {
+               const Individual &cur = *currentInd;
+               while (same < n) {
+                  const int a = ind.order[static_cast<size_t> (same)], b = cur.order[static_cast<size_t> (same)];
+                  if (a != b || ind.rotIndex[static_cast<size_t> (a)] != cur.rotIndex[static_cast<size_t> (b)]) {
+                     break;
+                  }
+                  ++same;
+               }
+            }
+            FillMarks &mine = marks[static_cast<size_t> (&ind - base)];
+            const Sheet sh = nester.fillSheet (remaining, ind.order, ind.rotIndex, false, abortFill, &aborted,
+                                               currentInd ? &currentMarks : nullptr, same, &mine, every);
             auto &flags = took[static_cast<size_t> (&ind - base)];
             for (const Placed &q : sh.placed) {
                flags[static_cast<size_t> (localOf[static_cast<size_t> (q.copy)])] = 1;
@@ -1263,12 +1323,15 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
          return static_cast<long double> (b.max_x - b.min_x) * static_cast<long double> (b.max_y - b.min_y);
       });
       std::vector<std::vector<char>> seedTook;
-      evaluations += evalBatch (seeds, seedTook);
+      std::vector<FillMarks> seedMarks;
+      evaluations += evalBatch (seeds, seedTook, seedMarks);
       const auto seedTop = std::min_element (seeds.begin (), seeds.end (), [] (const Individual &a, const Individual &b) {
          return a.fitness < b.fitness;
       });
       Individual current = *seedTop;
       std::vector<char> currentTook = seedTook[static_cast<size_t> (seedTop - seeds.begin ())];
+      currentMarks = std::move (seedMarks[static_cast<size_t> (seedTop - seeds.begin ())]);
+      currentInd = &current;
       if (current.fitness == std::numeric_limits<double>::max ()) {
          break; // out of time before even one fill: the last reported layout stands
       }
@@ -1288,7 +1351,8 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
             mutateFill (t, currentTook);
          }
          std::vector<std::vector<char>> took;
-         evaluations += evalBatch (trials, took);
+         std::vector<FillMarks> marks;
+         evaluations += evalBatch (trials, took, marks);
          ++generation;
          if (config.onGeneration) {
             config.onGeneration (generation, evaluations);
@@ -1299,6 +1363,7 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
          if (top->fitness <= current.fitness) {
             current = *top;
             currentTook = took[static_cast<size_t> (top - trials.begin ())];
+            currentMarks = std::move (marks[static_cast<size_t> (top - trials.begin ())]);
             lastSheet = lastSheet || tookAll (currentTook);
          }
       }

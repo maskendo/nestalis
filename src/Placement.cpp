@@ -75,6 +75,22 @@ namespace
       }
    }
 
+   /// The output of Placement::unite() as regions again (it already is a union: no need to merge).
+   std::vector<Region> asRegions (const std::vector<Polygon> &united)
+   {
+      std::vector<Region> out;
+      out.reserve (united.size ());
+      for (const auto &poly : united) {
+         Region r;
+         r.outer = ringToPath (poly.outer);
+         for (const auto &h : poly.holes) {
+            r.holes.push_back (ringToPath (h));
+         }
+         out.push_back (std::move (r));
+      }
+      return out;
+   }
+
    /// Union of solid paths, as disjoint regions.
    std::vector<Region> unionRegions (const Paths64 &paths)
    {
@@ -273,12 +289,12 @@ std::optional<Box> Placement::innerFitBox (const Box &partBounds, const Box &she
    return fit;
 }
 
-std::vector<Point> Placement::candidatePositions (const Box &innerFit, const std::vector<Polygon> &forbidden)
+std::vector<Point> Placement::candidatePositions (const Box &innerFit, const std::vector<Polygon> &forbidden, bool united)
 {
    if (innerFit.min_x > innerFit.max_x || innerFit.min_y > innerFit.max_y) {
       return {};
    }
-   const std::vector<Region> forb = unionRegions (solidPaths (forbidden));
+   const std::vector<Region> forb = united ? asRegions (forbidden) : unionRegions (solidPaths (forbidden));
 
    const bool flatX = innerFit.min_x == innerFit.max_x;
    const bool flatY = innerFit.min_y == innerFit.max_y;
@@ -485,13 +501,13 @@ std::optional<Point> Placement::nearestFreePosition (const Box &innerFit, const 
 }
 
 std::vector<Point> Placement::candidatePositions (const std::vector<Polygon> &innerFit,
-                                                  const std::vector<Polygon> &forbidden)
+                                                  const std::vector<Polygon> &forbidden, bool united)
 {
    const std::vector<Region> fit = unionRegions (solidPaths (innerFit));
    if (fit.empty ()) {
       return {};
    }
-   return candidatesInRegions (fit, unionRegions (solidPaths (forbidden)));
+   return candidatesInRegions (fit, united ? asRegions (forbidden) : unionRegions (solidPaths (forbidden)));
 }
 
 } // namespace nestalis

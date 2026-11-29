@@ -211,6 +211,26 @@ TEST (Placement, DegenerateInnerFit_SegmentIsClippedByForbidden)
    EXPECT_TRUE (has (100 * S));
 }
 
+TEST (Placement, AlreadyUnitedForbiddenGivesTheSameCandidates)
+{
+   // The solver keeps the forbidden region merged and says so (saves merging it again): the
+   // candidates must be exactly those of the separate regions, with holes and an exact-fit slot.
+   Polygon a, b, c, ring1;
+   a.outer = ring ({{10, 10}, {40, 10}, {40, 30}, {10, 30}});
+   b.outer = ring ({{40, 10}, {70, 10}, {70, 25}, {40, 25}}); // shares an edge with a
+   c.outer = ring ({{20, 35}, {50, 35}, {35, 48}});
+   ring1.outer = ring ({{60, 30}, {95, 30}, {95, 49}, {60, 49}});
+   ring1.holes.push_back (ring ({{70, 35}, {85, 35}, {85, 44}, {70, 44}}));
+   const std::vector<Polygon> forb {a, b, c, ring1};
+   const Box fit {0, 0, 100 * S, 50 * S};
+   EXPECT_EQ (Placement::candidatePositions (fit, Placement::unite (forb), true), Placement::candidatePositions (fit, forb));
+   const Box slot {0, 30 * S, 100 * S, 30 * S}; // a degenerate inner fit (a segment)
+   EXPECT_EQ (Placement::candidatePositions (slot, Placement::unite (forb), true), Placement::candidatePositions (slot, forb));
+   Polygon fitPoly;
+   fitPoly.outer = ring ({{0, 0}, {100, 0}, {100, 50}, {50, 60}, {0, 50}});
+   EXPECT_EQ (Placement::candidatePositions ({fitPoly}, Placement::unite (forb), true), Placement::candidatePositions ({fitPoly}, forb));
+}
+
 // ---------------------------------------------------------------------------- Solver
 
 TEST (NestingSolver, EmptyInput)
