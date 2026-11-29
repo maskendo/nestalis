@@ -413,6 +413,96 @@ TEST (CutPlanner, OvercutGoesPastTheEntryPoint)
    EXPECT_NEAR (CutPlanner::plan ({square (10, 10, 50)}, params).contours[0].length, a.length + 50.0, 1e-9);
 }
 
+TEST (CutPlanner, ArcLeadInMeetsTheContourTangentially)
+{
+   CutParams params;
+   params.leadIn = 3.0;
+   params.leadArc = true;
+   params.entryOnEdges = true;
+   const CutSheetPlan plan = CutPlanner::plan ({square (10, 10, 50)}, params);
+   ASSERT_EQ (plan.contours.size (), 1u);
+   const CutContour &c = plan.contours[0];
+   // the arc: several points, all outside the part, ending on the side at its middle
+   size_t entry = 0;
+   for (size_t i = 0; i < c.path.size (); ++i) {
+      const CutPoint &p = c.path[i];
+      const bool onSide = (std::fabs (p.x - 35) < 1e-6 && (std::fabs (p.y - 10) < 1e-6 || std::fabs (p.y - 60) < 1e-6))
+                          || (std::fabs (p.y - 35) < 1e-6 && (std::fabs (p.x - 10) < 1e-6 || std::fabs (p.x - 60) < 1e-6));
+      if (onSide) {
+         entry = i;
+         break;
+      }
+   }
+   ASSERT_GE (entry, 5u);
+   for (size_t i = 0; i < entry; ++i) {
+      const CutPoint &p = c.path[i];
+      EXPECT_FALSE (p.x > 10 + 1e-9 && p.x < 60 - 1e-9 && p.y > 10 + 1e-9 && p.y < 60 - 1e-9) << i;
+      // on a circle of radius 3 round the centre of the arc: at most 3·√2 from the entry
+      EXPECT_LE (std::hypot (p.x - c.path[entry].x, p.y - c.path[entry].y), 3.0 * std::sqrt (2.0) + 1e-6);
+   }
+   EXPECT_NEAR (std::hypot (c.path[0].x - c.path[entry].x, c.path[0].y - c.path[entry].y), 3.0 * std::sqrt (2.0), 1e-6);
+   // the last bit of the arc already goes along the side (tangent)
+   const CutPoint &a = c.path[entry - 1], &e = c.path[entry], &b = c.path[entry + 1];
+   const double cross = (e.x - a.x) * (b.y - e.y) - (e.y - a.y) * (b.x - e.x);
+   EXPECT_LT (std::fabs (cross) / (std::hypot (e.x - a.x, e.y - a.y) * std::hypot (b.x - e.x, b.y - e.y)), 0.3);
+   // a hole: the arc stays inside it
+   Polygon plate = square (0, 0, 100);
+   plate.holes.push_back (square (40, 40, 20).outer);
+   const CutSheetPlan withHole = CutPlanner::plan ({plate}, params);
+   ASSERT_EQ (withHole.contours.size (), 2u);
+   const CutContour &h = withHole.contours[0];
+   EXPECT_EQ (h.hole, 0);
+   for (size_t i = 0; i + 1 < h.path.size (); ++i) {
+      EXPECT_TRUE (h.path[i].x >= 40 - 1e-9 && h.path[i].x <= 60 + 1e-9 && h.path[i].y >= 40 - 1e-9 && h.path[i].y <= 60 + 1e-9);
+   }
+   EXPECT_GT (h.path.size (), 10u);
+   // the same cut length as a straight lead-in, but for the lead-in itself
+   params.leadArc = false;
+   const CutSheetPlan straight = CutPlanner::plan ({square (10, 10, 50)}, params);
+   EXPECT_NEAR (plan.contours[0].length - straight.contours[0].length, 3.0 * 3.14159265358979 / 2.0 - 3.0, 0.05);
+}
+
+TEST (CutPlanner, LeadOutLeavesThePartIntoTheScrap)
+{
+   CutParams params;
+   params.leadIn = 2.0;
+   params.entryOnEdges = true;
+   const CutSheetPlan none = CutPlanner::plan ({square (10, 10, 50)}, params);
+   params.leadOut = 2.0;
+   const CutSheetPlan straight = CutPlanner::plan ({square (10, 10, 50)}, params);
+   ASSERT_EQ (straight.contours.size (), 1u);
+   const CutContour &c = straight.contours[0];
+   EXPECT_EQ (c.path.size (), none.contours[0].path.size () + 1);
+   EXPECT_NEAR (c.length - none.contours[0].length, 2.0, 1e-6);
+   const CutPoint &end = c.path.back ();
+   EXPECT_FALSE (end.x > 10 && end.x < 60 && end.y > 10 && end.y < 60); // outside the part
+   EXPECT_NEAR (std::hypot (end.x - c.path[c.path.size () - 2].x, end.y - c.path[c.path.size () - 2].y), 2.0, 1e-6);
+   // as an arc: several points, all outside, and a quarter circle long
+   params.leadArc = true;
+   const CutSheetPlan arc = CutPlanner::plan ({square (10, 10, 50)}, params);
+   const CutContour &a = arc.contours[0];
+   const CutSheetPlan arcOnly = [&] {
+      CutParams q = params;
+      q.leadOut = 0.0;
+      return CutPlanner::plan ({square (10, 10, 50)}, q);
+   } ();
+   const size_t extra = a.path.size () - arcOnly.contours[0].path.size ();
+   EXPECT_GE (extra, 6u);
+   EXPECT_NEAR (a.length - arcOnly.contours[0].length, 2.0 * 3.14159265358979 / 2.0, 0.05);
+   for (size_t i = a.path.size () - extra; i < a.path.size (); ++i) {
+      EXPECT_FALSE (a.path[i].x > 10 + 1e-9 && a.path[i].x < 60 - 1e-9 && a.path[i].y > 10 + 1e-9 && a.path[i].y < 60 - 1e-9) << i;
+   }
+   // a hole: the way out stays inside it
+   Polygon plate = square (0, 0, 100);
+   plate.holes.push_back (square (40, 40, 20).outer);
+   const CutSheetPlan withHole = CutPlanner::plan ({plate}, params);
+   const CutContour &h = withHole.contours[0];
+   ASSERT_EQ (h.hole, 0);
+   for (const CutPoint &p : h.path) {
+      EXPECT_TRUE (p.x >= 40 - 1e-9 && p.x <= 60 + 1e-9 && p.y >= 40 - 1e-9 && p.y <= 60 + 1e-9);
+   }
+}
+
 TEST (CutPlanner, EntryOnEdgesAvoidsTheCorners)
 {
    CutParams params;

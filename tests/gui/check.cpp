@@ -27,6 +27,7 @@
 #include "Stock.hpp"
 #include "SheetCompare.hpp"
 #include "PartInfo.hpp"
+#include "PartCheckDialog.hpp"
 #include "PartEditor.hpp"
 #include <QRadioButton>
 #include "PartCanvas.hpp"
@@ -1639,6 +1640,126 @@ static void drawPro (MainWindow &w)
    ed.close ();
 }
 
+// ---- the check of the parts, and the arc lead-in and the lead-out of the machine
+static void partCheckAndLeads (MainWindow &w)
+{
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   auto rect = [] (double x, double y, double wd, double h) {
+      const i64 S = Config::SCALE;
+      return Ring {{static_cast<i64> (x * S), static_cast<i64> (y * S)}, {static_cast<i64> ((x + wd) * S), static_cast<i64> (y * S)},
+                   {static_cast<i64> ((x + wd) * S), static_cast<i64> ((y + h) * S)}, {static_cast<i64> (x * S), static_cast<i64> ((y + h) * S)}};
+   };
+   Part good;
+   good.id = "good";
+   good.copies = 4;
+   good.shape.outer = rect (0, 0, 120, 80);
+   good.shape.holes.push_back (rect (20, 20, 30, 30));
+   Part bad;
+   bad.id = "bad";
+   bad.copies = 2;
+   bad.shape.outer = rect (0, 0, 150, 90);
+   bad.shape.holes.push_back (rect (20, 20, 40, 40));
+   bad.shape.holes.push_back (rect (61, 20, 40, 40)); // a 1 mm web
+   bad.shape.holes.push_back (rect (120, 40, 1, 1)); // a hole too small
+   Part huge;
+   huge.id = "huge";
+   huge.shape.outer = rect (0, 0, 1500, 100);
+   w.addParts ({good, bad, huge}, "check");
+   pump (100);
+   const std::vector<PartCheckRow> rows = w.partCheckRows ();
+   CHECK (rows.size () == 3);
+   if (rows.size () != 3) return;
+   PartCheckDialog::Hooks hooks;
+   double drill = -1.0;
+   hooks.markHolesBelow = 0.0;
+   hooks.setMarkHolesBelow = [&] (double v) { drill = v; };
+   PartCheckDialog dlg (rows, hooks, &w);
+   dlg.resize (1000, 620);
+   dlg.show ();
+   pump (100);
+   const auto &issues = dlg.issues ();
+   std::printf ("check: %d of 3 to look at; bad: %s; huge: %s\n", dlg.partsToLook (),
+                PartCheckDialog::summary (issues[1]).toUtf8 ().constData (), PartCheckDialog::summary (issues[2]).toUtf8 ().constData ());
+   CHECK (issues[0].empty ());
+   CHECK (worstSeverity (issues[1]) == PartIssue::Warning && worstSeverity (issues[2]) == PartIssue::Error);
+   CHECK (dlg.partsToLook () == 2);
+   auto has = [] (const std::vector<PartIssue> &l, PartIssue::Kind k) {
+      return std::any_of (l.begin (), l.end (), [k] (const PartIssue &i) { return i.kind == k; });
+   };
+   CHECK (has (issues[1], PartIssue::ThinWebs) && has (issues[1], PartIssue::SmallHoles) && has (issues[2], PartIssue::TooBig));
+   dlg.selectRow (1);
+   pump (100);
+   dlg.grab ().save ("ui_75_part_check.png");
+   // The button for the drill: holes under the thickness are marked, not cut.
+   bool clicked = false;
+   for (auto *b : dlg.findChildren<QPushButton *> ()) {
+      if (b->isVisible () && b->text () == I18n::text ("Mark holes under %1 mm for the drill").arg (QStringLiteral ("2"))) {
+         b->click ();
+         clicked = true;
+      }
+   }
+   CHECK (clicked && std::abs (drill - 2.0) < 1e-9);
+   dlg.close ();
+   // In the list: a mark on the two, and the count under it.
+   CHECK (w.partsSummaryText ().contains (I18n::text ("%1 to check").arg (2)));
+   // The arc lead-in and the lead-out, from the machine: longer cuts, the same parts.
+   MachineProfile m = w.machine ();
+   const MachineProfile was = m;
+   m.params.leadIn = 3.0;
+   m.params.leadArc = false;
+   m.params.leadOut = 0.0;
+   m.params.entryOnEdges = true;
+   w.setMachine (m);
+   CHECK (w.newProject (true)); // without the one that does not fit
+   w.setSheetSize (1000, 600);
+   w.addParts ({good, bad}, "check");
+   pump (100);
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.setOptimiseSeconds (0);
+   w.startNesting ();
+   for (int k = 0; k < 1200 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   CHECK (done);
+   pump (200);
+   auto total = [&] {
+      double t = 0.0;
+      size_t points = 0;
+      for (const auto &plan : w.cutPlan ()) {
+         t += plan.cutLength;
+         for (const auto &c : plan.contours) points += c.path.size ();
+      }
+      return std::make_pair (t, points);
+   };
+   const auto straight = total ();
+   m.params.leadArc = true;
+   m.params.leadOut = 2.0;
+   w.setMachine (m);
+   pump (200);
+   const auto arcs = total ();
+   std::printf ("leads: cut %.0f -> %.0f mm, %zu -> %zu points\n", straight.first, arcs.first, straight.second, arcs.second);
+   CHECK (arcs.first > straight.first && arcs.second > straight.second + 10);
+   {
+      MachineDialog md (w.machine (), &w);
+      CHECK (md.profile ().params.leadArc && std::abs (md.profile ().params.leadOut - 2.0) < 1e-9);
+      md.resize (md.sizeHint ());
+      md.show ();
+      pump (100);
+      md.grab ().save ("ui_76_machine_leads.png");
+      md.close ();
+   }
+   w.setCutPathVisible (true);
+   pump (100);
+   w.view ()->fitInView (QRectF (0, 0, 200, 120), Qt::KeepAspectRatio);
+   pump (150);
+   w.grab ().save ("ui_77_arc_leads.png");
+   w.view ()->fitAll ();
+   w.setCutPathVisible (false);
+   w.setMachine (was);
+   pump (100);
+}
+
 static void skeletonAndRotations (MainWindow &w)
 {
    auto nest = [&] {
@@ -2210,6 +2331,7 @@ int main (int argc, char **argv)
    if (qEnvironmentVariableIsSet ("FEATURES_ONLY")) { // the newest features alone, for a quick check
       partDetails (w);
       drawPro (w);
+      partCheckAndLeads (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -2244,6 +2366,7 @@ int main (int argc, char **argv)
       skeletonAndRotations (w);
       partDetails (w);
       drawPro (w);
+      partCheckAndLeads (w);
       bendLines (w);
       sheetFormats (w);
       fillers (w);
@@ -3388,6 +3511,7 @@ int main (int argc, char **argv)
    skeletonAndRotations (w);
    partDetails (w);
    drawPro (w);
+   partCheckAndLeads (w);
    bendLines (w);
    sheetFormats (w);
    fillers (w);

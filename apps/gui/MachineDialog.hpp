@@ -87,7 +87,9 @@ private:
    QDoubleSpinBox *markFeed_ {nullptr};
    QDoubleSpinBox *drill_ {nullptr}; ///< holes smaller than this are marked, not cut
    QDoubleSpinBox *overcut_ {nullptr}; ///< the cut goes on past the entry point
+   QDoubleSpinBox *leadOut_ {nullptr}; ///< away into the scrap before the beam goes off
    class QCheckBox *entryOnEdges_ {nullptr}; ///< enter in the middle of a side, never at a corner
+   class QCheckBox *leadArc_ {nullptr}; ///< lead-in as a tangent arc
    QDoubleSpinBox *sheetChange_ {nullptr}; ///< minutes
    QDoubleSpinBox *tabWidth_ {nullptr};
    QDoubleSpinBox *tabMin_ {nullptr};

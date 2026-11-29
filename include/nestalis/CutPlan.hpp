@@ -54,6 +54,14 @@ struct NESTALIS_API CutParams {
    /// lead-in on a corner leaves it burnt or rounded (plasma, oxy-fuel, thick sheet). Contours
    /// with no straight edge long enough (circles) are entered as usual, nearest the head.
    bool entryOnEdges {false};
+   /// Lead-in as a quarter circle that meets the contour tangentially (radius CutParams::leadIn),
+   /// instead of a straight line: a smoother start with no mark where it joins. Where the arc
+   /// would not stay in the scrap (a tight inside corner, a small hole) the lead-in is straight.
+   bool leadArc {false};
+   /// Lead-out: after closing the contour the beam goes on this far into the scrap before it is
+   /// switched off, so the end leaves no mark on the part (mm, 0 = none). A quarter circle when
+   /// CutParams::leadArc is on, else straight away from the contour; none where there is no room.
+   double leadOut {0.0};
 };
 
 /// A point in mm, in sheet coordinates (Y down, as the layout).

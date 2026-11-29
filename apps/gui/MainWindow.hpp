@@ -12,6 +12,7 @@
 #include <QMainWindow>
 
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 class NestJob;
@@ -140,6 +141,12 @@ public:
    void compareSheets ();
    /// The card of a part of the list: its figures and how many fit on one sheet.
    void showPartInfo (int row);
+   /// "Check the parts": what may not cut well in each part; @p row is shown first (-1: the worst).
+   void showPartCheck (int row = -1);
+   /// The rows of the check: every part with the material, the machine and the sheet of the job.
+   std::vector<struct PartCheckRow> partCheckRows () const;
+   /// The line under the list: kinds, copies and how many parts the check has something to say about.
+   QString partsSummaryText () const;
    struct PartInfoInput partInfoInput (int row) const;
 
    /// Adds parts to the list (merging with the ones already there), as an import does.
@@ -529,6 +536,14 @@ private:
    QAction *clearSheetsAction_ {nullptr};
    QAction *compareSheetsAction_ {nullptr};
    QAction *partInfoAction_ {nullptr};
+   QAction *checkAction_ {nullptr};
+   int partsToCheck_ {0}; ///< parts the check has something to say about (warning or error)
+   /// Marks the parts the check has something to say about (after the list, the sheet, the
+   /// machine or the material change).
+   void updatePartFlags ();
+   /// The worst finding of the check per part (geometry + limits), so the list is not rechecked.
+   mutable std::unordered_map<std::size_t, int> checkCache_;
+   int partCheckSeverity (const nestalis::Part &part, const struct PartCheckRow &row) const;
    QPushButton *clearSheetsButton_ {nullptr};
    QAction *workshopAction_ {nullptr};
    QAction *labelsPdfAction_ {nullptr};

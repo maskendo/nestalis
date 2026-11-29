@@ -26,6 +26,7 @@ add_executable(nestalis_tests
   test_postprocessor.cpp
   test_program_reader.cpp
   test_robustness.cpp
+  test_part_check.cpp
 )
 
 # Example files of the program, read by the robustness tests

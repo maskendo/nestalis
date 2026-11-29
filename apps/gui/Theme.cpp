@@ -512,6 +512,16 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
          const double a = qDegreesToRadians (90.0 + 60.0 * k);
          p.drawEllipse (QPointF (12 + 7 * std::cos (a), 12 - 7 * std::sin (a)), 2.1, 2.1);
       }
+   } else if (name == QLatin1String ("check")) {
+      // A shield with a tick: the parts looked over.
+      QPainterPath shield;
+      shield.moveTo (12, 3);
+      shield.lineTo (19.5, 6);
+      shield.cubicTo (19.5, 13, 16.5, 18, 12, 21);
+      shield.cubicTo (7.5, 18, 4.5, 13, 4.5, 6);
+      shield.closeSubpath ();
+      p.drawPath (shield);
+      poly ({{8.5, 12}, {11, 14.5}, {15.5, 9.5}});
    } else if (name == QLatin1String ("drill")) {
       // A hole marked with a cross on its centre.
       p.drawEllipse (QPointF (12, 12), 7.5, 7.5);

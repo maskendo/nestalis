@@ -180,7 +180,8 @@ bool writePdf (const QString &path, const Input &in)
       {T ("Sheet"), T ("%1 × %2 mm").arg (num (sw, 0), num (sh, 0))},
       {T ("Cutting feed"), T ("%1 mm/min").arg (num (cp.feed, 0))},
       {T ("Pierce"), T ("%1 s").arg (num (cp.pierceSeconds, 2))},
-      {T ("Lead-in length"), cp.entryOnEdges ? T ("%1 mm, in the middle of a side").arg (num (cp.leadIn, 1)) : T ("%1 mm").arg (num (cp.leadIn, 1))},
+      {T ("Lead-in length"), (cp.entryOnEdges ? T ("%1 mm, in the middle of a side").arg (num (cp.leadIn, 1)) : T ("%1 mm").arg (num (cp.leadIn, 1)))
+                                 + (cp.leadArc ? QStringLiteral (" · ") + T ("arc") : QString ())},
       {T ("Kerf"), cp.kerf > 0.0 ? T ("%1 mm (already offset in the program)").arg (num (cp.kerf, 2)) : T ("no compensation")},
       {T ("Micro-joints"), cp.tabs > 0 ? T ("%1 per part, %2 mm long, on parts over %3 mm").arg (cp.tabs).arg (num (cp.tabWidth, 1), num (cp.tabMinSize, 0))
                                         : T ("no")},
@@ -196,6 +197,9 @@ bool writePdf (const QString &path, const Input &in)
       }
       if (cp.overcut > 0.0) {
          facts.push_back ({T ("Overcut"), T ("%1 mm when closing each contour").arg (num (cp.overcut, 1))});
+      }
+      if (cp.leadOut > 0.0) {
+         facts.push_back ({T ("Lead-out"), (cp.leadArc ? T ("%1 mm, an arc into the scrap") : T ("%1 mm into the scrap")).arg (num (cp.leadOut, 1))});
       }
       if (drilled > 0) {
          facts.push_back ({T ("Holes to drill"),

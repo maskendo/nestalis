@@ -216,10 +216,10 @@ PartEditor::PartEditor (QWidget *parent)
    angle_ = new QComboBox;
    angle_->setEditable (true);
    angle_->setObjectName (QStringLiteral ("turnAngle"));
-   for (const char *a : {"1", "5", "15", "22.5", "30", "45", "60", "90", "120", "180"}) {
+   for (const char *a : {"1", "5", "15", "30", "45", "60", "90", "120", "180"}) {
       angle_->addItem (QStringLiteral ("%1°").arg (QLocale ().toString (QString::fromLatin1 (a).toDouble ())));
    }
-   angle_->setCurrentIndex (7); // 90°
+   angle_->setCurrentIndex (6); // 90°
    angle_->setToolTip (T ("Angle of each turn, in degrees (any value can be typed)"));
    angle_->setMinimumWidth (82);
    bar->addWidget (angle_);

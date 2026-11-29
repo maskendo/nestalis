@@ -191,6 +191,131 @@ namespace
       }
       return CutPoint {p.x + dir.x * length, p.y + dir.y * length};
    }
+
+   /**
+    * A quarter circle of radius @p radius that ends at vertex @p k going the way the contour goes
+    * (to the next vertex), all of it on the scrap side. Points from the pierce to just before the
+    * vertex; empty if there is no room for it (then the lead-in is straight).
+    */
+   std::vector<CutPoint> leadArc (const Loop &l, size_t k, double radius)
+   {
+      const size_t n = l.ring.size ();
+      const CutPoint &e = l.ring[k], &next = l.ring[(k + 1) % n];
+      if (l.hole >= 0) {
+         radius = std::min (radius, 0.2 * std::min (l.maxX - l.minX, l.maxY - l.minY));
+      }
+      const double len = std::hypot (next.x - e.x, next.y - e.y);
+      if (radius <= 1e-6 || len <= 1e-9) {
+         return {};
+      }
+      const CutPoint t {(next.x - e.x) / len, (next.y - e.y) / len};
+      CutPoint nrm {-t.y, t.x};
+      const auto scrap = [&] (const CutPoint &q) { return inside (q, l.ring) == (l.hole >= 0); };
+      const double probe = std::min (radius, 0.05);
+      if (!scrap (CutPoint {e.x + nrm.x * probe + t.x * probe, e.y + nrm.y * probe + t.y * probe})) {
+         nrm = CutPoint {-nrm.x, -nrm.y};
+      }
+      const CutPoint c {e.x + nrm.x * radius, e.y + nrm.y * radius};
+      // θ = 90° is the pierce, θ = 0 the entry point; on the way the head turns into the contour.
+      const int steps = std::clamp (static_cast<int> (std::ceil (radius * 2.0)), 6, 24);
+      std::vector<CutPoint> arc;
+      for (int i = steps; i >= 1; --i) {
+         const double th = (3.14159265358979323846 / 2.0) * i / steps;
+         const CutPoint q {c.x - nrm.x * radius * std::cos (th) - t.x * radius * std::sin (th),
+                           c.y - nrm.y * radius * std::cos (th) - t.y * radius * std::sin (th)};
+         if (!scrap (q)) {
+            return {};
+         }
+         arc.push_back (q);
+      }
+      // Nothing of the contour may come between the arc and its chord.
+      for (size_t i = 0; i < n; ++i) {
+         const CutPoint &a = l.ring[i], &b = l.ring[(i + 1) % n];
+         if (i == k || (i + 1) % n == k) {
+            continue;
+         }
+         for (size_t j = 0; j + 1 < arc.size (); ++j) {
+            const CutPoint &p = arc[j], &q = arc[j + 1];
+            const double d1 = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+            const double d2 = (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x);
+            const double d3 = (q.x - p.x) * (a.y - p.y) - (q.y - p.y) * (a.x - p.x);
+            const double d4 = (q.x - p.x) * (b.y - p.y) - (q.y - p.y) * (b.x - p.x);
+            if (((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0))) {
+               return {};
+            }
+         }
+      }
+      return arc;
+   }
+
+   /// Whether the path from @p e through @p pts crosses the contour (touching it at @p e is fine).
+   bool crossesRing (const Loop &l, const CutPoint &e, const std::vector<CutPoint> &pts)
+   {
+      const size_t n = l.ring.size ();
+      auto segDist = [] (const CutPoint &p, const CutPoint &a, const CutPoint &b) {
+         const double dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+         double t = len2 > 0.0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2 : 0.0;
+         t = std::clamp (t, 0.0, 1.0);
+         return std::hypot (p.x - a.x - t * dx, p.y - a.y - t * dy);
+      };
+      for (size_t i = 0; i < n; ++i) {
+         const CutPoint &a = l.ring[i], &b = l.ring[(i + 1) % n];
+         CutPoint p = e;
+         for (const CutPoint &q : pts) {
+            const bool fromE = p.x == e.x && p.y == e.y;
+            if (!(fromE && segDist (e, a, b) < 1e-6)) {
+               const double d1 = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+               const double d2 = (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x);
+               const double d3 = (q.x - p.x) * (a.y - p.y) - (q.y - p.y) * (a.x - p.x);
+               const double d4 = (q.x - p.x) * (b.y - p.y) - (q.y - p.y) * (b.x - p.x);
+               if (((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0))) {
+                  return true;
+               }
+            }
+            p = q;
+         }
+      }
+      return false;
+   }
+
+   /**
+    * The way out of contour @p l after the cut ends at @p e going along @p t (a unit vector):
+    * a quarter circle that leaves it tangentially (@p arc) or a straight line square to it, all
+    * in the scrap. Empty if neither fits.
+    */
+   std::vector<CutPoint> leadOutPath (const Loop &l, const CutPoint &e, const CutPoint &t, double length, bool arc)
+   {
+      if (l.hole >= 0) {
+         length = std::min (length, 0.2 * std::min (l.maxX - l.minX, l.maxY - l.minY));
+      }
+      if (length <= 1e-6) {
+         return {};
+      }
+      const auto scrap = [&] (const CutPoint &q) { return inside (q, l.ring) == (l.hole >= 0); };
+      CutPoint nrm {-t.y, t.x};
+      const double probe = std::min (length, 0.05);
+      if (!scrap (CutPoint {e.x + nrm.x * probe, e.y + nrm.y * probe})) {
+         nrm = CutPoint {-nrm.x, -nrm.y};
+      }
+      auto fits = [&] (const std::vector<CutPoint> &pts) {
+         return std::all_of (pts.begin (), pts.end (), scrap) && !crossesRing (l, e, pts);
+      };
+      if (arc) {
+         const CutPoint c {e.x + nrm.x * length, e.y + nrm.y * length};
+         const int steps = std::clamp (static_cast<int> (std::ceil (length * 2.0)), 6, 24);
+         std::vector<CutPoint> pts;
+         for (int i = 1; i <= steps; ++i) {
+            const double th = (3.14159265358979323846 / 2.0) * i / steps;
+            pts.push_back (CutPoint {c.x - nrm.x * length * std::cos (th) + t.x * length * std::sin (th),
+                                     c.y - nrm.y * length * std::cos (th) + t.y * length * std::sin (th)});
+         }
+         if (fits (pts)) {
+            return pts;
+         }
+      }
+      const std::vector<CutPoint> straight {CutPoint {e.x + nrm.x * length, e.y + nrm.y * length}};
+      return fits (straight) ? straight : std::vector<CutPoint> {};
+   }
 } // namespace
 
 CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParams &params, CutPoint start)
@@ -389,10 +514,19 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
       c.item = l.item;
       c.hole = l.hole;
       const CutPoint entry = l.ring[bestVertex];
-      const CutPoint pierce = leadStart (l, bestVertex, params.leadIn);
-      c.path.push_back (pierce);
-      if (dist (pierce, entry) > 1e-9) {
+      std::vector<CutPoint> arc;
+      if (params.leadArc && params.leadIn > 0.0) {
+         arc = leadArc (l, bestVertex, params.leadIn);
+      }
+      if (!arc.empty ()) {
+         c.path = arc; // from the pierce, round to the entry point
          c.path.push_back (entry);
+      } else {
+         const CutPoint pierce = leadStart (l, bestVertex, params.leadIn);
+         c.path.push_back (pierce);
+         if (dist (pierce, entry) > 1e-9) {
+            c.path.push_back (entry);
+         }
       }
       for (size_t k = 1; k <= l.ring.size (); ++k) {
          c.path.push_back (l.ring[(bestVertex + k) % l.ring.size ()]);
@@ -470,6 +604,17 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
             left -= d;
             at = next;
             k = (k + 1) % m;
+         }
+      }
+      if (params.leadOut > 0.0 && c.path.size () >= 2) {
+         // Away from the part before the beam goes off, along the way the cut was going.
+         const CutPoint e = c.path.back (), before = c.path[c.path.size () - 2];
+         const double d = dist (before, e);
+         if (d > 1e-9) {
+            for (const CutPoint &q : leadOutPath (l, e, CutPoint {(e.x - before.x) / d, (e.y - before.y) / d}, params.leadOut, params.leadArc)) {
+               c.path.push_back (q);
+               c.cutting.push_back (1);
+            }
          }
       }
       if (params.commonLine && !cutSoFar.empty ()) {
@@ -559,6 +704,7 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
       }
 
       const int index = static_cast<int> (plan.contours.size ());
+      const CutPoint pierce = c.path.front ();
       const double travel = dist (head, pierce);
       if (travel > 1e-9) {
          addStep (CutStep::Rapid, head, pierce, travel * rapidPerMm, index);

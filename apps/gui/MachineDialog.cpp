@@ -96,7 +96,7 @@ bool sameParams (const nestalis::CutParams &p, const nestalis::CutParams &q)
 {
    return p.feed == q.feed && p.rapid == q.rapid && p.pierceSeconds == q.pierceSeconds && p.leadIn == q.leadIn && p.costPerHour == q.costPerHour
           && p.kerf == q.kerf && p.tabs == q.tabs && p.tabWidth == q.tabWidth && p.tabMinSize == q.tabMinSize
-          && p.markHolesBelow == q.markHolesBelow && p.overcut == q.overcut && p.entryOnEdges == q.entryOnEdges;
+          && p.markHolesBelow == q.markHolesBelow && p.overcut == q.overcut && p.entryOnEdges == q.entryOnEdges && p.leadArc == q.leadArc && p.leadOut == q.leadOut;
 }
 } // namespace
 
@@ -180,6 +180,8 @@ MachineProfile MachineDialog::load ()
    m.params.markHolesBelow = get ("markHolesBelow", m.params.markHolesBelow);
    m.params.overcut = get ("overcut", m.params.overcut);
    m.params.entryOnEdges = s.value (QStringLiteral ("entryOnEdges"), m.params.entryOnEdges).toBool ();
+   m.params.leadArc = s.value (QStringLiteral ("leadArc"), m.params.leadArc).toBool ();
+   m.params.leadOut = get ("leadOut", m.params.leadOut);
    m.post = s.value (QStringLiteral ("post"), m.post).toString ();
    m.folder = s.value (QStringLiteral ("folder"), m.folder).toString ();
    m.names = s.value (QStringLiteral ("names"), m.names).toString ();
@@ -210,6 +212,8 @@ void MachineDialog::save (const MachineProfile &m)
    s.setValue (QStringLiteral ("markHolesBelow"), m.params.markHolesBelow);
    s.setValue (QStringLiteral ("overcut"), m.params.overcut);
    s.setValue (QStringLiteral ("entryOnEdges"), m.params.entryOnEdges);
+   s.setValue (QStringLiteral ("leadArc"), m.params.leadArc);
+   s.setValue (QStringLiteral ("leadOut"), m.params.leadOut);
    s.setValue (QStringLiteral ("post"), m.post);
    s.setValue (QStringLiteral ("folder"), m.folder);
    s.setValue (QStringLiteral ("names"), m.names);
@@ -238,6 +242,8 @@ QJsonObject MachineDialog::toJson (const MachineProfile &m)
    machine[QStringLiteral ("marcarAgujerosMenores")] = p.markHolesBelow;
    machine[QStringLiteral ("sobrecorte")] = p.overcut;
    machine[QStringLiteral ("entrarPorArista")] = p.entryOnEdges;
+   machine[QStringLiteral ("entradaEnArco")] = p.leadArc;
+   machine[QStringLiteral ("salida")] = p.leadOut;
    machine[QStringLiteral ("cambioChapa")] = p.sheetChange;
    machine[QStringLiteral ("postprocesador")] = m.post;
    QJsonObject out;
@@ -270,6 +276,8 @@ MachineProfile MachineDialog::fromJson (const QJsonObject &machine, const Machin
    p.markHolesBelow = machine.value (QStringLiteral ("marcarAgujerosMenores")).toDouble (p.markHolesBelow);
    p.overcut = machine.value (QStringLiteral ("sobrecorte")).toDouble (p.overcut);
    p.entryOnEdges = machine.value (QStringLiteral ("entrarPorArista")).toBool (p.entryOnEdges);
+   p.leadArc = machine.value (QStringLiteral ("entradaEnArco")).toBool (p.leadArc);
+   p.leadOut = machine.value (QStringLiteral ("salida")).toDouble (p.leadOut);
    p.sheetChange = machine.value (QStringLiteral ("cambioChapa")).toDouble (p.sheetChange);
    m.post = machine.value (QStringLiteral ("postprocesador")).toString (QStringLiteral ("iso"));
    const QJsonObject out = machine.value (QStringLiteral ("salida")).toObject ();
@@ -438,7 +446,11 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    drill_->setSpecialValueText (T ("Cut them all"));
    overcut_ = spin (0, 20, 1, 0.5, T (" mm"));
    overcut_->setSpecialValueText (T ("No overcut"));
+   leadOut_ = spin (0, 20, 1, 0.5, T (" mm"));
+   leadOut_->setSpecialValueText (T ("No lead-out"));
    entryOnEdges_ = new QCheckBox (T ("Enter on the sides, never at a corner"));
+   leadArc_ = new QCheckBox (T ("Lead-in as an arc, tangent to the contour"));
+   leadArc_->setToolTip (T ("The lead-in is a quarter circle (radius: the lead-in length) that meets the contour along it,\nso the start leaves no mark. Where there is no room for the arc, the lead-in is straight."));
    entryOnEdges_->setToolTip (T ("Each contour is pierced and entered in the middle of one of its straight sides, "
                                  "never at a corner,\nso the corners come out sharp, with no burn or nib. "
                                  "Round contours are entered as usual."));
@@ -448,43 +460,45 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    grid->setVerticalSpacing (10);
    grid->addLayout (field (T ("Cutting speed"), feed_, T ("Feed while cutting")), 0, 0);
    grid->addLayout (field (T ("Travel speed"), rapid_, T ("Feed with the head off, from one contour to the next")), 0, 1);
-   grid->addLayout (field (T ("Pierce time"), pierce_, T ("How long it takes to pierce the material before each contour")), 1, 0);
+   grid->addLayout (field (T ("Pierce time"), pierce_, T ("How long it takes to pierce the material before each contour")), 0, 2);
    grid->addLayout (field (T ("Lead-in length"), leadIn_,
                            T ("Stretch that starts in the remnant and reaches the contour, so that the pierce mark "
-                              "is not left on the part.\nIt is never longer than the gap between parts.")),
-                    1, 1);
+                              "is not left on the part.\nIt is never longer than the gap between parts.")), 2, 0);
    grid->addLayout (field (T ("Kerf"), kerf_,
                            T ("What the cut takes away (kerf). The path is offset by half towards the remnant so "
-                              "that the parts\ncome out at their size. 0 = no compensation.")),
-                    2, 0);
-   grid->addLayout (field (T ("Machine cost"), cost_, T ("Cost per hour (machine, energy, gases, operator…), for the quote")), 2, 1);
+                              "that the parts\ncome out at their size. 0 = no compensation.")), 1, 0);
+   grid->addLayout (field (T ("Machine cost"), cost_, T ("Cost per hour (machine, energy, gases, operator…), for the quote")), 1, 1);
    grid->addLayout (field (T ("Micro-joints"), tabs_,
                            T ("Uncut stretches on the contour of each part so that it does not fall or move until "
-                              "it is taken out of the sheet")),
-                    3, 0);
+                              "it is taken out of the sheet")), 3, 0);
    grid->addLayout (field (T ("Micro-joint width"), tabWidth_, T ("Length of each uncut stretch")), 3, 1);
-   grid->addLayout (field (T ("Only on parts larger than"), tabMin_, T ("The smallest parts (longest side) are cut whole")), 4, 0);
+   grid->addLayout (field (T ("Only on parts larger than"), tabMin_, T ("The smallest parts (longest side) are cut whole")), 3, 2);
    grid->addLayout (field (T ("Engraving power"), markPower_,
                            T ("To engrave each part’s number before cutting it (Cut › Engrave numbers).\nIn the "
-                              "G-code: S from 0 to 1000.")),
-                    4, 1);
-   grid->addLayout (field (T ("Engraving speed"), markFeed_, T ("Feed while engraving")), 5, 0);
+                              "G-code: S from 0 to 1000.")), 4, 0);
+   grid->addLayout (field (T ("Engraving speed"), markFeed_, T ("Feed while engraving")), 4, 1);
    grid->addLayout (field (T ("Sheet change"), sheetChange_,
                            T ("Time between one sheet and the next: unload the cut one, load the next and square "
-                              "it.\nIt is added once per sheet to the time, the cost and the quote.")),
-                    5, 1);
+                              "it.\nIt is added once per sheet to the time, the cost and the quote.")), 1, 2);
    grid->addLayout (field (T ("Holes to drill"), drill_,
                            T ("Holes smaller than this (longer side) are not cut: a cross is marked on their "
                               "centre,\nwith the engraving power and speed, to drill them afterwards.\nPlasma and "
-                              "oxy-fuel do not make good holes smaller than the sheet thickness.")),
-                    6, 0);
+                              "oxy-fuel do not make good holes smaller than the sheet thickness.")), 4, 2);
    grid->addLayout (field (T ("Overcut"), overcut_,
                            T ("When each contour closes, the cut goes on this distance past the entry point,\nso "
-                              "the part comes completely free and leaves no nib. Usual with plasma and thick sheet.")),
-                    6, 1);
-   grid->addWidget (entryOnEdges_, 7, 0, 1, 2);
+                              "the part comes completely free and leaves no nib. Usual with plasma and thick sheet.")), 2, 2);
+   grid->addLayout (field (T ("Lead-out"), leadOut_,
+                           T ("When each contour closes, the beam goes on this far into the scrap before it is switched "
+                              "off,\nso the end leaves no mark on the part. An arc if the lead-in is an arc.")), 2, 1);
+   auto *checks = new QHBoxLayout;
+   checks->setSpacing (24);
+   checks->addWidget (entryOnEdges_);
+   checks->addWidget (leadArc_);
+   checks->addStretch (1);
+   grid->addLayout (checks, 5, 0, 1, 3);
    grid->setColumnStretch (0, 1);
    grid->setColumnStretch (1, 1);
+   grid->setColumnStretch (2, 1);
    v->addLayout (grid);
 
    // ---- where the programs go
@@ -595,6 +609,8 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
          p.params.markHolesBelow = drill_->value ();
          p.params.overcut = overcut_->value ();
          p.params.entryOnEdges = entryOnEdges_->isChecked ();
+         p.params.leadArc = leadArc_->isChecked ();
+         p.params.leadOut = leadOut_->value ();
          p.post = Posts::suggestedFor (p.kind); // the usual control of that kind of machine
          fill (p);
       }
@@ -602,7 +618,8 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    connect (kind_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, &MachineDialog::onEdited);
    connect (markPower_, QOverload<int>::of (&QSpinBox::valueChanged), this, &MachineDialog::onEdited);
    connect (entryOnEdges_, &QCheckBox::toggled, this, &MachineDialog::onEdited);
-   for (QDoubleSpinBox *s : {feed_, rapid_, pierce_, leadIn_, kerf_, cost_, tabWidth_, tabMin_, markFeed_, sheetChange_, drill_, overcut_}) {
+   connect (leadArc_, &QCheckBox::toggled, this, &MachineDialog::onEdited);
+   for (QDoubleSpinBox *s : {feed_, rapid_, pierce_, leadIn_, kerf_, cost_, tabWidth_, tabMin_, markFeed_, sheetChange_, drill_, overcut_, leadOut_}) {
       connect (s, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, &MachineDialog::onEdited);
    }
    connect (tabs_, QOverload<int>::of (&QSpinBox::valueChanged), this, [this] (int n) {
@@ -634,6 +651,8 @@ void MachineDialog::fill (const MachineProfile &m)
    drill_->setValue (p.markHolesBelow);
    overcut_->setValue (p.overcut);
    entryOnEdges_->setChecked (p.entryOnEdges);
+   leadArc_->setChecked (p.leadArc);
+   leadOut_->setValue (p.leadOut);
    post_->setCurrentIndex (std::max (0, post_->findData (m.post)));
    folder_->setText (m.folder);
    // The usual pattern, with the field named in the language of the interface.
@@ -729,6 +748,8 @@ void MachineDialog::onEdited ()
       p.params.markHolesBelow = now.params.markHolesBelow;
       p.params.overcut = now.params.overcut;
       p.params.entryOnEdges = now.params.entryOnEdges;
+      p.params.leadArc = now.params.leadArc;
+      p.params.leadOut = now.params.leadOut;
       if (p.kind == now.kind && sameParams (p.params, now.params)) {
          filling_ = true;
          preset_->setCurrentIndex (preset_->findData (QStringLiteral ("preset:%1").arg (i)));
@@ -761,6 +782,8 @@ MachineProfile MachineDialog::profile () const
    m.params.markHolesBelow = drill_->value ();
    m.params.overcut = overcut_->value ();
    m.params.entryOnEdges = entryOnEdges_->isChecked ();
+   m.params.leadArc = leadArc_->isChecked ();
+   m.params.leadOut = leadOut_->value ();
    m.post = post_->currentData ().toString ();
    m.folder = folder_->text ().trimmed ();
    m.names = names_->text ().trimmed ().isEmpty () || names_->text ().trimmed () == T ("{job}") ? QStringLiteral ("{job}") : names_->text ().trimmed ();

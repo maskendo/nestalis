@@ -27,6 +27,7 @@
 #include "Labels.hpp"
 #include "SheetCompare.hpp"
 #include "PartInfo.hpp"
+#include "PartCheckDialog.hpp"
 #include "PartLabel.hpp"
 #include "nestalis/io/DxfImport.hpp"
 #include "Theme.hpp"
@@ -506,6 +507,7 @@ MainWindow::MainWindow (QWidget *parent)
    autosaveTimer_->start ();
    QTimer::singleShot (0, this, [] { examplesFolder (); }); // the examples, where they can be found
    connect (rotations_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, &MainWindow::updateWindowTitle);
+   connect (rotations_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, &MainWindow::updatePartFlags);
    connect (optimise_, QOverload<int>::of (&QSpinBox::valueChanged), this, &MainWindow::updateWindowTitle);
    savedHash_ = contentHash ();
    updateWindowTitle ();
@@ -1692,6 +1694,12 @@ void MainWindow::buildMenus ()
    partInfoAction_->setToolTip (T ("Size, area, cut length, weight and cost of the selected part, and how many fit on one sheet"));
    Ribbon::setIcon (partInfoAction_, QStringLiteral ("dims"));
    partInfoAction_->setIconText (T ("Details"));
+   checkAction_ = parts->addAction (T ("&Check the parts…"), this, [this] { showPartCheck (selectedRow ()); });
+   checkAction_->setShortcut (QKeySequence (Qt::Key_F8));
+   checkAction_->setToolTip (T ("What may not cut well: holes smaller than the thickness, thin webs, narrow slots, parts "
+                                "bigger than the sheet…"));
+   Ribbon::setIcon (checkAction_, QStringLiteral ("check"));
+   checkAction_->setIconText (T ("Check"));
    editAction_ = parts->addAction (T ("&Edit selected part…"), this, [this] { editPart (selectedRow ()); });
    removeAction_ = parts->addAction (T ("&Remove selected part"), this, &MainWindow::onRemoveSelected);
    mirrorAction_ = parts->addAction (T ("Add the &mirror image"), this, [this] { addMirroredPart (selectedRow ()); });
@@ -1944,7 +1952,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->addLarge (drawAction_);
    r->addLarge (libraryAction_);
    r->addSmall ({textAction_, imageAction_});
-   r->addSmall ({partInfoAction_, clearAction_});
+   r->addSmall ({partInfoAction_, checkAction_, clearAction_});
 
    r->beginGroup (T ("Placement"));
    r->addAccent (nestAction_);
@@ -2644,6 +2652,128 @@ PartInfoInput MainWindow::partInfoInput (int row) const
    return in;
 }
 
+void MainWindow::updatePartFlags ()
+{
+   if (!table_ || !partsSummary_ || !margin_ || !sheetWidth_ || !sheetHeight_ || !rotations_) {
+      return; // still being built
+   }
+   const std::vector<PartCheckRow> checks = partCheckRows ();
+   int toLook = 0;
+   for (int row = 0; row < table_->rowCount () && row < static_cast<int> (parts_.size ()); ++row) {
+      QTableWidgetItem *item = table_->item (row, 0);
+      if (!item) {
+         continue;
+      }
+      // Something that may not cut well: a mark before the rest (F8 says what).
+      const int severity = partCheckSeverity (parts_[static_cast<size_t> (row)], checks[static_cast<size_t> (row)]);
+      const QString flag = severity >= PartIssue::Error ? QStringLiteral ("✖ ") : severity == PartIssue::Warning ? QStringLiteral ("⚠ ") : QString ();
+      toLook += severity >= PartIssue::Warning ? 1 : 0;
+      item->setData (Qt::UserRole, flag + item->data (Qt::UserRole + 1).toString ());
+      item->setToolTip (item->data (Qt::UserRole + 2).toString ()
+                        + (severity >= PartIssue::Warning ? T ("\nSomething may not cut well: Check the parts (F8)") : QString ()));
+   }
+   partsToCheck_ = toLook;
+   partsSummary_->setText (partsSummaryText ());
+   partsSummary_->setToolTip (toLook > 0 ? T ("Some parts may not cut well: Check the parts (F8)") : QString ());
+}
+
+QString MainWindow::partsSummaryText () const
+{
+   if (parts_.empty ()) {
+      return T ("What you want to cut");
+   }
+   return partsCount (static_cast<int> (parts_.size ()), totalCopies ())
+          + (partsToCheck_ > 0 ? QStringLiteral ("  ·  ⚠ ") + T ("%1 to check").arg (partsToCheck_) : QString ());
+}
+
+std::vector<PartCheckRow> MainWindow::partCheckRows () const
+{
+   std::vector<PartCheckRow> rows;
+   const QuoteSettings quote = Quoting::loadSettings ();
+   const CutParams cut = effectiveCutParams ();
+   const std::vector<double> jobTurns = allowedRotations ();
+   const double margin = margin_->value ();
+   for (size_t i = 0; i < parts_.size (); ++i) {
+      PartCheckRow r;
+      r.part = parts_[i];
+      r.color = NestView::partColor (static_cast<int> (i));
+      r.params.thickness = quote.material.thickness;
+      r.params.kerf = cut.kerf;
+      r.params.sheetWidth = std::max (0.0, sheetWidth_->value () - 2.0 * margin);
+      r.params.sheetHeight = std::max (0.0, sheetHeight_->value () - 2.0 * margin);
+      // The turns it may take: the job's, within its own rule (or as drawn).
+      std::vector<double> turns;
+      for (double a : jobTurns) {
+         if (r.part.rotations.empty ()
+             || std::any_of (r.part.rotations.begin (), r.part.rotations.end (), [a] (double b) { return std::fabs (a - b) < 1e-6; })) {
+            turns.push_back (a);
+         }
+      }
+      r.params.rotations = turns.empty () ? std::vector<double> {0.0} : turns;
+      rows.push_back (std::move (r));
+   }
+   return rows;
+}
+
+int MainWindow::partCheckSeverity (const Part &part, const PartCheckRow &row) const
+{
+   // The geometry and the limits it is checked against, as one number.
+   std::size_t h = std::hash<std::string> {} (part.id);
+   auto mix = [&h] (std::size_t v) { h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2); };
+   auto mixRing = [&] (const Ring &ring) {
+      mix (ring.size ());
+      for (const Point &p : ring) {
+         mix (std::hash<i64> {} (p.x));
+         mix (std::hash<i64> {} (p.y));
+      }
+   };
+   mixRing (part.shape.outer);
+   for (const Ring &hole : part.shape.holes) {
+      mixRing (hole);
+   }
+   for (double v : {row.params.thickness, row.params.kerf, row.params.sheetWidth, row.params.sheetHeight}) {
+      mix (std::hash<double> {} (v));
+   }
+   for (double a : row.params.rotations) {
+      mix (std::hash<double> {} (a));
+   }
+   const auto found = checkCache_.find (h);
+   if (found != checkCache_.end ()) {
+      return found->second;
+   }
+   const int worst = worstSeverity (checkPart (part, row.params));
+   if (checkCache_.size () > 2000) {
+      checkCache_.clear ();
+   }
+   checkCache_.emplace (h, worst);
+   return worst;
+}
+
+void MainWindow::showPartCheck (int row)
+{
+   if (job_) {
+      return;
+   }
+   if (parts_.empty ()) {
+      statusBar ()->showMessage (T ("The list is empty: add parts first."), 4000);
+      return;
+   }
+   PartCheckDialog::Hooks hooks;
+   hooks.edit = [this] (int r) { QTimer::singleShot (0, this, [this, r] { editPart (r); }); };
+   hooks.markHolesBelow = machine_.params.markHolesBelow;
+   hooks.setMarkHolesBelow = [this] (double mm) {
+      MachineProfile m = machine_;
+      m.params.markHolesBelow = mm;
+      setMachine (m);
+   };
+   PartCheckDialog dialog (partCheckRows (), hooks, this);
+   if (row >= 0 && row < static_cast<int> (parts_.size ())) {
+      dialog.selectRow (row);
+   }
+   dialog.exec ();
+   refreshParts ();
+}
+
 void MainWindow::showPartInfo (int row)
 {
    if (job_ || row < 0 || row >= static_cast<int> (parts_.size ())) {
@@ -2720,9 +2850,9 @@ void MainWindow::refreshParts ()
    for (int row = 0; row < static_cast<int> (parts_.size ()); ++row) {
       const Part &part = parts_[static_cast<size_t> (row)];
       auto *item = new QTableWidgetItem (partIcon (part, NestView::partColor (row)), QString::fromStdString (part.id));
-      // The turning rule first, so a narrow list still shows it.
-      item->setData (Qt::UserRole, (part.filler ? T ("filler · ") : QString ()) + rotationText (part) + sizeText (part) + T (" mm"));
-      item->setToolTip (QString::fromStdString (part.id)
+      // The turning rule first, so a narrow list still shows it (the check's mark goes before: updatePartFlags).
+      item->setData (Qt::UserRole + 1, (part.filler ? T ("filler · ") : QString ()) + rotationText (part) + sizeText (part) + T (" mm"));
+      item->setData (Qt::UserRole + 2, QString::fromStdString (part.id)
                         + (part.rotations.empty ()       ? QString ()
                            : part.rotations.size () == 1 ? T ("\nAlways goes as drawn (not rotated)")
                                                          : T ("\nOnly along the rolling direction: 0° or 180°"))
@@ -2736,7 +2866,7 @@ void MainWindow::refreshParts ()
       connect (spin, QOverload<int>::of (&QSpinBox::valueChanged), this, [this, row] (int value) {
          if (row < static_cast<int> (parts_.size ())) {
             parts_[static_cast<size_t> (row)].copies = value;
-            partsSummary_->setText (partsCount (static_cast<int> (parts_.size ()), totalCopies ()));
+            partsSummary_->setText (partsSummaryText ());
             updateResultPanel ();
          }
       });
@@ -2752,8 +2882,7 @@ void MainWindow::refreshParts ()
    // The search box, from ten kinds of part on (or while something is being searched).
    partsFilter_->setVisible (parts_.size () >= 10 || !partsFilter_->text ().isEmpty ());
    applyPartsFilter ();
-   partsSummary_->setText (parts_.empty () ? T ("What you want to cut")
-                                           : partsCount (static_cast<int> (parts_.size ()), totalCopies ()));
+   updatePartFlags ();
    updatePartButtons ();
    updateResultPanel ();
 }
@@ -2816,6 +2945,7 @@ void MainWindow::syncSheetFormat ()
 void MainWindow::onSheetChanged (bool resized)
 {
    syncSheetFormat ();
+   updatePartFlags (); // bigger than the sheet?
    // The layout keeps every part where it is; whatever no longer fits is marked in red.
    layout_.setBin (currentBin ());
    layout_.setMargin (toInternal (margin_->value ()));
@@ -3549,7 +3679,7 @@ void MainWindow::updateCutPanel ()
       out << params.feed << params.rapid << params.pierceSeconds << params.leadIn << params.costPerHour << params.kerf << params.tabs
           << params.tabWidth << params.tabMinSize << static_cast<int> (machine_.kind) << remnant_ << spacing_->value () << mark_ << markBends_ << skeleton_ << skeletonStep_
           << params.markFeed << params.markPower << static_cast<int> (params.order) << params.commonLine << params.sheetChange
-          << params.markHolesBelow << params.overcut << params.entryOnEdges
+          << params.markHolesBelow << params.overcut << params.entryOnEdges << params.leadArc << params.leadOut
           << machine_.name << machine_.post; // both are named in the summary
    }
    const std::vector<double> remnants = remnant_ ? remnantCuts () : std::vector<double> ();
@@ -3843,6 +3973,8 @@ std::vector<MachineResult> MainWindow::compareMachines () const
       p.markHolesBelow = r.current ? p.markHolesBelow : job.markHolesBelow;
       p.overcut = r.current ? p.overcut : job.overcut;
       p.entryOnEdges = r.current ? p.entryOnEdges : job.entryOnEdges;
+      p.leadArc = r.current ? p.leadArc : job.leadArc;
+      p.leadOut = r.current ? p.leadOut : job.leadOut;
       p.leadIn = std::max (0.0, std::min (p.leadIn, spacing_->value ()));
       r.machine.params = p;
       // Changing sheets takes the same whatever the machine: the job's own value for all.
@@ -3929,6 +4061,7 @@ void MainWindow::setMachine (const MachineProfile &machine)
    MachineDialog::save (machine_);
    updateCutPanel ();
    updateWindowTitle ();
+   updatePartFlags (); // the kerf is part of the check
 }
 
 void MainWindow::onMachineSettings ()
@@ -4717,6 +4850,7 @@ void MainWindow::useStockItem (const StockItem &item)
       quote.material.name = item.material;
       quote.material.thickness = item.thickness;
       Quoting::saveSettings (quote);
+      updatePartFlags ();
    }
    statusBar ()->showMessage (T ("Job sheet: %1 %2 (%3, %4 mm)")
                                     .arg (item.remnant ? T ("remnant of") : T ("sheet of"), item.sizeText (), item.material)
@@ -5974,6 +6108,7 @@ void MainWindow::onQuote ()
    }
    QuoteDialog dialog (layout_, cutPlans_, cutItems_, machine_, effectiveCutParams (), this);
    dialog.exec ();
+   updatePartFlags (); // the material (its thickness) may have changed
 }
 
 bool MainWindow::exportQuotePdf (const QString &path)
