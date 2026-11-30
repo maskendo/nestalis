@@ -5,6 +5,7 @@
 #include "ManualLayout.hpp"
 
 #include <QByteArray>
+#include <QRectF>
 #include <QString>
 
 #include <vector>
@@ -35,6 +36,7 @@ struct JobInfo {
 struct ProjectData {
    std::vector<nestalis::Part> parts;
    double sheetWidth {1000.0}, sheetHeight {600.0}, margin {5.0}, spacing {2.0}; ///< mm
+   std::vector<QRectF> zones; ///< zones of the sheet to keep free (mm from its top-left corner)
    int rotations {2}; ///< index of the "Giros permitidos" choice
    int optimiseSeconds {0};
    bool manual {false};

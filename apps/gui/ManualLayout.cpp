@@ -54,6 +54,7 @@ void ManualLayout::reset (std::vector<Part> parts, Bin bin, i64 spacing, i64 mar
    sheets_ = 1;
    shapes_.clear ();
    nfps_.clear ();
+   zoneNfps_.clear ();
    if (start) {
       for (const SolutionItem &item : start->placements) {
          if (item.partIndex >= 0 && item.partIndex < static_cast<int> (parts_.size ())) {
@@ -77,11 +78,41 @@ int ManualLayout::indexOf (const Part &part) const
 void ManualLayout::setBin (Bin bin)
 {
    bin_ = std::move (bin);
+   zoneNfps_.clear ();
 }
 
 void ManualLayout::setMargin (i64 margin)
 {
    margin_ = std::max<i64> (0, margin);
+   zoneNfps_.clear ();
+}
+
+std::vector<Polygon> ManualLayout::zones () const
+{
+   std::vector<Polygon> out;
+   for (const Ring &h : bin_.boundary.holes) {
+      Polygon z;
+      z.outer = h;
+      Geometry::normalize (z);
+      out.push_back (std::move (z));
+   }
+   return out;
+}
+
+const std::vector<Polygon> &ManualLayout::zoneNfp (int part, double degrees) const
+{
+   const auto key = std::make_pair (part, degreeKey (degrees));
+   auto it = zoneNfps_.find (key);
+   if (it == zoneNfps_.end ()) {
+      std::vector<Polygon> all;
+      for (const Polygon &z : zones ()) {
+         for (Polygon &p : NfpEngine::outerNfp (shape (part, degrees), z, margin_)) {
+            all.push_back (std::move (p));
+         }
+      }
+      it = zoneNfps_.emplace (key, std::move (all)).first;
+   }
+   return it->second;
 }
 
 void ManualLayout::setSpacing (i64 spacing)
@@ -283,7 +314,7 @@ std::optional<Point> ManualLayout::resolve (int part, double degrees, int sheet,
       return added;
    };
    const auto solve = [&] (const std::set<int> &obstacles) {
-      std::vector<Polygon> forbidden;
+      std::vector<Polygon> forbidden = zoneNfp (part, degrees); // the zones to keep free, always
       for (int i : obstacles) {
          const SolutionItem &q = items_[static_cast<size_t> (i)];
          for (const Polygon &p : nfp (part, degrees, q.partIndex, q.rotationDeg)) {
@@ -396,6 +427,19 @@ std::vector<char> ManualLayout::conflicts () const
          bad[i] = 1; // sticks out of the sheet
       }
    }
+   // On a zone to keep free.
+   const long double zoneTolerance = 0.01L * Config::SCALE * Config::SCALE;
+   for (const Polygon &z : zones ()) {
+      const Box zb = Geometry::boundingBox (z.outer);
+      for (size_t i = 0; i < n; ++i) {
+         if (!bad[i] && boxesOverlap (boxes[i], zb)) {
+            const Polygon a = Geometry::translatePoly (shape (items_[i].partIndex, items_[i].rotationDeg), items_[i].tx, items_[i].ty);
+            if (Geometry::overlapArea (a, z) > zoneTolerance) {
+               bad[i] = 1;
+            }
+         }
+      }
+   }
    // Overlaps: exact test only for pairs whose boxes overlap. Below 0.01 mm^2 is rounding.
    const long double tolerance = 0.01L * Config::SCALE * Config::SCALE;
    for (size_t i = 0; i < n; ++i) {
@@ -443,7 +487,10 @@ Solution ManualLayout::solution () const
    const double lastFraction = static_cast<double> (used) / static_cast<double> (length);
    sol.usedWidth = static_cast<double> (used) * Config::invSCALE ();
 
-   const long double sheetArea = Geometry::area (bin_.boundary);
+   // The whole sheet (it is paid whole): the zones kept free do not make it smaller.
+   Polygon whole;
+   whole.outer = bin_.boundary.outer;
+   const long double sheetArea = Geometry::area (whole);
    if (sheetArea > 0.0L) {
       const long double n = static_cast<long double> (sheets_);
       sol.utilization = static_cast<double> (placedArea / (sheetArea * n));
@@ -502,6 +549,7 @@ void ManualLayout::restore (const Snapshot &snapshot)
       shapes_.clear ();
       nfps_.clear ();
    }
+   zoneNfps_.clear ();
    parts_ = snapshot.parts;
    requested_ = snapshot.requested;
    bin_ = snapshot.bin;

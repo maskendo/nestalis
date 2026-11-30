@@ -5,6 +5,7 @@
 #include "nestalis/NestingSolver.hpp"
 
 #include <QDialog>
+#include <QRectF>
 
 #include <atomic>
 #include <thread>
@@ -48,8 +49,9 @@ class SheetCompareDialog : public QDialog
    Q_OBJECT
 
 public:
+   /// @p zones: the zones of the job's sheet to keep free (SheetZones), cut to each format.
    SheetCompareDialog (std::vector<nestalis::Part> parts, nestalis::NestConfig config, Material material,
-                       std::vector<SheetCandidate> candidates, QWidget *parent = nullptr);
+                       std::vector<SheetCandidate> candidates, QWidget *parent = nullptr, std::vector<QRectF> zones = {});
    ~SheetCompareDialog () override;
 
    const std::vector<SheetCandidate> &candidates () const { return candidates_; }
@@ -70,6 +72,7 @@ private:
 
    std::vector<nestalis::Part> parts_;
    nestalis::NestConfig config_;
+   std::vector<QRectF> zones_;
    Material material_;
    std::vector<SheetCandidate> candidates_;
    std::vector<SheetResult> results_;

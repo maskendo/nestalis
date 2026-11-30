@@ -119,6 +119,11 @@ public:
 private:
    static long degreeKey (double degrees);
    const std::vector<nestalis::Polygon> &nfp (int moving, double movingDeg, int fixed, double fixedDeg) const;
+   /// The zones to keep free (the holes of the sheet), as polygons.
+   std::vector<nestalis::Polygon> zones () const;
+   /// Where the reference point of `part` turned `degrees` may not go because of the zones (they
+   /// keep the margin around them, as the sheet's edge does).
+   const std::vector<nestalis::Polygon> &zoneNfp (int part, double degrees) const;
    nestalis::Box placedBounds (const nestalis::SolutionItem &item) const;
 
    std::vector<nestalis::Part> parts_;
@@ -131,4 +136,5 @@ private:
 
    mutable std::map<std::pair<int, long>, nestalis::Polygon> shapes_;
    mutable std::map<std::tuple<int, long, int, long>, std::vector<nestalis::Polygon>> nfps_;
+   mutable std::map<std::pair<int, long>, std::vector<nestalis::Polygon>> zoneNfps_; ///< emptied with the sheet or the margin
 };

@@ -224,6 +224,9 @@ bool writePdf (const QString &path, const Input &in)
                                                  .arg (held)
                                                  .arg (detours)});
       }
+      if (!layout.bin ().boundary.holes.empty ()) {
+         facts.push_back ({T ("Zones kept free"), T ("%1 on every sheet, hatched in the drawings: no part there").arg (layout.bin ().boundary.holes.size ())});
+      }
       if (cp.cornerLoop > 0.0) {
          int loops = 0;
          for (const CutSheetPlan &plan : plans) {
@@ -433,6 +436,28 @@ bool writePdf (const QString &path, const Input &in)
          QPen dash (green, 2 * hair, Qt::DashLine);
          p.setPen (dash);
          p.drawLine (QPointF (rx, 0), QPointF (rx, sh));
+      }
+      // Zones kept free (the clamps...): hatched, so the operator sees why nothing is there.
+      for (const Ring &h : layout.bin ().boundary.holes) {
+         QPainterPath zone;
+         for (size_t i = 0; i < h.size (); ++i) {
+            const QPointF pt (h[i].x * Config::invSCALE (), h[i].y * Config::invSCALE ()); // as the parts
+            i == 0 ? zone.moveTo (pt) : zone.lineTo (pt);
+         }
+         zone.closeSubpath ();
+         const QColor amber (190, 120, 20);
+         p.save ();
+         p.setClipPath (zone);
+         p.setPen (QPen (amber, hair));
+         const QRectF zb = zone.boundingRect ();
+         const double step = 1.5 / k; // 1.5 mm apart on paper
+         for (double t = zb.left () - zb.height (); t < zb.right (); t += step) {
+            p.drawLine (QPointF (t, zb.bottom ()), QPointF (t + zb.height (), zb.top ()));
+         }
+         p.restore ();
+         p.setPen (QPen (amber, 2 * hair));
+         p.setBrush (Qt::NoBrush);
+         p.drawPath (zone);
       }
       // Parts.
       for (const auto &it : layout.items ()) {

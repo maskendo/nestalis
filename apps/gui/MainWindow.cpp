@@ -4,6 +4,7 @@
 
 #include "NestJob.hpp"
 #include "NestView.hpp"
+#include "nestalis/Placement.hpp"
 #include "PartEditor.hpp"
 #include "PartIo.hpp"
 #include "PartLabel.hpp"
@@ -26,6 +27,7 @@
 #include "FlowLayout.hpp"
 #include "Labels.hpp"
 #include "SheetCompare.hpp"
+#include "SheetZones.hpp"
 #include "PartInfo.hpp"
 #include "PartCheckDialog.hpp"
 #include "ShieldDialog.hpp"
@@ -1263,8 +1265,12 @@ QWidget *MainWindow::buildSettingsPanel ()
                                                "take off the sheets used (Ctrl+Shift+A)"));
    auto *formatsButton = cardTool ("formats", T ("Compare sheet formats: this job on every commercial format and on the "
                                                  "stock, by sheets, utilisation and the cost of the material"));
+   auto *zonesButton = cardTool ("zones", T ("Zones to keep free on the sheet: the clamps, a damaged spot, a corner already used"));
+   zonesButton->setObjectName (QStringLiteral ("zonesButton"));
    sheetTitle->addWidget (stockButton);
    sheetTitle->addWidget (formatsButton);
+   sheetTitle->addWidget (zonesButton);
+   connect (zonesButton, &QToolButton::clicked, this, &MainWindow::showSheetZones);
    connect (stockButton, &QToolButton::clicked, this, [this] { showStock (); });
    connect (formatsButton, &QToolButton::clicked, this, &MainWindow::compareSheets);
    auto *sheetGrid = propertyGrid ();
@@ -1723,6 +1729,7 @@ void MainWindow::buildMenus ()
    clearSheetsAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+Del")));
    clearSheetsAction_->setEnabled (false);
    compareSheetsAction_ = place->addAction (T ("Compare sheet &formats…"), this, &MainWindow::compareSheets);
+   zonesAction_ = place->addAction (T ("&Zones to keep free on the sheet…"), this, &MainWindow::showSheetZones);
    place->addSeparator ();
    autoAction_ = place->addAction (T ("A&utomatic mode"), this, [this] { setManualMode (false); });
    manualAction_ = place->addAction (T ("&Manual mode (machining)"), this, [this] { setManualMode (true); });
@@ -1900,6 +1907,8 @@ void MainWindow::buildMenus ()
       {manualAction_, "target", "Manual", "You place the parts: drag them from the list onto the sheet"},
       {compareSheetsAction_, "formats", "Formats", "Nests the job on every commercial format and on what the stock has of its "
                                                   "material, and compares sheets, utilisation and the cost of the material"},
+      {zonesAction_, "zones", "Zones", "Zones of the sheet where no part may go, on every sheet: the clamps, a damaged spot, a "
+                                         "corner already used"},
       {clearSheetsAction_, "unnest", "Clear sheets", "Takes every part off the sheets and leaves one empty sheet; the part list "
                                                       "stays as it is (Ctrl+Z brings the parts back)"},
       {fitAction_, "fit", "Fit", "Frames all the sheets"},
@@ -1972,7 +1981,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->beginGroup (T ("Placement"));
    r->addAccent (nestAction_);
    r->addSmall ({autoAction_, manualAction_, fillAction_});
-   r->addSmall ({compareSheetsAction_, clearSheetsAction_});
+   r->addSmall ({compareSheetsAction_, zonesAction_, clearSheetsAction_});
 
    r->beginGroup (T ("View"));
    r->addSmall ({fitAction_, labelsAction_, routeAction_});
@@ -2986,11 +2995,25 @@ void MainWindow::updatePartButtons ()
 
 Bin MainWindow::currentBin () const
 {
-   const i64 w = toInternal (sheetWidth_->value ()), h = toInternal (sheetHeight_->value ());
-   Bin bin;
-   bin.id = "sheet";
-   bin.boundary.outer = {{0, 0}, {w, 0}, {w, h}, {0, h}, {0, 0}};
-   return bin;
+   // The zones to keep free are holes of the sheet: merged where they overlap, cut to the sheet.
+   return SheetZones::bin (sheetWidth_->value (), sheetHeight_->value (), zones_);
+}
+
+void MainWindow::setSheetZones (const std::vector<QRectF> &zones)
+{
+   std::vector<QRectF> clean;
+   for (const QRectF &z : zones) {
+      const QRectF n = z.normalized ();
+      if (n.width () > 0.0 && n.height () > 0.0) {
+         clean.push_back (n);
+      }
+   }
+   if (clean == zones_) {
+      return;
+   }
+   zones_ = std::move (clean);
+   onSheetChanged (false);
+   updateWindowTitle ();
 }
 
 NestConfig MainWindow::currentConfig () const
@@ -3035,6 +3058,9 @@ QByteArray MainWindow::inputSignature () const
 {
    QByteArray data;
    QDataStream out (&data, QIODevice::WriteOnly);
+   for (const QRectF &z : zones_) { // only when there is some, so older signatures still match
+      out << QByteArray ("zone") << z;
+   }
    for (const Part &p : parts_) {
       out << QByteArray::fromStdString (p.id) << p.copies << static_cast<quint32> (p.shape.outer.size ());
       for (const auto &q : p.shape.outer) {
@@ -3407,13 +3433,30 @@ void MainWindow::useSheetCandidate (const SheetCandidate &candidate)
    }
 }
 
+void MainWindow::showSheetZones ()
+{
+   if (job_) {
+      statusBar ()->showMessage (T ("Wait for the nesting to finish, or stop it"), 5000);
+      return;
+   }
+   SheetZonesDialog dialog (sheetWidth_->value (), sheetHeight_->value (), margin_->value (), zones_, this);
+   if (dialog.exec () != QDialog::Accepted) {
+      return;
+   }
+   const size_t before = zones_.size ();
+   setSheetZones (dialog.zones ());
+   statusBar ()->showMessage (zones_.empty () ? (before ? T ("No zones kept free: the whole sheet can be used") : QString ())
+                                              : T ("%1 zones kept free on every sheet: nest again to use them").arg (zones_.size ()),
+                              6000);
+}
+
 void MainWindow::compareSheets ()
 {
    if (job_ || parts_.empty ()) {
       statusBar ()->showMessage (job_ ? T ("Wait for the nesting to finish, or stop it") : T ("Add parts to the list first"), 5000);
       return;
    }
-   SheetCompareDialog dialog (parts_, currentConfig (), Quoting::loadSettings ().material, sheetCandidates (), this);
+   SheetCompareDialog dialog (parts_, currentConfig (), Quoting::loadSettings ().material, sheetCandidates (), this, zones_);
    if (dialog.exec () == QDialog::Accepted && dialog.chosen ()) {
       useSheetCandidate (*dialog.chosen ());
    }
@@ -3573,6 +3616,12 @@ void MainWindow::updateResultPanel ()
    if (fillerAsked > 0) {
       lines << T ("Filler parts: <b>%1</b> of %2 fitted in the space left").arg (fillerPlaced).arg (fillerAsked);
    }
+   if (!zones_.empty ()) {
+      const double taken = SheetZones::area (sheetWidth_->value (), sheetHeight_->value (), zones_);
+      lines << T ("Zones kept free: %1 on every sheet (%2 % of it)")
+                  .arg (zones_.size ())
+                  .arg (number (100.0 * taken / std::max (1.0, sheetWidth_->value () * sheetHeight_->value ()), 1));
+   }
    if (const int u = urgentSheets (); u > 0) {
       lines << (u == 1 ? T ("Urgent parts: all on sheet <b>1</b>: cut it first") : T ("Urgent parts: all on sheets <b>1–%1</b>: cut them first").arg (u));
    }
@@ -3716,7 +3765,15 @@ std::vector<CutSheetPlan> MainWindow::planFor (const CutParams &params, std::vec
          }
          area.max_x = std::min (box.max_x, s < remnants.size () && remnants[s] >= 0.0 ? toInternal (remnants[s])
                                                                                    : partsEnd + toInternal (clearance));
-         for (const auto &[a, b] : CutPlanner::skeletonCuts (shapes[s], area, skeletonStep_, clearance)) {
+         // The zones kept free are obstacles too: a clamp is not cut through.
+         std::vector<Polygon> obstacles = shapes[s];
+         for (const Ring &h : layout_.bin ().boundary.holes) {
+            Polygon z;
+            z.outer = h;
+            Geometry::normalize (z);
+            obstacles.push_back (std::move (z));
+         }
+         for (const auto &[a, b] : CutPlanner::skeletonCuts (obstacles, area, skeletonStep_, clearance)) {
             CutPlanner::appendLine (plans.back (), a, b, params, home, -2);
          }
       }
@@ -3757,6 +3814,11 @@ void MainWindow::updateCutPanel ()
       out << layout_.sheetCount ();
       const Box box = layout_.sheetBox ();
       out << static_cast<qint64> (box.max_x - box.min_x) << static_cast<qint64> (box.max_y - box.min_y);
+      for (const Ring &h : layout_.bin ().boundary.holes) { // the zones kept free (the skeleton goes round them)
+         for (const Point &q : h) {
+            out << static_cast<qint64> (q.x) << static_cast<qint64> (q.y);
+         }
+      }
       for (const SolutionItem &it : layout_.items ()) {
          out << it.partIndex << it.rotationDeg << it.binIndex << static_cast<qint64> (it.tx) << static_cast<qint64> (it.ty);
       }
@@ -5227,7 +5289,7 @@ void MainWindow::arrangeMenus ()
    stockAction_->setToolTip (T ("The shop’s sheets and remnants: use one as the job’s sheet, keep the remnant the job "
                                 "leaves, take off what was used"));
    connect (stockAction_, &QAction::triggered, this, [this] { showStock (); });
-   add (place, {nestAction_, fillAction_, clearSheetsAction_, nullptr, autoAction_, manualAction_, nullptr, stockAction_, compareSheetsAction_});
+   add (place, {nestAction_, fillAction_, clearSheetsAction_, nullptr, autoAction_, manualAction_, nullptr, stockAction_, compareSheetsAction_, zonesAction_});
 
    QMenu *view = bar->addMenu (T ("&View"));
    add (view, {fitAction_, nullptr, labelsAction_, dimsAction_, routeAction_, nullptr, measureAction_, nullptr, darkAction_, lightAction_});
@@ -5750,6 +5812,7 @@ ProjectData MainWindow::projectData () const
    d.sheetHeight = sheetHeight_->value ();
    d.margin = margin_->value ();
    d.spacing = spacing_->value ();
+   d.zones = zones_;
    d.rotations = rotations_->currentIndex ();
    d.optimiseSeconds = optimise_->value ();
    d.manual = manualMode_;
@@ -5898,6 +5961,7 @@ bool MainWindow::newProject (bool force)
    }
    stopSimulation ();
    parts_.clear ();
+   zones_.clear ();
    refreshParts ();
    layout_.reset ({}, currentBin (), toInternal (spacing_->value ()), toInternal (margin_->value ()), nullptr);
    fromNest_ = editedByHand_ = nestCancelled_ = false;
@@ -5946,6 +6010,7 @@ bool MainWindow::loadProject (const QString &path, bool recovered)
       sheetHeight_->setValue (d.sheetHeight);
       margin_->setValue (d.margin);
       spacing_->setValue (d.spacing);
+      zones_ = d.zones;
       rotations_->setCurrentIndex (std::clamp (d.rotations, 0, rotations_->count () - 1));
       optimise_->setValue (d.optimiseSeconds);
    }

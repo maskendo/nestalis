@@ -1,5 +1,6 @@
 #include "SheetCompare.hpp"
 #include "I18n.hpp"
+#include "SheetZones.hpp"
 #include "Theme.hpp"
 
 #include "nestalis/Config.hpp"
@@ -56,10 +57,11 @@ enum Column { ColName, ColSheets, ColFit, ColUse, ColMaterial, ColCost, ColRemna
 } // namespace
 
 SheetCompareDialog::SheetCompareDialog (std::vector<Part> parts, NestConfig config, Material material,
-                                        std::vector<SheetCandidate> candidates, QWidget *parent)
+                                        std::vector<SheetCandidate> candidates, QWidget *parent, std::vector<QRectF> zones)
    : QDialog (parent)
    , parts_ (std::move (parts))
    , config_ (std::move (config))
+   , zones_ (std::move (zones))
    , material_ (std::move (material))
    , candidates_ (std::move (candidates))
    , results_ (candidates_.size ())
@@ -149,10 +151,7 @@ SheetCompareDialog::SheetCompareDialog (std::vector<Part> parts, NestConfig conf
          QMetaObject::invokeMethod (this, [this, i, n, name = c.name] {
             status_->setText (T ("Nesting on %1… (%2 of %3)").arg (name).arg (i + 1).arg (n));
          }, Qt::QueuedConnection);
-         const i64 w = std::llround (c.width * Config::SCALE), h = std::llround (c.height * Config::SCALE);
-         Bin bin;
-         bin.id = "sheet";
-         bin.boundary.outer = {{0, 0}, {w, 0}, {w, h}, {0, h}, {0, 0}};
+         const Bin bin = SheetZones::bin (c.width, c.height, zones_); // the job's zones to keep free, cut to this format
          NestConfig cfg = config_;
          cfg.timeLimitSec = 0.0;
          cfg.maxGenerations = 0;

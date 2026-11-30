@@ -145,7 +145,26 @@ void NestView::addSheet (const Bin &bin, double marginMm, const QPointF &origin,
    sheet->setPos (origin);
    sheet->setZValue (0);
 
-   if (marginMm > 0.0 && bounds.width () > 2 * marginMm && bounds.height () > 2 * marginMm && bin.boundary.holes.empty ()) {
+   // Zones to keep free (holes of a rectangular sheet): hatched, with their outline.
+   if (bin.boundary.outer.size () <= 5) {
+      for (const Ring &h : bin.boundary.holes) {
+         nestalis::Polygon z;
+         z.outer = h;
+         QPen edge (c.warning);
+         edge.setCosmetic (true);
+         edge.setWidthF (1.0);
+         QColor hatch = c.warning;
+         hatch.setAlpha (150);
+         QBrush brush (hatch, Qt::BDiagPattern);
+         brush.setTransform (QTransform::fromScale (0.5, 0.5));
+         auto *zone = scene_->addPath (toPath (z), edge, brush);
+         zone->setPos (origin);
+         zone->setZValue (1);
+         zone->setToolTip (I18n::text ("Zone kept free: no part goes here"));
+      }
+   }
+   const bool rectangular = bin.boundary.outer.size () <= 5; // the zones are holes of a rectangular sheet
+   if (marginMm > 0.0 && bounds.width () > 2 * marginMm && bounds.height () > 2 * marginMm && rectangular) {
       QPen dashed (c.borderStrong);
       dashed.setCosmetic (true);
       dashed.setStyle (Qt::DashLine);
@@ -210,7 +229,9 @@ void NestView::render ()
    conflicts_ = L.conflicts ();
 
    const int sheets = L.sheetCount ();
-   const long double sheetArea = Geometry::area (L.bin ().boundary);
+   Polygon whole; // the whole sheet, zones kept free included
+   whole.outer = L.bin ().boundary.outer;
+   const long double sheetArea = Geometry::area (whole);
    std::vector<long double> used (static_cast<size_t> (sheets), 0.0L);
    std::vector<int> count (static_cast<size_t> (sheets), 0);
    for (const auto &item : L.items ()) {

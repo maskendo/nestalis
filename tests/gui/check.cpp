@@ -26,6 +26,7 @@
 #include "JobDialog.hpp"
 #include "Stock.hpp"
 #include "SheetCompare.hpp"
+#include "SheetZones.hpp"
 #include "PartInfo.hpp"
 #include "PartCheckDialog.hpp"
 #include "ShieldDialog.hpp"
@@ -2392,6 +2393,105 @@ static void urgentParts (MainWindow &w)
    CHECK (w.partList ().size () == 2 && w.partList ()[0].urgent && !w.partList ()[1].urgent);
 }
 
+// ---- zones to keep free on the sheet: the nesting, the manual mode and the skeleton keep off them
+static void sheetZones (MainWindow &w)
+{
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   Part plate = demoPart ("large_panel");
+   plate.copies = 6;
+   Part disc = demoPart ("large_disc");
+   disc.copies = 6;
+   w.addParts ({plate, disc}, "zones");
+   const std::vector<QRectF> zones {QRectF (0, 0, 120, 600), QRectF (560, 200, 160, 160)};
+   w.setSheetZones (zones);
+   CHECK (w.sheetZones ().size () == 2);
+   CHECK (w.manualLayout ().bin ().boundary.holes.size () == 2);
+   w.setOptimiseSeconds (2);
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.startNesting ();
+   for (int k = 0; k < 4000 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   CHECK (done);
+   pump (150);
+   const ManualLayout &L = w.manualLayout ();
+   auto onZone = [&] (const SolutionItem &it) {
+      const Polygon placed = Geometry::translatePoly (L.shape (it.partIndex, it.rotationDeg), it.tx, it.ty);
+      const Box b = Geometry::boundingBox (placed.outer);
+      const QRectF r (b.min_x * Config::invSCALE (), b.min_y * Config::invSCALE (), (b.max_x - b.min_x) * Config::invSCALE (),
+                      (b.max_y - b.min_y) * Config::invSCALE ());
+      for (const QRectF &z : zones) {
+         if (r.intersects (z.adjusted (0.01, 0.01, -0.01, -0.01))) return true;
+      }
+      return false;
+   };
+   int bad = 0;
+   for (const auto &it : L.items ()) bad += onZone (it);
+   const std::vector<char> conflicts = L.conflicts ();
+   std::printf ("zones: %zu parts on %d sheets, %d on a zone, %d conflicts\n", L.items ().size (), L.solution ().binsUsed, bad,
+                int (std::count (conflicts.begin (), conflicts.end (), 1)));
+   CHECK (L.items ().size () == 12 && bad == 0 && std::count (conflicts.begin (), conflicts.end (), 1) == 0);
+   QString text;
+   for (auto *l : w.findChildren<QLabel *> ("detail")) text += l->text () + "\n";
+   CHECK (text.contains ("Zonas libres: 2"));
+   w.grab ().save ("ui_81_zones_nest.png");
+   // The skeleton goes round them.
+   w.setSkeletonCut (true, 200);
+   pump (300);
+   int through = 0, cuts = 0;
+   for (const auto &plan : w.cutPlan ())
+      for (const auto &c : plan.contours)
+         if (c.item == -2) {
+            ++cuts;
+            for (size_t i = 1; i < c.path.size (); ++i) {
+               const QPointF mid ((c.path[i - 1].x + c.path[i].x) / 2.0, (c.path[i - 1].y + c.path[i].y) / 2.0);
+               for (const QRectF &z : zones) through += z.adjusted (0.5, 0.5, -0.5, -0.5).contains (mid);
+            }
+         }
+   std::printf ("zones: %d skeleton cuts, %d through a zone\n", cuts, through);
+   CHECK (cuts > 0 && through == 0);
+   w.setSkeletonCut (false);
+   // By hand: a part dropped on a zone slides off it; one moved onto it is marked.
+   {
+      ManualLayout M = L;
+      auto mm = [] (double v) { return static_cast<i64> (std::llround (v * Config::SCALE)); };
+      const int sheet = M.sheetCount () - 1; // the last one has room
+      const Box sb = Geometry::boundingBox (M.shape (1, 0.0).outer); // so the part's corner goes where asked
+      const auto q = M.resolve (1, 0.0, sheet, Point {mm (600) - sb.min_x, mm (250) - sb.min_y}, -1);
+      CHECK (q.has_value ());
+      if (q) {
+         const int i = M.addItem (1, 0.0, sheet, *q);
+         CHECK (!onZone (M.items ()[size_t (i)]));
+         M.setItem (i, 0.0, sheet, Point {mm (580) - sb.min_x, mm (220) - sb.min_y});
+         const std::vector<char> now = M.conflicts ();
+         CHECK (now[size_t (i)] == 1);
+      }
+   }
+   // Kept in the project; out of date once they change.
+   CHECK (w.saveProject ("zones.nestalis"));
+   CHECK (w.newProject (true));
+   CHECK (w.sheetZones ().empty () && w.manualLayout ().bin ().boundary.holes.empty ());
+   CHECK (w.openProject ("zones.nestalis"));
+   pump (100);
+   CHECK (w.sheetZones ().size () == 2 && w.manualLayout ().bin ().boundary.holes.size () == 2);
+   CHECK (!w.isModified ());
+   w.setSheetZones ({zones[0]});
+   CHECK (w.isModified () && w.manualLayout ().bin ().boundary.holes.size () == 1);
+   // The dialog: draw by numbers, a strip along an edge.
+   {
+      SheetZonesDialog dlg (1000, 600, 5, w.sheetZones (), &w);
+      dlg.addStrip (3, 40);
+      CHECK (dlg.zones ().size () == 2 && std::abs (dlg.zones ()[1].top () - 560) < 1e-9 && std::abs (dlg.zones ()[1].width () - 1000) < 1e-9);
+      dlg.show ();
+      pump (150);
+      dlg.grab ().save ("ui_80_zones_dialog.png");
+      dlg.close ();
+   }
+   CHECK (std::abs (SheetZones::area (1000, 600, {QRectF (0, 0, 100, 100), QRectF (50, 50, 100, 100)}) - 17500.0) < 1e-6);
+   w.setSheetZones ({});
+}
+
 // ---- un-nest: every part off the sheets in one step, and back with undo
 static void unnest (MainWindow &w)
 {
@@ -2604,6 +2704,7 @@ int main (int argc, char **argv)
       partCheckAndLeads (w);
       headShieldGui (w);
       urgentParts (w);
+      sheetZones (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -3790,6 +3891,7 @@ int main (int argc, char **argv)
    sheetFormats (w);
    fillers (w);
    urgentParts (w);
+   sheetZones (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

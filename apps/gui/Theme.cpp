@@ -523,6 +523,17 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       p.drawPath (shield);
       poly ({{9, 8}, {15, 8}, {13.5, 13}, {10.5, 13}}, true);
       line (12, 13, 12, 16.5);
+   } else if (name == QLatin1String ("zones")) {
+      // A sheet with a hatched zone in a corner and along an edge: zones to keep free.
+      poly ({{3.5, 5}, {20.5, 5}, {20.5, 19}, {3.5, 19}, {3.5, 5}});
+      poly ({{3.5, 5}, {7.5, 5}, {7.5, 19}});
+      line (3.5, 9, 7.5, 5);
+      line (3.5, 13, 7.5, 9);
+      line (3.5, 17, 7.5, 13);
+      line (5, 19, 7.5, 16.5);
+      poly ({{14, 12}, {20.5, 12}, {20.5, 19}, {14, 19}, {14, 12}});
+      line (14, 16, 18, 12);
+      line (16.5, 19, 20.5, 15);
    } else if (name == QLatin1String ("urgent")) {
       // A stack of sheets with an arrow to the top one: urgent parts go on the first sheets.
       poly ({{3.5, 16}, {14.5, 16}, {14.5, 20.5}, {3.5, 20.5}, {3.5, 16}});

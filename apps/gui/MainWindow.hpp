@@ -117,6 +117,12 @@ public:
    /// Spacing between parts (mm), as typed in the Sheet block.
    void setSpacing (double mm);
    void setSheetSize (double width, double height); ///< mm
+   /// Zones of the sheet where no part may go (clamps, a defect, a corner already used): mm from
+   /// the sheet's top-left corner, the same on every sheet. They become holes of the sheet.
+   const std::vector<QRectF> &sheetZones () const { return zones_; }
+   void setSheetZones (const std::vector<QRectF> &zones);
+   /// Opens the dialog to draw or type them.
+   void showSheetZones ();
    void setMargin (double mm);
    double spacing () const;
 
@@ -416,6 +422,7 @@ private:
 
    // ---- data
    std::vector<nestalis::Part> parts_;
+   std::vector<QRectF> zones_; ///< see sheetZones ()
    ManualLayout layout_;
    bool manualMode_ {false};
    bool fromNest_ {false}; ///< the layout was made by the automatic nester...
@@ -545,6 +552,7 @@ private:
    QAction *fillAction_ {nullptr};
    QAction *clearSheetsAction_ {nullptr};
    QAction *compareSheetsAction_ {nullptr};
+   QAction *zonesAction_ {nullptr};
    QAction *partInfoAction_ {nullptr};
    QAction *checkAction_ {nullptr};
    int partsToCheck_ {0}; ///< parts the check has something to say about (warning or error)

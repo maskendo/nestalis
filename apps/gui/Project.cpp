@@ -158,6 +158,13 @@ QByteArray toJson (const ProjectData &d)
    sheet[QStringLiteral ("alto")] = d.sheetHeight;
    sheet[QStringLiteral ("margen")] = d.margin;
    sheet[QStringLiteral ("separacion")] = d.spacing;
+   if (!d.zones.empty ()) {
+      QJsonArray zones; // to keep free on every sheet: x, y, width, height (mm)
+      for (const QRectF &z : d.zones) {
+         zones.append (QJsonArray {z.x (), z.y (), z.width (), z.height ()});
+      }
+      sheet[QStringLiteral ("zonasLibres")] = zones;
+   }
    root[QStringLiteral ("chapa")] = sheet;
 
    QJsonObject nest;
@@ -249,6 +256,14 @@ bool fromJson (const QByteArray &json, ProjectData &d, QString *error)
    out.sheetHeight = sheet.value (QStringLiteral ("alto")).toDouble (out.sheetHeight);
    out.margin = sheet.value (QStringLiteral ("margen")).toDouble (out.margin);
    out.spacing = sheet.value (QStringLiteral ("separacion")).toDouble (out.spacing);
+   for (const QJsonValue &v : sheet.value (QStringLiteral ("zonasLibres")).toArray ()) {
+      const QJsonArray z = v.toArray ();
+      const QRectF r (z.at (0).toDouble (), z.at (1).toDouble (), z.at (2).toDouble (), z.at (3).toDouble ());
+      if (z.size () == 4 && r.width () > 0.0 && r.height () > 0.0 && std::abs (r.x ()) <= kMaxMm && std::abs (r.y ()) <= kMaxMm
+          && r.width () <= kMaxMm && r.height () <= kMaxMm) {
+         out.zones.push_back (r);
+      }
+   }
    // A damaged file must not bring absurd sizes in: they would overflow the internal units.
    if (!(out.sheetWidth > 0.0 && out.sheetHeight > 0.0 && out.sheetWidth <= kMaxMm && out.sheetHeight <= kMaxMm)) {
       return fail (I18n::text ("The project’s sheet size is not valid."));

@@ -58,6 +58,8 @@ add_executable(nestalis_gui WIN32
   MachineCompare.cpp
   SheetCompare.hpp
   SheetCompare.cpp
+  SheetZones.hpp
+  SheetZones.cpp
   FlowLayout.hpp
   FlowLayout.cpp
   PartInfo.hpp
