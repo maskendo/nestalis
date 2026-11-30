@@ -454,6 +454,36 @@ TEST (NestingSolver, Every15Degrees_PartThatFitsOnlyTilted)
    }
 }
 
+TEST (NestingSolver, UrgentParts_GoOnTheFirstSheet)
+{
+   // Biggest first, the 400 × 250 plates fill two sheets and leave no room for the 300 × 200
+   // ones, which would open a third. Urgent, these go first: all on the first sheet.
+   std::vector<Part> parts {rectPart ("plate", 400, 250, 8), rectPart ("urgent", 300, 200, 4)};
+   const Bin bin = rectBin (1000, 600);
+   NestConfig cfg;
+   cfg.spacing = 2 * S;
+   cfg.margin = 5 * S;
+   const Solution plain = NestingSolver::solve (parts, bin, cfg);
+   int lateUrgent = 0;
+   for (const auto &it : plain.placements) {
+      lateUrgent += it.partIndex == 1 && it.binIndex > 0 ? 1 : 0;
+   }
+   EXPECT_GT (lateUrgent, 0); // otherwise the test proves nothing
+
+   parts[1].urgent = true;
+   for (int generations : {0, 20}) {
+      cfg.maxGenerations = generations;
+      const Solution sol = NestingSolver::solve (parts, bin, cfg);
+      EXPECT_EQ (verify (parts, bin, cfg, sol), 12) << generations;
+      EXPECT_TRUE (sol.unplaced.empty ()) << generations;
+      for (const auto &it : sol.placements) {
+         if (it.partIndex == 1) {
+            EXPECT_EQ (it.binIndex, 0) << generations;
+         }
+      }
+   }
+}
+
 TEST (NestingSolver, NestsPartsInsideHolesOfOtherParts)
 {
    Part frame = rectPart ("frame", 100, 100, 1);

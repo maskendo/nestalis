@@ -2264,7 +2264,7 @@ bool MainWindow::loadPartList (const QString &path, QStringList *problems)
       return n.toInt (ok);
    };
    // Columns: by the names of a header line (in any of the languages), or file, quantity, name.
-   int fileCol = 0, qtyCol = 1, nameCol = 2, fillerCol = -1;
+   int fileCol = 0, qtyCol = 1, nameCol = 2, fillerCol = -1, urgentCol = -1;
    {
       const QStringList head = cells (lines.front ());
       bool numeric = false;
@@ -2272,19 +2272,22 @@ bool MainWindow::loadPartList (const QString &path, QStringList *problems)
          quantity (head[1], &numeric);
       }
       if (!numeric) {
-         int f = -1, q = -1, n = -1, r = -1;
+         int f = -1, q = -1, n = -1, r = -1, u = -1;
          for (int i = 0; i < head.size (); ++i) {
             const QString h = head[i].toLower ();
             static const QRegularExpression fileWords (QStringLiteral ("archivo|fichero|file|datei|fichier|plano|dibujo|drawing|zeichnung|dessin|文件|图纸"));
             static const QRegularExpression qtyWords (QStringLiteral ("cant|qty|quant|menge|anzahl|stück|nombre de|数量|件数|uds|pcs"));
             static const QRegularExpression nameWords (QStringLiteral ("nombre|name|nom|bezeichnung|pieza|part|teil|pièce|名称|零件"));
             static const QRegularExpression fillerWords (QStringLiteral ("relleno|filler|füll|fuell|remplissage|填充"));
+            static const QRegularExpression urgentWords (QStringLiteral ("urgen|dringend|eilig|加急|紧急"));
             if (f < 0 && fileWords.match (h).hasMatch ()) {
                f = i;
             } else if (q < 0 && qtyWords.match (h).hasMatch ()) {
                q = i;
             } else if (r < 0 && fillerWords.match (h).hasMatch ()) {
                r = i;
+            } else if (u < 0 && urgentWords.match (h).hasMatch ()) {
+               u = i;
             } else if (n < 0 && nameWords.match (h).hasMatch ()) {
                n = i;
             }
@@ -2293,6 +2296,7 @@ bool MainWindow::loadPartList (const QString &path, QStringList *problems)
          qtyCol = q >= 0 ? q : (f >= 0 ? -1 : 1);
          nameCol = n;
          fillerCol = r;
+         urgentCol = u;
          lines.removeFirst ();
          lineNumbers.erase (lineNumbers.begin ());
       }
@@ -2347,9 +2351,12 @@ bool MainWindow::loadPartList (const QString &path, QStringList *problems)
       static const QRegularExpression no (QStringLiteral ("^(0|no?|nein|non|false|falso|faux|否)$"), QRegularExpression::CaseInsensitiveOption);
       const QString fillerCell = fillerCol >= 0 && fillerCol < c.size () ? c[fillerCol].trimmed () : QString ();
       const bool filler = !fillerCell.isEmpty () && !no.match (fillerCell).hasMatch ();
+      const QString urgentCell = urgentCol >= 0 && urgentCol < c.size () ? c[urgentCol].trimmed () : QString ();
+      const bool urgent = !filler && !urgentCell.isEmpty () && !no.match (urgentCell).hasMatch ();
       for (size_t k = 0; k < parts.size (); ++k) {
          Part &p = parts[k];
          p.filler = p.filler || filler;
+         p.urgent = !p.filler && (p.urgent || urgent);
          // One part: the list gives its quantity. Several (a drawing of an assembly): each its own, times the list's.
          p.copies = parts.size () == 1 ? qty : std::max (1, p.copies) * qty;
          if (!name.isEmpty ()) {
@@ -2487,6 +2494,7 @@ void MainWindow::editPart (int row)
    Part edited = editor.part ();
    edited.rotations = old.rotations;
    edited.filler = old.filler;
+   edited.urgent = old.urgent;
    parts_[static_cast<size_t> (row)] = std::move (edited);
    refreshParts ();
    table_->selectRow (row);
@@ -2644,6 +2652,10 @@ void MainWindow::setPartFiller (int row, bool filler)
    }
    parts_[static_cast<size_t> (row)].filler = filler;
    layout_.setPartFiller (parts_[static_cast<size_t> (row)].id, filler);
+   if (filler && parts_[static_cast<size_t> (row)].urgent) { // one or the other
+      parts_[static_cast<size_t> (row)].urgent = false;
+      layout_.setPartUrgent (parts_[static_cast<size_t> (row)].id, false);
+   }
    refreshParts ();
    table_->selectRow (row);
    updateResultPanel ();
@@ -2653,6 +2665,41 @@ void MainWindow::setPartFiller (int row, bool filler)
                                              .arg (parts_[static_cast<size_t> (row)].copies)
                                      : T ("“%1” is no longer a filler part: all its copies are placed").arg (name),
                               6000);
+}
+
+void MainWindow::setPartUrgent (int row, bool urgent)
+{
+   if (row < 0 || row >= static_cast<int> (parts_.size ()) || parts_[static_cast<size_t> (row)].urgent == urgent) {
+      return;
+   }
+   Part &part = parts_[static_cast<size_t> (row)];
+   part.urgent = urgent;
+   layout_.setPartUrgent (part.id, urgent);
+   if (urgent && part.filler) { // one or the other
+      part.filler = false;
+      layout_.setPartFiller (part.id, false);
+   }
+   refreshParts ();
+   table_->selectRow (row);
+   updateResultPanel ();
+   const QString name = QString::fromStdString (part.id);
+   statusBar ()->showMessage (urgent ? T ("“%1” is urgent: it is nested before the others, on the first sheets").arg (name)
+                                     : T ("“%1” is no longer urgent").arg (name),
+                              6000);
+}
+
+int MainWindow::urgentSheets () const
+{
+   const Solution &sol = layout_.solution ();
+   int last = 0;
+   for (const SolutionItem &it : sol.placements) {
+      const auto &parts = layout_.parts ();
+      if (it.partIndex >= 0 && it.partIndex < static_cast<int> (parts.size ()) && parts[static_cast<size_t> (it.partIndex)].urgent
+          && !parts[static_cast<size_t> (it.partIndex)].filler) {
+         last = std::max (last, it.binIndex + 1);
+      }
+   }
+   return last;
 }
 
 PartInfoInput MainWindow::partInfoInput (int row) const
@@ -2855,6 +2902,12 @@ void MainWindow::showPartsMenu (const QPoint &pos)
    filler->setChecked (parts_[static_cast<size_t> (row)].filler);
    filler->setToolTip (T ("Its copies are nested only into the free space the other parts leave on their sheets, as "
                           "many as fit: no sheet is opened for them"));
+   QAction *urgent = menu.addAction (Theme::icon (QStringLiteral ("urgent")), T ("Urgent (on the first sheets)"), this,
+                                     [this, row] (bool on) { setPartUrgent (row, on); });
+   urgent->setCheckable (true);
+   urgent->setChecked (parts_[static_cast<size_t> (row)].urgent);
+   urgent->setToolTip (T ("Its copies are nested before the others, so they go on the first sheets, the ones cut first; "
+                          "the other parts fill the space they leave"));
    menu.setToolTipsVisible (true);
    menu.addSeparator ();
    menu.addAction (Theme::icon (QStringLiteral ("remove")), T ("Remove from the list"), this, &MainWindow::onRemoveSelected);
@@ -2869,12 +2922,14 @@ void MainWindow::refreshParts ()
       const Part &part = parts_[static_cast<size_t> (row)];
       auto *item = new QTableWidgetItem (partIcon (part, NestView::partColor (row)), QString::fromStdString (part.id));
       // The turning rule first, so a narrow list still shows it (the check's mark goes before: updatePartFlags).
-      item->setData (Qt::UserRole + 1, (part.filler ? T ("filler · ") : QString ()) + rotationText (part) + sizeText (part) + T (" mm"));
+      item->setData (Qt::UserRole + 1, (part.filler ? T ("filler · ") : part.urgent ? T ("urgent · ") : QString ()) + rotationText (part)
+                                          + sizeText (part) + T (" mm"));
       item->setData (Qt::UserRole + 2, QString::fromStdString (part.id)
                         + (part.rotations.empty ()       ? QString ()
                            : part.rotations.size () == 1 ? T ("\nAlways goes as drawn (not rotated)")
                                                          : T ("\nOnly along the rolling direction: 0° or 180°"))
                         + (part.filler ? T ("\nFiller part: only in the space the others leave, up to this quantity") : QString ())
+                        + (part.urgent && !part.filler ? T ("\nUrgent: nested first, on the first sheets") : QString ())
                         + (part.marks.empty () ? QString () : T ("\nBend or marking lines to engrave: %1").arg (part.marks.size ())));
       table_->setItem (row, 0, item);
 
@@ -2996,6 +3051,9 @@ QByteArray MainWindow::inputSignature () const
       // Only when there is some, so projects saved before keep their signature.
       if (p.filler) {
          out << QByteArray ("filler") << QByteArray::fromStdString (p.id);
+      }
+      if (p.urgent) {
+         out << QByteArray ("urgent") << QByteArray::fromStdString (p.id);
       }
       if (!p.rotations.empty ()) {
          out << QByteArray::fromStdString (p.id);
@@ -3514,6 +3572,9 @@ void MainWindow::updateResultPanel ()
    }
    if (fillerAsked > 0) {
       lines << T ("Filler parts: <b>%1</b> of %2 fitted in the space left").arg (fillerPlaced).arg (fillerAsked);
+   }
+   if (const int u = urgentSheets (); u > 0) {
+      lines << (u == 1 ? T ("Urgent parts: all on sheet <b>1</b>: cut it first") : T ("Urgent parts: all on sheets <b>1–%1</b>: cut them first").arg (u));
    }
    {
       // Copies beyond the list: fills of a sheet, or parts placed by hand.

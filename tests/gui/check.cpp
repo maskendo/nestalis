@@ -2306,6 +2306,73 @@ static void fillers (MainWindow &w)
    CHECK (w.partList ().size () == 2 && !w.partList ()[0].filler && w.partList ()[1].filler);
 }
 
+// ---- urgent parts: nested first, on the first sheets
+static void urgentParts (MainWindow &w)
+{
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   Part plate = demoPart ("large_panel");
+   plate.copies = 8;
+   Part disc = demoPart ("large_disc");
+   disc.copies = 12;
+   w.addParts ({plate, disc}, "urgent");
+   w.setPartUrgent (1, true);
+   CHECK (w.partList ()[1].urgent && !w.partList ()[0].urgent);
+   bool subtitle = false;
+   if (auto *t = w.findChild<QTableWidget *> ()) subtitle = t->item (1, 0) && t->item (1, 0)->data (Qt::UserRole + 1).toString ().startsWith ("urgente · ");
+   CHECK (subtitle);
+   w.setOptimiseSeconds (2);
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.startNesting ();
+   for (int k = 0; k < 4000 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   CHECK (done);
+   pump (100);
+   const ManualLayout &L = w.manualLayout ();
+   std::vector<int> discsOn (8, 0), platesOn (8, 0);
+   for (const auto &it : L.items ()) {
+      if (it.binIndex < 0 || it.binIndex >= 8) continue;
+      (L.parts ()[size_t (it.partIndex)].id == "large_disc" ? discsOn : platesOn)[size_t (it.binIndex)]++;
+   }
+   const int u = w.urgentSheets ();
+   std::printf ("urgent: 12 discs on sheets 1-%d (sheet 1: %d discs, %d plates), %d sheets\n", u, discsOn[0], platesOn[0],
+                L.solution ().binsUsed);
+   CHECK (u >= 1 && u <= 2 && discsOn[0] >= 6);
+   int total = 0;
+   for (int s = 0; s < u; ++s) total += discsOn[size_t (s)];
+   CHECK (total == 12); // every urgent copy on the first sheets
+   QString text;
+   for (auto *l : w.findChildren<QLabel *> ("detail")) text += l->text () + "\n";
+   CHECK (text.contains ("Piezas urgentes"));
+   // Kept in the project, in the SVG part list and in the CSV column; one or the other with filler.
+   CHECK (w.saveProject ("urgent.nestalis"));
+   CHECK (w.newProject (true));
+   CHECK (w.openProject ("urgent.nestalis"));
+   pump (100);
+   CHECK (w.partList ().size () == 2 && w.partList ()[1].urgent && !w.partList ()[0].urgent);
+   CHECK (w.urgentSheets () == u);
+   CHECK (PartIo::writeFile ("urgent.svg", w.partList ()));
+   std::vector<Part> back;
+   CHECK (PartIo::readFile ("urgent.svg", back) && back.size () == 2 && back[1].urgent && !back[0].urgent);
+   w.setPartFiller (1, true);
+   CHECK (w.partList ()[1].filler && !w.partList ()[1].urgent);
+   w.setPartUrgent (1, true);
+   CHECK (!w.partList ()[1].filler && w.partList ()[1].urgent);
+   QDir ().mkpath ("urg");
+   CHECK (PartIo::writeFile ("urg/disc.svg", {demoPart ("large_disc")}));
+   CHECK (PartIo::writeFile ("urg/plate.svg", {demoPart ("large_panel")}));
+   {
+      QFile csv ("urg/order.csv");
+      CHECK (csv.open (QIODevice::WriteOnly));
+      csv.write (QString::fromUtf8 ("File;Qty;Urgent\r\ndisc.svg;2;yes\r\nplate.svg;5;no\r\n").toUtf8 ());
+   }
+   CHECK (w.newProject (true));
+   QStringList problems;
+   CHECK (w.loadPartList ("urg/order.csv", &problems) && problems.isEmpty ());
+   CHECK (w.partList ().size () == 2 && w.partList ()[0].urgent && !w.partList ()[1].urgent);
+}
+
 // ---- un-nest: every part off the sheets in one step, and back with undo
 static void unnest (MainWindow &w)
 {
@@ -2517,6 +2584,7 @@ int main (int argc, char **argv)
       drawPro (w);
       partCheckAndLeads (w);
       headShieldGui (w);
+      urgentParts (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -3702,6 +3770,7 @@ int main (int argc, char **argv)
    bendLines (w);
    sheetFormats (w);
    fillers (w);
+   urgentParts (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

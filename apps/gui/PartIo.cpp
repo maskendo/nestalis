@@ -29,6 +29,7 @@ std::vector<Part> fromSvg (const QByteArray &svg, QString *error)
    QHash<QString, int> quantity;
    QHash<QString, std::vector<double>> turns; // data-giros="0,180": the angles it may take
    QSet<QString> fillers; // data-relleno="1": a filler part
+   QSet<QString> urgents; // data-urgente="1": an urgent part
    // data-marcas="x y x y;x y x y": bend and marking lines, mm from the corner of the outline's box
    QHash<QString, std::vector<std::vector<QPointF>>> markLines;
    QXmlStreamReader xml (svg);
@@ -42,6 +43,9 @@ std::vector<Part> fromSvg (const QByteArray &svg, QString *error)
       }
       if (xml.attributes ().value (QStringLiteral ("data-relleno")) == QLatin1String ("1")) {
          fillers.insert (id);
+      }
+      if (xml.attributes ().value (QStringLiteral ("data-urgente")) == QLatin1String ("1")) {
+         urgents.insert (id);
       }
       if (xml.attributes ().hasAttribute (QStringLiteral ("data-marcas"))) {
          std::vector<std::vector<QPointF>> lines;
@@ -92,6 +96,7 @@ std::vector<Part> fromSvg (const QByteArray &svg, QString *error)
       part.copies = std::max (1, quantity.value (QString::fromStdString (part.id), std::max (1, part.copies)));
       part.rotations = turns.value (QString::fromStdString (part.id));
       part.filler = fillers.contains (QString::fromStdString (part.id));
+      part.urgent = !part.filler && urgents.contains (QString::fromStdString (part.id));
       if (markLines.contains (QString::fromStdString (part.id))) {
          const Box box = Geometry::boundingBox (part.shape.outer);
          for (const auto &line : markLines.value (QString::fromStdString (part.id))) {
@@ -176,7 +181,8 @@ QByteArray toSvg (const std::vector<Part> &parts)
                  .arg (std::max (1, part.copies))
                  .arg (d.trimmed ())
                  .arg ((turns.isEmpty () ? QString () : QStringLiteral (" data-giros=\"%1\"").arg (turns.join (QLatin1Char (','))))
-                      + (part.filler ? QStringLiteral (" data-relleno=\"1\"") : QString ()) + marksAttribute);
+                      + (part.filler ? QStringLiteral (" data-relleno=\"1\"") : QString ())
+                      + (part.urgent && !part.filler ? QStringLiteral (" data-urgente=\"1\"") : QString ()) + marksAttribute);
 
       x += w + gap;
       rowHeight = std::max (rowHeight, h);
@@ -185,7 +191,7 @@ QByteArray toSvg (const std::vector<Part> &parts)
    const double height = y + rowHeight + gap;
 
    QString svg = QStringLiteral ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                                 "<!-- Nestalis parts. Units: mm. data-cantidad = number of copies; data-giros = the only angles it may take; data-relleno=\"1\" = a filler part; data-marcas = bend lines, mm from the corner of the part. -->\n"
+                                 "<!-- Nestalis parts. Units: mm. data-cantidad = number of copies; data-giros = the only angles it may take; data-relleno=\"1\" = a filler part; data-urgente=\"1\" = an urgent part; data-marcas = bend lines, mm from the corner of the part. -->\n"
                                  "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%1mm\" height=\"%2mm\" viewBox=\"0 0 %1 %2\">\n")
                     .arg (width, 0, 'f', 2)
                     .arg (height, 0, 'f', 2);

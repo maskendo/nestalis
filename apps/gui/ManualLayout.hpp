@@ -42,6 +42,8 @@ public:
    void setPartRotations (const std::string &id, const std::vector<double> &angles);
    /// Marks a part of the layout as a filler (Part::filler), by its name.
    void setPartFiller (const std::string &id, bool filler);
+   /// Marks a part of the layout as urgent (Part::urgent), by its name.
+   void setPartUrgent (const std::string &id, bool urgent);
    /// Index of `part` in parts(), or -1.
    int indexOf (const nestalis::Part &part) const;
 

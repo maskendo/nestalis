@@ -433,6 +433,25 @@ namespace
       }
       const Box &usableBox () const { return *sheetBox_; }
       long double areaOfCopy (int c) const { return partArea_[static_cast<size_t> (copy (c).part)]; }
+      /// The copy belongs to an urgent part (Part::urgent).
+      bool urgentCopy (int c) const { return parts_[static_cast<size_t> (copy (c).part)].urgent; }
+      /// Some part is urgent.
+      bool anyUrgent () const
+      {
+         return std::any_of (parts_.begin (), parts_.end (), [] (const Part &p) { return p.urgent && p.copies > 0; });
+      }
+
+      /**
+       * Moves the copies of urgent parts to the front of an order, keeping the order within each
+       * group: placed first, they take the first sheets.
+       *
+       * @param copyOf Copy id of an entry of `order`.
+       */
+      template <typename CopyOf>
+      void urgentFirst (std::vector<int> &order, CopyOf copyOf) const
+      {
+         std::stable_partition (order.begin (), order.end (), [&] (int e) { return urgentCopy (copyOf (e)); });
+      }
       const Box &boundsOfCopy (int c) const { return variants_[static_cast<size_t> (copy (c).part)][0].bounds; }
 
       /**
@@ -496,11 +515,13 @@ namespace
        * @param step  Called after each copy with the number processed; return false to abort.
        * @param tilts See placeOn().
        */
-      Layout layout (const std::vector<int> &order, const std::vector<int> &rot, int maxSheets,
+      Layout layout (const std::vector<int> &orderIn, const std::vector<int> &rot, int maxSheets,
                      const std::function<bool (int)> &step, bool tilts = true) const
       {
          Layout out;
          int done = 0;
+         std::vector<int> order = orderIn;
+         urgentFirst (order, [] (int c) { return c; });
          for (int c : order) {
             const int pinned = rot.empty () ? -1 : rot[static_cast<size_t> (c)];
             bool placed = false;
@@ -1260,6 +1281,8 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
       // A small change aimed at the fill: bring in a copy that was left out, swap two copies
       // that went in, push one back, or turn one. Moves among copies that stay out change nothing,
       // so they are not wasted on.
+      const bool urgent = nester.anyUrgent ();
+      auto localCopy = [&] (int i) { return remaining[static_cast<size_t> (i)]; };
       auto mutateFill = [&] (Individual &ind, const std::vector<char> &took) {
          std::geometric_distribution<int> extra (0.5);
          const int changes = 1 + extra (rng);
@@ -1270,7 +1293,7 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
             }
             if (in.empty ()) {
                GaEngine::mutate (ind, rng, ga);
-               return;
+               break;
             }
             auto pick = [&] (const std::vector<int> &v) { return v[std::uniform_int_distribution<size_t> (0, v.size () - 1) (rng)]; };
             auto moveTo = [&] (int from, int to) {
@@ -1291,6 +1314,9 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
             } else {
                std::swap (ind.order[static_cast<size_t> (pick (in))], ind.order[static_cast<size_t> (pick (in))]);
             }
+         }
+         if (urgent) {
+            nester.urgentFirst (ind.order, localCopy);
          }
          ind.evaluated = false;
       };
@@ -1322,6 +1348,11 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
          const Box &b = nester.boundsOfCopy (c);
          return static_cast<long double> (b.max_x - b.min_x) * static_cast<long double> (b.max_y - b.min_y);
       });
+      if (urgent) {
+         for (Individual &s : seeds) {
+            nester.urgentFirst (s.order, localCopy);
+         }
+      }
       std::vector<std::vector<char>> seedTook;
       std::vector<FillMarks> seedMarks;
       evaluations += evalBatch (seeds, seedTook, seedMarks);

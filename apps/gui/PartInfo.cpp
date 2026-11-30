@@ -231,6 +231,9 @@ PartInfoDialog::PartInfoDialog (PartInfoInput input, QWidget *parent) : QDialog 
    if (in_.part.filler) {
       notes << T ("Filler part");
    }
+   if (in_.part.urgent && !in_.part.filler) {
+      notes << T ("Urgent");
+   }
    if (in_.part.rotations.size () == 1) {
       notes << T ("Not rotated");
    } else if (!in_.part.rotations.empty ()) {

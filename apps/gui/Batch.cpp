@@ -211,6 +211,7 @@ int run (MainWindow &w, const Options &o, QTextStream &out)
    summary[QStringLiteral ("partsRequested")] = requested;
    summary[QStringLiteral ("partsPlaced")] = placed;
    summary[QStringLiteral ("fillersLeft")] = static_cast<int> (sol.fillersLeft.size ());
+   summary[QStringLiteral ("urgentSheets")] = w.urgentSheets (); // the urgent parts are all on sheets 1..N
    summary[QStringLiteral ("sheets")] = sol.binsUsed;
    summary[QStringLiteral ("utilization")] = sol.density;
    summary[QStringLiteral ("machineSeconds")] = seconds;
@@ -239,6 +240,9 @@ int run (MainWindow &w, const Options &o, QTextStream &out)
    out << QStringLiteral ("  ") << QDir::toNativeSeparators (json) << Qt::endl;
    if (!sol.fillersLeft.empty ()) {
       out << T ("Filler parts left out (no room): %1").arg (sol.fillersLeft.size ()) << Qt::endl;
+   }
+   if (const int u = w.urgentSheets (); u > 0) {
+      out << T ("Urgent parts: on sheets 1–%1").arg (u) << Qt::endl;
    }
    if (missing > 0) {
       out << T ("Warning: %1 parts do not fit on the sheet").arg (missing) << Qt::endl;

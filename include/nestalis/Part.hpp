@@ -51,6 +51,12 @@ struct Part {
    bool filler {false};
 
    /**
+    * @brief Urgent part: its copies are nested before the others, so they go on the first sheets
+    * (those cut first) and the other parts fill the space they leave. Ignored for filler parts.
+    */
+   bool urgent {false};
+
+   /**
     * @brief Lines to engrave (mark) on the part rather than cut: bend lines for the press brake,
     * centre lines, welding marks. Open polylines (or closed ones, first point repeated), in the
     * same coordinates as `shape`; they turn and move with it.

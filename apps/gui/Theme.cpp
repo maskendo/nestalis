@@ -523,6 +523,13 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       p.drawPath (shield);
       poly ({{9, 8}, {15, 8}, {13.5, 13}, {10.5, 13}}, true);
       line (12, 13, 12, 16.5);
+   } else if (name == QLatin1String ("urgent")) {
+      // A stack of sheets with an arrow to the top one: urgent parts go on the first sheets.
+      poly ({{3.5, 16}, {14.5, 16}, {14.5, 20.5}, {3.5, 20.5}, {3.5, 16}});
+      line (3.5, 13, 14.5, 13);
+      line (3.5, 10, 14.5, 10);
+      line (18.5, 20.5, 18.5, 4.5);
+      poly ({{15.5, 7.5}, {18.5, 4.5}, {21.5, 7.5}});
    } else if (name == QLatin1String ("check")) {
       // A part on a sheet of paper, ticked: the parts looked over.
       p.drawRoundedRect (QRectF (5, 3, 14, 18), 2, 2);

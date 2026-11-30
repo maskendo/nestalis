@@ -170,6 +170,18 @@ bool writePdf (const QString &path, const Input &in)
    if (in.due.isValid ()) {
       facts.push_back ({T ("Due"), QLocale ().toString (in.due, QLocale::LongFormat)});
    }
+   {
+      int urgentLast = 0; // the urgent parts are on the first sheets: which ones to cut first
+      for (const SolutionItem &it : layout.solution ().placements) {
+         const Part &p = layout.parts ()[static_cast<size_t> (it.partIndex)];
+         if (p.urgent && !p.filler) {
+            urgentLast = std::max (urgentLast, it.binIndex + 1);
+         }
+      }
+      if (urgentLast > 0) {
+         facts.push_back ({T ("Urgent"), urgentLast == 1 ? T ("sheet 1: cut it first") : T ("sheets 1–%1: cut them first").arg (urgentLast)});
+      }
+   }
    if (facts.size () % 2 == 1) {
       facts.push_back ({QString (), QString ()});
    }

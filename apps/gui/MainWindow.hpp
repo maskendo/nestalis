@@ -98,6 +98,8 @@ public:
    void setPartRotations (int row, const std::vector<double> &angles);
    /// Filler part (Part::filler): nested only into the space the other parts leave.
    void setPartFiller (int row, bool filler);
+   /// Urgent part (Part::urgent): nested first, on the first sheets.
+   void setPartUrgent (int row, bool urgent);
    const std::vector<nestalis::Part> &partList () const { return parts_; }
    /// "  ·  ↔ laminado", "  ·  sin girar" or nothing, for the list.
    static QString rotationText (const nestalis::Part &part);
@@ -200,6 +202,8 @@ public:
    std::vector<struct MachineResult> compareMachines () const;
    /// Machine time of the whole job, sheet changes included (seconds).
    double jobSeconds () const { return jobSeconds_; }
+   /// How many of the first sheets the urgent parts take (0: none placed).
+   int urgentSheets () const;
 
    /// Common-line cutting: edges shared by two parts (one kerf apart) are cut once.
    void setCommonLine (bool on);

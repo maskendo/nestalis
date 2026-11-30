@@ -94,6 +94,9 @@ QJsonArray partsToJson (const std::vector<Part> &parts)
       if (p.filler) {
          o[QStringLiteral ("relleno")] = true; // only in the space the others leave
       }
+      if (p.urgent) {
+         o[QStringLiteral ("urgente")] = true; // nested first, on the first sheets
+      }
       if (!p.marks.empty ()) {
          QJsonArray marks; // bend and marking lines, to engrave
          for (const Ring &m : p.marks) {
@@ -120,6 +123,7 @@ bool partsFromJson (const QJsonValue &v, std::vector<Part> &parts)
       p.id = o.value (QStringLiteral ("nombre")).toString ().toStdString ();
       p.copies = std::clamp (o.value (QStringLiteral ("cantidad")).toInt (1), 1, 9999); // as the quantity box takes
       p.filler = o.value (QStringLiteral ("relleno")).toBool (false);
+      p.urgent = !p.filler && o.value (QStringLiteral ("urgente")).toBool (false);
       for (const QJsonValue &m : o.value (QStringLiteral ("marcas")).toArray ()) {
          Ring ring;
          if (ringFromJson (m, ring) && ring.size () >= 2) {

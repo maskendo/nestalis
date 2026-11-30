@@ -123,6 +123,15 @@ void ManualLayout::setPartFiller (const std::string &id, bool filler)
    }
 }
 
+void ManualLayout::setPartUrgent (const std::string &id, bool urgent)
+{
+   for (Part &p : parts_) {
+      if (p.id == id) {
+         p.urgent = urgent;
+      }
+   }
+}
+
 int ManualLayout::requestedTotal () const
 {
    int total = 0;
