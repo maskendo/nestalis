@@ -250,6 +250,154 @@ namespace
    }
 
    /// Whether the path from @p e through @p pts crosses the contour (touching it at @p e is fine).
+   /// Shortest distance between the segments a-b and c-d (0 if they cross).
+   double segSegDist (const CutPoint &a, const CutPoint &b, const CutPoint &c, const CutPoint &d)
+   {
+      auto cross = [] (const CutPoint &o, const CutPoint &p, const CutPoint &q) { return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x); };
+      const double d1 = cross (c, d, a), d2 = cross (c, d, b), d3 = cross (a, b, c), d4 = cross (a, b, d);
+      if (((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0)) && d1 != 0 && d2 != 0 && d3 != 0 && d4 != 0) {
+         return 0.0;
+      }
+      auto pointSeg = [] (const CutPoint &p, const CutPoint &s, const CutPoint &t) {
+         const double dx = t.x - s.x, dy = t.y - s.y, len2 = dx * dx + dy * dy;
+         const double u = len2 > 0.0 ? std::clamp (((p.x - s.x) * dx + (p.y - s.y) * dy) / len2, 0.0, 1.0) : 0.0;
+         return std::hypot (p.x - s.x - u * dx, p.y - s.y - u * dy);
+      };
+      return std::min ({pointSeg (a, c, d), pointSeg (b, c, d), pointSeg (c, a, b), pointSeg (d, a, b)});
+   }
+
+   /**
+    * Loops on the sharp corners of a contour's path (CutParams::cornerLoop). A corner is a vertex
+    * of the path (from `from`, not the entry point nor the closing one), or a run of segments
+    * shorter than `shortSide` (the little arc the kerf compensation rounds a corner with), between
+    * two longer sides. Where the material's angle there is under `maxAngle`, the path goes on
+    * straight `size` mm along the side it came by, turns round in the scrap and comes back into
+    * the corner along the next side: Vin, Vin + a·size, Vin + (a − b)·size, Vout − b·size, Vout (a
+    * the way in, b the way out). That lies in the angle opposite the material's, so in the scrap,
+    * along the compensated sides: the corner of the part stays sharp. A loop that would come
+    * within `keep` mm of any contour of the sheet (its own included, away from the corner) is left
+    * out. Micro-joint gaps are never touched.
+    *
+    * @return The loops added and the sharp corners left without one.
+    */
+   std::pair<int, int> addCornerLoops (CutContour &c, const Loop &l, size_t from, double size, double maxAngle, double keep,
+                                       double shortSide, const std::vector<Loop> &loops)
+   {
+      if (c.path.size () < from + 3 || size <= 0.0) {
+         return {0, 0};
+      }
+      double area2 = 0.0; // twice the signed area of the ring
+      for (size_t i = 0, n = l.ring.size (); i < n; ++i) {
+         const CutPoint &p = l.ring[i], &q = l.ring[(i + 1) % n];
+         area2 += p.x * q.y - q.x * p.y;
+      }
+      const bool materialLeft = (area2 > 0.0) == (l.hole < 0); // turning that way turns towards the material
+      const std::vector<CutPoint> &in = c.path;
+      const size_t last = in.size () - 1; // the closing point
+      auto len = [&] (size_t k) { return std::hypot (in[k].x - in[k - 1].x, in[k].y - in[k - 1].y); }; // segment ending at k
+      auto near = [] (const CutPoint &p, const CutPoint &q, double d) { return std::hypot (p.x - q.x, p.y - q.y) <= d; };
+      int added = 0, skipped = 0;
+      std::vector<CutPoint> path (in.begin (), in.begin () + static_cast<std::ptrdiff_t> (from) + 1);
+      std::vector<char> on (c.cutting.begin (), c.cutting.begin () + static_cast<std::ptrdiff_t> (from) + 1);
+      size_t k = from + 1;
+      while (k <= last) {
+         // A corner starts at k after a long side; it ends at j, before the next long side.
+         size_t j = k;
+         bool looped = false;
+         if (k < last && len (k) >= shortSide && c.cutting[k] == 1) {
+            while (j + 1 < last && len (j + 1) < shortSide && c.cutting[j + 1] == 1) {
+               ++j;
+            }
+            if (j + 1 <= last && len (j + 1) >= shortSide && c.cutting[j + 1] == 1) {
+               const CutPoint vin = in[k], vout = in[j];
+               const double la = len (k), lb = len (j + 1);
+               const CutPoint a {(vin.x - in[k - 1].x) / la, (vin.y - in[k - 1].y) / la};
+               const CutPoint b {(in[j + 1].x - vout.x) / lb, (in[j + 1].y - vout.y) / lb};
+               const double cr = a.x * b.y - a.y * b.x, dt = a.x * b.x + a.y * b.y;
+               const double turn = std::atan2 (std::fabs (cr), dt) * 180.0 / M_PI; // 0 = straight on
+               if (std::fabs (cr) > 1e-9 && (cr > 0.0) == materialLeft && 180.0 - turn < maxAngle) {
+                  const CutPoint p1 {vin.x + a.x * size, vin.y + a.y * size};
+                  const CutPoint cc {p1.x - b.x * size, p1.y - b.y * size};
+                  const CutPoint p2 {vout.x - b.x * size, vout.y - b.y * size};
+                  const CutPoint poly[5] = {vin, p1, cc, p2, vout};
+                  double minX = vin.x, maxX = vin.x, minY = vin.y, maxY = vin.y;
+                  for (const CutPoint &q : poly) {
+                     minX = std::min (minX, q.x);
+                     maxX = std::max (maxX, q.x);
+                     minY = std::min (minY, q.y);
+                     maxY = std::max (maxY, q.y);
+                  }
+                  minX -= keep;
+                  maxX += keep;
+                  minY -= keep;
+                  maxY += keep;
+                  const double atCorner = shortSide + 1e-6; // own sides this near the corner meet the loop there
+                  bool clear = true;
+                  for (const Loop &o : loops) {
+                     if (!clear) {
+                        break;
+                     }
+                     if (o.maxX < minX || o.minX > maxX || o.maxY < minY || o.minY > maxY) {
+                        continue;
+                     }
+                     const size_t n = o.ring.size ();
+                     for (size_t i = 0; i < n && clear; ++i) {
+                        const CutPoint &s = o.ring[i], &t = o.ring[(i + 1) % n];
+                        const bool own = &o == &l;
+                        const bool atV = near (s, vin, atCorner) || near (t, vin, atCorner) || near (s, vout, atCorner) || near (t, vout, atCorner);
+                        if (own && atV) {
+                           continue; // the sides of this very corner
+                        }
+                        for (int e = 0; e < 4 && clear; ++e) {
+                           const bool fromV = e == 0 || e == 3; // the sides of the loop that leave or reach the corner
+                           if (atV && fromV) {
+                              continue; // another contour through the same point: cannot tell, let it be
+                           }
+                           if (segSegDist (poly[e], poly[e + 1], s, t) < keep) {
+                              clear = false;
+                           }
+                        }
+                     }
+                     // A small contour wholly inside the loop.
+                     if (clear && &o != &l && n > 0) {
+                        const CutPoint &r = o.ring[0];
+                        bool inside = false;
+                        for (int e = 0, f = 4; e < 5; f = e++) {
+                           if (((poly[e].y > r.y) != (poly[f].y > r.y))
+                               && (r.x < (poly[f].x - poly[e].x) * (r.y - poly[e].y) / (poly[f].y - poly[e].y) + poly[e].x)) {
+                              inside = !inside;
+                           }
+                        }
+                        clear = !inside;
+                     }
+                  }
+                  if (clear) {
+                     for (const CutPoint &w : poly) {
+                        path.push_back (w);
+                        on.push_back (1);
+                     }
+                     on[on.size () - 5] = c.cutting[k];
+                     ++added;
+                     looped = true;
+                  } else {
+                     ++skipped;
+                  }
+               }
+            }
+         }
+         if (looped) {
+            k = j + 1;
+            continue;
+         }
+         path.push_back (in[k]);
+         on.push_back (c.cutting[k]);
+         ++k;
+      }
+      c.path = std::move (path);
+      c.cutting = std::move (on);
+      return {added, skipped};
+   }
+
    bool crossesRing (const Loop &l, const CutPoint &e, const std::vector<CutPoint> &pts)
    {
       const size_t n = l.ring.size ();
@@ -600,6 +748,7 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
          c.path.push_back (l.ring[(bestVertex + k) % l.ring.size ()]);
       }
       c.cutting.assign (c.path.size (), 1);
+      const size_t entryIndex = c.path.size () - l.ring.size () - 1; // where the lead-in meets the contour
       // Micro-joints: evenly round the outline, the first half a step after the entry point.
       const bool big = std::max (l.maxX - l.minX, l.maxY - l.minY) >= params.tabMinSize;
       int tabsHere = (l.hole < 0 && params.tabs > 0 && params.tabWidth > 0.0 && big) ? params.tabs : 0;
@@ -656,6 +805,12 @@ CutSheetPlan CutPlanner::plan (const std::vector<Polygon> &parts, const CutParam
          c.path = std::move (path);
          c.cutting = std::move (on);
          c.tabs = tabsHere;
+      }
+      if (params.cornerLoop > 0.0) {
+         const auto [added, skipped] = addCornerLoops (c, l, entryIndex, params.cornerLoop, params.cornerLoopAngle, 0.05,
+                                                         std::max (0.02, 1.6 * params.kerf), loops);
+         plan.cornerLoops += added;
+         plan.cornerLoopsSkipped += skipped;
       }
       if (params.overcut > 0.0) {
          // Past the entry point along the contour, as far as asked (never more than a quarter of it).

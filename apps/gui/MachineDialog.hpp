@@ -88,6 +88,8 @@ private:
    QDoubleSpinBox *drill_ {nullptr}; ///< holes smaller than this are marked, not cut
    QDoubleSpinBox *overcut_ {nullptr}; ///< the cut goes on past the entry point
    QDoubleSpinBox *leadOut_ {nullptr}; ///< away into the scrap before the beam goes off
+   QDoubleSpinBox *cornerLoop_ {nullptr}; ///< loops on the sharp corners (size)
+   QDoubleSpinBox *cornerLoopAngle_ {nullptr}; ///< corners sharper than this get one
    class QCheckBox *entryOnEdges_ {nullptr}; ///< enter in the middle of a side, never at a corner
    class QCheckBox *leadArc_ {nullptr}; ///< lead-in as a tangent arc
    nestalis::CutParams kept_; ///< what this dialog does not show (the slats, the head shield)

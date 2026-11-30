@@ -62,6 +62,13 @@ struct NESTALIS_API CutParams {
    /// switched off, so the end leaves no mark on the part (mm, 0 = none). A quarter circle when
    /// CutParams::leadArc is on, else straight away from the contour; none where there is no room.
    double leadOut {0.0};
+   /// Loops on sharp corners: where the part's corner is sharper than CutParams::cornerLoopAngle,
+   /// the cut goes on straight past it this far (mm), turns round in the scrap and comes back
+   /// into the corner already along the next side. The head never stops or turns on the part, so
+   /// the corner comes out sharp instead of burnt and rounded (thick sheet). 0 = none. Corners
+   /// where the loop would come near another contour are cut as usual.
+   double cornerLoop {0.0};
+   double cornerLoopAngle {95.0}; ///< Corners of the part sharper than this (degrees) get a loop.
 
    // ---- head shield (HeadShield.hpp): keep the head away from pieces that may tip
    bool headShield {false};
@@ -128,6 +135,8 @@ struct NESTALIS_API CutSheetPlan {
    double markLength {0.0}; ///< mm
    double sharedLength {0.0}; ///< mm of common lines, cut once instead of twice
    int markedHoles {0}; ///< holes left for the drill: marked on their centre (CutParams::markHolesBelow)
+   int cornerLoops {0}; ///< sharp corners cut with a loop (CutParams::cornerLoop)
+   int cornerLoopsSkipped {0}; ///< sharp corners with no room for the loop (too near another contour)
    // ---- head shield
    /// The pieces that may tip once cut (a convex 16-gon round each, mm), in cutting order.
    std::vector<std::vector<CutPoint>> hazards;

@@ -3769,7 +3769,7 @@ void MainWindow::updateCutPanel ()
           << params.tabWidth << params.tabMinSize << static_cast<int> (machine_.kind) << remnant_ << spacing_->value () << mark_ << markBends_ << skeleton_ << skeletonStep_
           << params.markFeed << params.markPower << static_cast<int> (params.order) << params.commonLine << params.sheetChange
           << params.markHolesBelow << params.overcut << params.entryOnEdges << params.leadArc << params.leadOut
-          << params.headShield << params.slatPitch << params.slatsAlongX << params.shieldClearance << params.shieldRange << params.shieldJoints
+          << params.cornerLoop << params.cornerLoopAngle << params.headShield << params.slatPitch << params.slatsAlongX << params.shieldClearance << params.shieldRange << params.shieldJoints
           << params.shieldRisk << params.shieldMinSize
           << machine_.name << machine_.post; // both are named in the summary
    }
@@ -3888,6 +3888,15 @@ void MainWindow::updateCutPanel ()
    }
    if (drilled > 0) {
       lines << T ("Holes to drill: %1, marked with a cross (smaller than %2 mm)").arg (drilled).arg (number (params.markHolesBelow, 1));
+   }
+   if (params.cornerLoop > 0.0) {
+      int loops = 0, skipped = 0;
+      for (const CutSheetPlan &plan : cutPlans_) {
+         loops += plan.cornerLoops;
+         skipped += plan.cornerLoopsSkipped;
+      }
+      lines << T ("Corner loops: %1 sharp corners (under %2°) cut with a loop of %3 mm").arg (loops).arg (number (params.cornerLoopAngle, 0)).arg (number (params.cornerLoop, 1))
+                  + (skipped > 0 ? T (" · %1 without one, too near another part").arg (skipped) : QString ());
    }
    if (headShield_) {
       int hazards = 0, held = 0, deferred = 0, detours = 0, blocked = 0;
@@ -4098,6 +4107,8 @@ std::vector<MachineResult> MainWindow::compareMachines () const
       p.entryOnEdges = r.current ? p.entryOnEdges : job.entryOnEdges;
       p.leadArc = r.current ? p.leadArc : job.leadArc;
       p.leadOut = r.current ? p.leadOut : job.leadOut;
+      p.cornerLoop = r.current ? p.cornerLoop : job.cornerLoop;
+      p.cornerLoopAngle = r.current ? p.cornerLoopAngle : job.cornerLoopAngle;
       // The table and the shield are the job's: the same pieces tip whatever the machine.
       p.headShield = job.headShield;
       p.slatPitch = job.slatPitch;

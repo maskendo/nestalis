@@ -224,6 +224,13 @@ bool writePdf (const QString &path, const Input &in)
                                                  .arg (held)
                                                  .arg (detours)});
       }
+      if (cp.cornerLoop > 0.0) {
+         int loops = 0;
+         for (const CutSheetPlan &plan : plans) {
+            loops += plan.cornerLoops;
+         }
+         facts.push_back ({T ("Corner loops"), T ("%1 mm on corners under %2° (%3 corners)").arg (num (cp.cornerLoop, 1), num (cp.cornerLoopAngle, 0)).arg (loops)});
+      }
       if (cp.leadOut > 0.0) {
          facts.push_back ({T ("Lead-out"), (cp.leadArc ? T ("%1 mm, an arc into the scrap") : T ("%1 mm into the scrap")).arg (num (cp.leadOut, 1))});
       }

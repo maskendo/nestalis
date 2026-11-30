@@ -503,6 +503,61 @@ TEST (CutPlanner, LeadOutLeavesThePartIntoTheScrap)
    }
 }
 
+TEST (CutPlanner, CornerLoopsGoRoundTheSharpCornersInTheScrap)
+{
+   CutParams params;
+   params.leadIn = 2.0;
+   params.entryOnEdges = true; // every corner is a corner of the path, not the entry
+   const CutSheetPlan none = CutPlanner::plan ({square (10, 10, 50)}, params);
+   params.cornerLoop = 2.0;
+   const CutSheetPlan loops = CutPlanner::plan ({square (10, 10, 50)}, params);
+   EXPECT_EQ (loops.cornerLoops, 4);
+   EXPECT_EQ (loops.cornerLoopsSkipped, 0);
+   const CutContour &c = loops.contours[0];
+   EXPECT_EQ (c.path.size (), none.contours[0].path.size () + 4 * 4);
+   EXPECT_NEAR (c.length - none.contours[0].length, 4 * 4 * 2.0, 1e-6); // each loop: four sides of 2 mm
+   for (const CutPoint &p : c.path) {
+      EXPECT_FALSE (p.x > 10 + 1e-9 && p.x < 60 - 1e-9 && p.y > 10 + 1e-9 && p.y < 60 - 1e-9) << p.x << " " << p.y; // never into the part
+   }
+   // With a kerf the compensated path rounds each corner with a little arc: still one loop per
+   // corner, along the compensated sides, and the corner of the part is not touched.
+   {
+      CutParams k = params;
+      k.kerf = 0.2;
+      const CutSheetPlan kerfed = CutPlanner::plan ({square (10, 10, 50)}, k);
+      EXPECT_EQ (kerfed.cornerLoops, 4);
+      for (const CutPoint &p : kerfed.contours[0].path) {
+         EXPECT_FALSE (p.x > 10 - 0.1 + 1e-6 && p.x < 60 + 0.1 - 1e-6 && p.y > 10 - 0.1 + 1e-6 && p.y < 60 + 0.1 - 1e-6) << p.x << " " << p.y;
+      }
+   }
+   // Square corners only when asked: under 85° none of them is sharp.
+   params.cornerLoopAngle = 85.0;
+   EXPECT_EQ (CutPlanner::plan ({square (10, 10, 50)}, params).cornerLoops, 0);
+   params.cornerLoopAngle = 95.0;
+
+   // A square hole: its corners are not sharp for the material round it (270°): no loops there.
+   Polygon plate = square (0, 0, 100);
+   plate.holes.push_back (square (40, 40, 20).outer);
+   const CutSheetPlan withHole = CutPlanner::plan ({plate}, params);
+   EXPECT_EQ (withHole.cornerLoops, 4);
+   for (const CutContour &k : withHole.contours) {
+      if (k.hole == 0) {
+         for (const CutPoint &p : k.path) {
+            EXPECT_TRUE (p.x >= 40 - 1e-9 && p.x <= 60 + 1e-9 && p.y >= 40 - 1e-9 && p.y <= 60 + 1e-9);
+         }
+      }
+   }
+
+   // A 30° tip gets one; a tip 1 mm from another part has no room for it and is cut as usual.
+   Polygon tri;
+   tri.outer = {{0, 0}, {40 * S, 0}, {40 * S, 23094 * S / 1000}, {0, 0}}; // tan 30° · 40
+   const CutSheetPlan tip = CutPlanner::plan ({tri}, params);
+   EXPECT_EQ (tip.cornerLoops, 3); // 30°, 60° and the square corner
+   const CutSheetPlan close = CutPlanner::plan ({square (0, 0, 20), square (21, 0, 20)}, params);
+   EXPECT_GT (close.cornerLoopsSkipped, 0);
+   EXPECT_EQ (close.cornerLoops + close.cornerLoopsSkipped, 8);
+}
+
 TEST (CutPlanner, EntryOnEdgesAvoidsTheCorners)
 {
    CutParams params;

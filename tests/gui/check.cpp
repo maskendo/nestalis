@@ -1772,6 +1772,25 @@ static void partCheckAndLeads (MainWindow &w)
       md.grab ().save ("ui_76_machine_leads.png");
       md.close ();
    }
+   // Loops on the sharp corners: longer cut, counted in the report and kept by the machine.
+   m.params.cornerLoop = 2.0;
+   m.params.cornerLoopAngle = 95.0;
+   w.setMachine (m);
+   pump (200);
+   int loops = 0;
+   for (const auto &plan : w.cutPlan ()) loops += plan.cornerLoops;
+   const auto looped = total ();
+   std::printf ("corner loops: %d, cut %.0f -> %.0f mm\n", loops, arcs.first, looped.first);
+   CHECK (loops > 4 && looped.first > arcs.first + loops * 7.0);
+   {
+      QString text;
+      for (auto *l : w.findChildren<QLabel *> ("detail")) text += l->text () + "\n";
+      CHECK (text.contains (I18n::text ("Corner loops: %1 sharp corners (under %2°) cut with a loop of %3 mm").section ("%1", 0, 0)));
+      const MachineProfile back = MachineDialog::fromJson (MachineDialog::toJson (w.machine ()), MachineProfile ());
+      CHECK (std::abs (back.params.cornerLoop - 2.0) < 1e-9 && std::abs (back.params.cornerLoopAngle - 95.0) < 1e-9);
+      MachineDialog md (w.machine (), &w);
+      CHECK (std::abs (md.profile ().params.cornerLoop - 2.0) < 1e-9);
+   }
    w.setCutPathVisible (true);
    pump (100);
    w.view ()->fitInView (QRectF (0, 0, 200, 120), Qt::KeepAspectRatio);

@@ -100,6 +100,7 @@ bool sameParams (const nestalis::CutParams &p, const nestalis::CutParams &q)
    return p.feed == q.feed && p.rapid == q.rapid && p.pierceSeconds == q.pierceSeconds && p.leadIn == q.leadIn && p.costPerHour == q.costPerHour
           && p.kerf == q.kerf && p.tabs == q.tabs && p.tabWidth == q.tabWidth && p.tabMinSize == q.tabMinSize
           && p.markHolesBelow == q.markHolesBelow && p.overcut == q.overcut && p.entryOnEdges == q.entryOnEdges && p.leadArc == q.leadArc && p.leadOut == q.leadOut
+          && p.cornerLoop == q.cornerLoop && p.cornerLoopAngle == q.cornerLoopAngle
           && p.slatPitch == q.slatPitch && p.slatsAlongX == q.slatsAlongX && p.shieldClearance == q.shieldClearance && p.shieldRange == q.shieldRange
           && p.shieldJoints == q.shieldJoints && p.shieldRisk == q.shieldRisk && p.shieldMinSize == q.shieldMinSize;
 }
@@ -187,6 +188,8 @@ MachineProfile MachineDialog::load ()
    m.params.entryOnEdges = s.value (QStringLiteral ("entryOnEdges"), m.params.entryOnEdges).toBool ();
    m.params.leadArc = s.value (QStringLiteral ("leadArc"), m.params.leadArc).toBool ();
    m.params.leadOut = get ("leadOut", m.params.leadOut);
+   m.params.cornerLoop = get ("cornerLoop", m.params.cornerLoop);
+   m.params.cornerLoopAngle = get ("cornerLoopAngle", m.params.cornerLoopAngle);
    m.params.slatPitch = get ("slatPitch", m.params.slatPitch);
    m.params.slatsAlongX = s.value (QStringLiteral ("slatsAlongX"), m.params.slatsAlongX).toBool ();
    m.params.shieldClearance = get ("shieldClearance", m.params.shieldClearance);
@@ -226,6 +229,8 @@ void MachineDialog::save (const MachineProfile &m)
    s.setValue (QStringLiteral ("entryOnEdges"), m.params.entryOnEdges);
    s.setValue (QStringLiteral ("leadArc"), m.params.leadArc);
    s.setValue (QStringLiteral ("leadOut"), m.params.leadOut);
+   s.setValue (QStringLiteral ("cornerLoop"), m.params.cornerLoop);
+   s.setValue (QStringLiteral ("cornerLoopAngle"), m.params.cornerLoopAngle);
    s.setValue (QStringLiteral ("slatPitch"), m.params.slatPitch);
    s.setValue (QStringLiteral ("slatsAlongX"), m.params.slatsAlongX);
    s.setValue (QStringLiteral ("shieldClearance"), m.params.shieldClearance);
@@ -263,6 +268,8 @@ QJsonObject MachineDialog::toJson (const MachineProfile &m)
    machine[QStringLiteral ("entrarPorArista")] = p.entryOnEdges;
    machine[QStringLiteral ("entradaEnArco")] = p.leadArc;
    machine[QStringLiteral ("longitudSalida")] = p.leadOut;
+   machine[QStringLiteral ("bucleEsquinas")] = p.cornerLoop;
+   machine[QStringLiteral ("anguloBucle")] = p.cornerLoopAngle;
    machine[QStringLiteral ("pasoLamas")] = p.slatPitch;
    machine[QStringLiteral ("lamasEnX")] = p.slatsAlongX;
    machine[QStringLiteral ("escudoHolgura")] = p.shieldClearance;
@@ -304,6 +311,8 @@ MachineProfile MachineDialog::fromJson (const QJsonObject &machine, const Machin
    p.entryOnEdges = machine.value (QStringLiteral ("entrarPorArista")).toBool (p.entryOnEdges);
    p.leadArc = machine.value (QStringLiteral ("entradaEnArco")).toBool (p.leadArc);
    p.leadOut = machine.value (QStringLiteral ("longitudSalida")).toDouble (p.leadOut);
+   p.cornerLoop = std::clamp (machine.value (QStringLiteral ("bucleEsquinas")).toDouble (p.cornerLoop), 0.0, 10.0);
+   p.cornerLoopAngle = std::clamp (machine.value (QStringLiteral ("anguloBucle")).toDouble (p.cornerLoopAngle), 10.0, 170.0);
    p.slatPitch = machine.value (QStringLiteral ("pasoLamas")).toDouble (p.slatPitch);
    p.slatsAlongX = machine.value (QStringLiteral ("lamasEnX")).toBool (p.slatsAlongX);
    p.shieldClearance = machine.value (QStringLiteral ("escudoHolgura")).toDouble (p.shieldClearance);
@@ -495,6 +504,9 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    overcut_->setSpecialValueText (T ("No overcut"));
    leadOut_ = spin (0, 20, 1, 0.5, T (" mm"));
    leadOut_->setSpecialValueText (T ("No lead-out"));
+   cornerLoop_ = spin (0, 10, 1, 0.5, T (" mm"));
+   cornerLoop_->setSpecialValueText (T ("No loops"));
+   cornerLoopAngle_ = spin (10, 170, 0, 5, T ("°"));
    entryOnEdges_ = new QCheckBox (T ("Enter on the sides, never at a corner"));
    leadArc_ = new QCheckBox (T ("Lead-in as an arc, tangent to the contour"));
    leadArc_->setToolTip (T ("The lead-in is a quarter circle (radius: the lead-in length) that meets the contour along it,\nso the start leaves no mark. Where there is no room for the arc, the lead-in is straight."));
@@ -537,12 +549,20 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    grid->addLayout (field (T ("Lead-out"), leadOut_,
                            T ("When each contour closes, the beam goes on this far into the scrap before it is switched "
                               "off,\nso the end leaves no mark on the part. An arc if the lead-in is an arc.")), 2, 1);
+   grid->addLayout (field (T ("Loops on sharp corners"), cornerLoop_,
+                           T ("At each sharp corner of a part the cut goes on straight this far, turns round in the scrap and comes "
+                              "back\ninto the corner along the next side: the head never stops or turns on the part, so the corner "
+                              "comes out sharp,\nnot burnt and rounded (thick sheet). Corners where the loop would come near "
+                              "another part are cut as usual.")), 5, 0);
+   grid->addLayout (field (T ("Loop corners under"), cornerLoopAngle_,
+                           T ("Corners of the part sharper than this get a loop: 95° takes the square corners too, 60° only "
+                              "the sharp tips")), 5, 1);
    auto *checks = new QHBoxLayout;
    checks->setSpacing (24);
    checks->addWidget (entryOnEdges_);
    checks->addWidget (leadArc_);
    checks->addStretch (1);
-   grid->addLayout (checks, 5, 0, 1, 3);
+   grid->addLayout (checks, 6, 0, 1, 3);
    grid->setColumnStretch (0, 1);
    grid->setColumnStretch (1, 1);
    grid->setColumnStretch (2, 1);
@@ -662,6 +682,8 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
          p.params.entryOnEdges = entryOnEdges_->isChecked ();
          p.params.leadArc = leadArc_->isChecked ();
          p.params.leadOut = leadOut_->value ();
+         p.params.cornerLoop = cornerLoop_->value ();
+         p.params.cornerLoopAngle = cornerLoopAngle_->value ();
          p.post = Posts::suggestedFor (p.kind); // the usual control of that kind of machine
          fill (p);
       }
@@ -670,9 +692,11 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    connect (markPower_, QOverload<int>::of (&QSpinBox::valueChanged), this, &MachineDialog::onEdited);
    connect (entryOnEdges_, &QCheckBox::toggled, this, &MachineDialog::onEdited);
    connect (leadArc_, &QCheckBox::toggled, this, &MachineDialog::onEdited);
-   for (QDoubleSpinBox *s : {feed_, rapid_, pierce_, leadIn_, kerf_, cost_, tabWidth_, tabMin_, markFeed_, sheetChange_, drill_, overcut_, leadOut_}) {
+   for (QDoubleSpinBox *s : {feed_, rapid_, pierce_, leadIn_, kerf_, cost_, tabWidth_, tabMin_, markFeed_, sheetChange_, drill_, overcut_, leadOut_,
+                              cornerLoop_, cornerLoopAngle_}) {
       connect (s, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, &MachineDialog::onEdited);
    }
+   connect (cornerLoop_, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] (double v) { cornerLoopAngle_->setEnabled (v > 0.0); });
    connect (tabs_, QOverload<int>::of (&QSpinBox::valueChanged), this, [this] (int n) {
       tabWidth_->setEnabled (n > 0);
       tabMin_->setEnabled (n > 0);
@@ -704,6 +728,9 @@ void MachineDialog::fill (const MachineProfile &m)
    entryOnEdges_->setChecked (p.entryOnEdges);
    leadArc_->setChecked (p.leadArc);
    leadOut_->setValue (p.leadOut);
+   cornerLoop_->setValue (p.cornerLoop);
+   cornerLoopAngle_->setValue (p.cornerLoopAngle);
+   cornerLoopAngle_->setEnabled (p.cornerLoop > 0.0);
    post_->setCurrentIndex (std::max (0, post_->findData (m.post)));
    folder_->setText (m.folder);
    // The usual pattern, with the field named in the language of the interface.
@@ -801,6 +828,8 @@ void MachineDialog::onEdited ()
       p.params.entryOnEdges = now.params.entryOnEdges;
       p.params.leadArc = now.params.leadArc;
       p.params.leadOut = now.params.leadOut;
+      p.params.cornerLoop = now.params.cornerLoop;
+      p.params.cornerLoopAngle = now.params.cornerLoopAngle;
       if (p.kind == now.kind && sameParams (p.params, now.params)) {
          filling_ = true;
          preset_->setCurrentIndex (preset_->findData (QStringLiteral ("preset:%1").arg (i)));
@@ -835,6 +864,8 @@ MachineProfile MachineDialog::profile () const
    m.params.entryOnEdges = entryOnEdges_->isChecked ();
    m.params.leadArc = leadArc_->isChecked ();
    m.params.leadOut = leadOut_->value ();
+   m.params.cornerLoop = cornerLoop_->value ();
+   m.params.cornerLoopAngle = cornerLoopAngle_->value ();
    // The table's slats and the head shield are set in their own dialog: kept as they were.
    m.params.slatPitch = kept_.slatPitch;
    m.params.slatsAlongX = kept_.slatsAlongX;
