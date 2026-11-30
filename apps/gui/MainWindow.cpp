@@ -1266,7 +1266,6 @@ QWidget *MainWindow::buildSettingsPanel ()
    auto *formatsButton = cardTool ("formats", T ("Compare sheet formats: this job on every commercial format and on the "
                                                  "stock, by sheets, utilisation and the cost of the material"));
    auto *zonesButton = cardTool ("zones", T ("Zones to keep free on the sheet: the clamps, a damaged spot, a corner already used"));
-   zonesButton->setObjectName (QStringLiteral ("zonesButton"));
    sheetTitle->addWidget (stockButton);
    sheetTitle->addWidget (formatsButton);
    sheetTitle->addWidget (zonesButton);
