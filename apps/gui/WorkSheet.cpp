@@ -4,6 +4,7 @@
 
 #include "nestalis/Config.hpp"
 #include "nestalis/Geometry.hpp"
+#include "nestalis/SheetMetal.hpp"
 
 #include <QDate>
 #include <QFontMetrics>
@@ -224,6 +225,19 @@ bool writePdf (const QString &path, const Input &in)
                                                  .arg (held)
                                                  .arg (detours)});
       }
+      {
+         int bends = 0, bent = 0; // the press brake after the cut
+         for (const auto &it : layout.items ()) {
+            const size_t n = foldingLines (layout.parts ()[static_cast<size_t> (it.partIndex)]).size ();
+            bends += static_cast<int> (n);
+            bent += n > 0 ? 1 : 0;
+         }
+         if (bends > 0) {
+            facts.push_back ({T ("Press brake"), T ("%1 bends on %2 parts after the cut; the bend lines are dashed in the drawings")
+                                                     .arg (bends)
+                                                     .arg (bent)});
+         }
+      }
       if (!layout.bin ().boundary.holes.empty ()) {
          facts.push_back ({T ("Zones kept free"), T ("%1 on every sheet, hatched in the drawings: no part there").arg (layout.bin ().boundary.holes.size ())});
       }
@@ -379,7 +393,10 @@ bool writePdf (const QString &path, const Input &in)
          p.setPen (ink);
          text (c[0], ty, 7, 5.2, QString::number (number[part]), Qt::AlignCenter);
          font (9);
-         text (c[1], ty, c[2] - c[1] - 2, 5.2, QFontMetrics (p.font ()).elidedText (partName (part), Qt::ElideRight, static_cast<int> (u (c[2] - c[1] - 2))));
+         const size_t bends = foldingLines (layout.parts ()[static_cast<size_t> (part)]).size ();
+         const QString label = bends == 0 ? partName (part)
+                                          : partName (part) + QStringLiteral (" · ") + (bends == 1 ? T ("1 bend") : T ("%1 bends").arg (bends));
+         text (c[1], ty, c[2] - c[1] - 2, 5.2, QFontMetrics (p.font ()).elidedText (label, Qt::ElideRight, static_cast<int> (u (c[2] - c[1] - 2))));
          text (c[2], ty, 16, 5.2, QString::number (total[static_cast<size_t> (part)]), Qt::AlignRight | Qt::AlignVCenter);
          QStringList where;
          for (int s = 0; s < sheets; ++s) {

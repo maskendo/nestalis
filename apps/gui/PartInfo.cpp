@@ -3,9 +3,12 @@
 #include "ManualLayout.hpp"
 #include "NestView.hpp"
 #include "Theme.hpp"
+#include "View3D.hpp"
 
 #include "nestalis/Config.hpp"
 #include "nestalis/Geometry.hpp"
+#include "nestalis/Model3D.hpp"
+#include "nestalis/SheetMetal.hpp"
 
 #include <QApplication>
 #include <QDialogButtonBox>
@@ -17,6 +20,8 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStackedWidget>
+#include <QToolButton>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -167,6 +172,33 @@ private:
    std::vector<Polygon> parts_;
 };
 
+Solid3D PartInfoDialog::folded (const PartInfoInput &in)
+{
+   // As the part editor's 3D view: the model has Y up, the part's Y goes down on the screen.
+   Polygon shape;
+   auto flip = [] (const Ring &r) {
+      Ring out;
+      for (const Point &p : r) {
+         out.push_back ({p.x, -p.y});
+      }
+      return out;
+   };
+   shape.outer = flip (in.part.shape.outer);
+   for (const Ring &h : in.part.shape.holes) {
+      shape.holes.push_back (flip (h));
+   }
+   std::vector<BendLine> lines;
+   for (size_t i : foldingLines (in.part)) {
+      const Ring &m = in.part.marks[i];
+      lines.push_back ({m.front ().x / kScale, -m.front ().y / kScale, m.back ().x / kScale, -m.back ().y / kScale, in.part.bendAngle (i)});
+   }
+   FoldSettings fs;
+   fs.thickness = in.material.thickness;
+   fs.innerRadius = in.innerRadius;
+   fs.kFactor = in.kFactor;
+   return Model3D::fold (shape, lines, fs);
+}
+
 PartFigures PartInfoDialog::figures (const PartInfoInput &in)
 {
    PartFigures f;
@@ -184,6 +216,17 @@ PartFigures PartInfoDialog::figures (const PartInfoInput &in)
    f.materialCost = f.kg * in.material.pricePerKg;
    f.cutSeconds = (in.cut.feed > 0.0 ? f.cutLength / in.cut.feed * 60.0 : 0.0) + f.contours * in.cut.pierceSeconds;
    f.cutCost = f.cutSeconds / 3600.0 * in.cut.costPerHour;
+   f.bends = static_cast<int> (foldingLines (in.part).size ());
+   f.bendingCost = f.bends * in.pricePerBend;
+   if (f.bends > 0) {
+      const Solid3D solid = folded (in);
+      if (!solid.mesh.empty ()) {
+         const Box3 b = solid.mesh.bounds ();
+         f.folded[0] = b.size ().x;
+         f.folded[1] = b.size ().y;
+         f.folded[2] = b.size ().z;
+      }
+   }
    return f;
 }
 
@@ -200,7 +243,37 @@ PartInfoDialog::PartInfoDialog (PartInfoInput input, QWidget *parent) : QDialog 
 
    auto *top = new QHBoxLayout;
    top->setSpacing (16);
-   top->addWidget (new PartPicture (in_.part, in_.color), 1);
+   // Flat, or folded in 3D when it bends.
+   auto *pictures = new QStackedWidget;
+   pictures->addWidget (new PartPicture (in_.part, in_.color));
+   auto *pictureBox = new QVBoxLayout;
+   pictureBox->setSpacing (6);
+   if (f.bends > 0) {
+      view3d_ = new View3D;
+      view3d_->setObjectName (QStringLiteral ("partInfo3D"));
+      view3d_->setMesh (folded (in_).mesh, false);
+      pictures->addWidget (view3d_);
+      auto *switches = new QHBoxLayout;
+      switches->setSpacing (4);
+      auto *flat = new QToolButton;
+      flat->setText (T ("Flat"));
+      auto *solid = new QToolButton;
+      solid->setText (T ("Folded (3D)"));
+      Theme::setIcon (solid, QStringLiteral ("cube"));
+      for (QToolButton *b : {flat, solid}) {
+         b->setCheckable (true);
+         b->setAutoExclusive (true);
+         b->setToolButtonStyle (Qt::ToolButtonTextBesideIcon);
+         switches->addWidget (b);
+      }
+      switches->addStretch ();
+      connect (flat, &QToolButton::toggled, pictures, [pictures] (bool on) { if (on) pictures->setCurrentIndex (0); });
+      connect (solid, &QToolButton::toggled, pictures, [pictures] (bool on) { if (on) pictures->setCurrentIndex (1); });
+      solid->setChecked (true);
+      pictureBox->addLayout (switches);
+   }
+   pictureBox->addWidget (pictures, 1);
+   top->addLayout (pictureBox, 1);
    auto *grid = new QGridLayout;
    grid->setHorizontalSpacing (14);
    grid->setVerticalSpacing (6);
@@ -239,7 +312,22 @@ PartInfoDialog::PartInfoDialog (PartInfoInput input, QWidget *parent) : QDialog 
    } else if (!in_.part.rotations.empty ()) {
       notes << T ("Only 0° and 180°");
    }
-   if (!in_.part.marks.empty ()) {
+   if (f.bends > 0) {
+      QStringList angles;
+      for (size_t i : foldingLines (in_.part)) {
+         const double a = in_.part.bendAngle (i);
+         angles << (a > 0.0 ? QStringLiteral ("↑") : QStringLiteral ("↓")) + num (std::fabs (a), 0) + QStringLiteral ("°");
+      }
+      add (T ("Bends"), QStringLiteral ("%1 (%2)").arg (f.bends).arg (angles.join (QStringLiteral (", "))),
+           T ("Bend lines with an angle: ↑ up, ↓ down"));
+      if (f.folded[0] > 0.0) {
+         add (T ("Folded"), T ("%1 × %2 × %3 mm").arg (num (f.folded[0], 1), num (f.folded[1], 1), num (f.folded[2], 1)),
+              T ("Its size once bent, with a %1 mm inside radius").arg (num (in_.innerRadius >= 0.0 ? in_.innerRadius : in_.material.thickness, 1)));
+      }
+      if (f.bendingCost > 0.0) {
+         add (T ("Bending"), num (f.bendingCost, 2) + T (" €"), T ("%1 € a bend (as in the quote)").arg (num (in_.pricePerBend, 2)));
+      }
+   } else if (!in_.part.marks.empty ()) {
       notes << T ("%1 bend lines").arg (in_.part.marks.size ());
    }
    if (!notes.isEmpty ()) {

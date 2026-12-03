@@ -32,6 +32,7 @@
 #include "ShieldDialog.hpp"
 #include "PartEditor.hpp"
 #include "View3D.hpp"
+#include "BentPart.hpp"
 #include <QRadioButton>
 #include "PartCanvas.hpp"
 #include "PartGeometry.hpp"
@@ -2025,6 +2026,164 @@ static void skeletonAndRotations (MainWindow &w)
 }
 
 // ---- the part in 3D: flat with its thickness, folded along its bend lines, picked, exported
+static void bentPart (MainWindow &w)
+{
+   using nestalis::BendSettings;
+   // A channel 30 × 60 × 30 outside, 200 long, in 2 mm sheet with a 2 mm radius.
+   {
+      BentPartDialog dlg (2.0, 7.85, &w);
+      dlg.show ();
+      dlg.setSheet (2.0, 2.0, 0.33);
+      dlg.setOutside (true);
+      dlg.setKind (BentPartDialog::Channel);
+      dlg.setAngle (90.0);
+      dlg.setSizes ({30.0, 60.0, 30.0});
+      dlg.setDepth (200.0);
+      pump (200);
+      BendSettings s;
+      s.thickness = 2.0;
+      s.innerRadius = 2.0;
+      const double flat = 120.0 - 2.0 * nestalis::bendDeduction (90.0, s);
+      const auto &f = dlg.pattern ();
+      std::printf ("bent: channel flat %.3f x %.3f (expected %.3f x 200), %zu bends\n", f.width, f.height, flat, f.part.marks.size ());
+      CHECK (f.problem.empty () && std::abs (f.width - flat) < 1e-6 && std::abs (f.height - 200.0) < 1e-6 && f.part.marks.size () == 2);
+      const auto b = dlg.view3D ()->mesh ().bounds ().size ();
+      std::vector<double> dims {b.x, b.y, b.z};
+      std::sort (dims.begin (), dims.end ());
+      std::printf ("bent: folded %.2f x %.2f x %.2f\n", dims[0], dims[1], dims[2]);
+      CHECK (std::abs (dims[0] - 30.0) < 0.1 && std::abs (dims[1] - 60.0) < 0.1 && std::abs (dims[2] - 200.0) < 0.1);
+      const nestalis::Part p = dlg.part ();
+      CHECK (p.bendAngles.size () == 2 && p.bendAngles[0] == 90.0 && QString::fromStdString (p.id).startsWith (I18n::text ("Channel") + " 30×60×30"));
+      dlg.grab ().save ("ui_84_bent_channel.png");
+      // A hat, and a tray.
+      dlg.setKind (BentPartDialog::Hat);
+      dlg.setSizes ({20.0, 30.0, 40.0});
+      pump (100);
+      CHECK (dlg.pattern ().problem.empty () && dlg.pattern ().part.marks.size () == 4);
+      dlg.grab ().save ("ui_85_bent_hat.png");
+      dlg.setKind (BentPartDialog::Tray);
+      dlg.setSizes ({300.0, 200.0, 40.0, 0.5});
+      pump (100);
+      const auto t = dlg.view3D ()->mesh ().bounds ().size ();
+      std::printf ("bent: tray folded %.2f x %.2f x %.2f\n", t.x, t.y, t.z);
+      CHECK (dlg.pattern ().problem.empty () && std::abs (t.x - 300.0) < 0.1 && std::abs (t.y - 200.0) < 0.1 && std::abs (t.z - 40.0) < 0.1);
+      dlg.grab ().save ("ui_86_bent_tray.png");
+      // Your own profile; a leg too short for its bend is refused (the button off).
+      dlg.setCustom ({40.0, 25.0, 25.0, 40.0}, {90.0, 45.0, -135.0});
+      pump (100);
+      CHECK (dlg.pattern ().problem.empty () && dlg.pattern ().part.marks.size () == 3);
+      dlg.grab ().save ("ui_87_bent_custom.png");
+      dlg.setCustom ({1.0, 40.0}, {90.0});
+      pump (50);
+      QPushButton *ok = nullptr;
+      for (auto *b : dlg.findChildren<QPushButton *> ()) {
+         if (b->text () == I18n::text ("Add to the parts")) ok = b;
+      }
+      CHECK (!dlg.pattern ().problem.empty () && ok && !ok->isEnabled ());
+      dlg.reject ();
+   }
+   // From the menu: the part goes into the list with its bend lines.
+   {
+      CHECK (w.newProject (true));
+      QAction *action = nullptr;
+      for (QAction *a : w.findChildren<QAction *> ()) {
+         if (a->iconText () == I18n::text ("Bent part")) action = a;
+      }
+      CHECK (action != nullptr);
+      if (!action) return;
+      QTimer::singleShot (300, [] {
+         if (auto *d = qobject_cast<BentPartDialog *> (QApplication::activeModalWidget ())) {
+            d->setKind (BentPartDialog::Angle);
+            d->setSizes ({50.0, 30.0});
+            for (auto *b : d->findChildren<QPushButton *> ()) {
+               if (b->text () == I18n::text ("Add to the parts")) b->click ();
+            }
+         }
+      });
+      action->trigger ();
+      pump (200);
+      const auto &parts = w.partList ();
+      CHECK (parts.size () == 1 && parts[0].marks.size () == 1 && parts[0].bendAngles.size () == 1);
+      if (!parts.empty ()) std::printf ("bent: added \"%s\"\n", parts[0].id.c_str ());
+   }
+   // Part check (F8): a hole too near the bend and a short flange.
+   {
+      auto rect = [] (double x, double y, double wd, double h) {
+         const i64 S = Config::SCALE;
+         return Ring {{static_cast<i64> (x * S), static_cast<i64> (y * S)}, {static_cast<i64> ((x + wd) * S), static_cast<i64> (y * S)},
+                      {static_cast<i64> ((x + wd) * S), static_cast<i64> ((y + h) * S)}, {static_cast<i64> (x * S), static_cast<i64> ((y + h) * S)}};
+      };
+      BentPartDialog dlg (2.0, 7.85, &w);
+      dlg.setSheet (2.0, 2.0, 0.33);
+      dlg.setOutside (true);
+      dlg.setKind (BentPartDialog::Channel);
+      dlg.setAngle (90.0);
+      dlg.setSizes ({30.0, 80.0, 6.0});
+      dlg.setDepth (120.0);
+      Part bracket = dlg.part ();
+      bracket.id = "bracket";
+      const double line = bracket.marks[0].front ().x * Config::invSCALE ();
+      bracket.shape.holes.push_back (rect (line + 3.0, 40.0, 10.0, 10.0)); // 3 mm from the first bend
+      w.addParts ({bracket}, "bends");
+      pump (100);
+      const std::vector<PartCheckRow> rows = w.partCheckRows ();
+      CHECK (rows.size () == 2);
+      if (rows.size () != 2) return;
+      PartCheckDialog dlg2 (rows, {}, &w);
+      dlg2.resize (1000, 620);
+      dlg2.show ();
+      pump (100);
+      const auto &issues = dlg2.issues ();
+      std::printf ("bent: check %s\n", PartCheckDialog::summary (issues[1]).toUtf8 ().constData ());
+      auto has = [&] (PartIssue::Kind k) {
+         return std::any_of (issues[1].begin (), issues[1].end (), [k] (const PartIssue &i) { return i.kind == k; });
+      };
+      CHECK (issues[0].empty () && has (PartIssue::HoleNearBend) && has (PartIssue::ShortFlange));
+      dlg2.grab ().save ("ui_88_bend_check.png");
+   }
+   // Part details: the bends, its size folded, the bending cost and the part in 3D.
+   {
+      QuoteSettings qs = Quoting::loadSettings ();
+      const QuoteSettings keep = qs;
+      qs.pricePerBend = 0.8;
+      Quoting::saveSettings (qs);
+      PartInfoDialog info (w.partInfoInput (1));
+      info.resize (900, 640);
+      info.show ();
+      pump (150);
+      const PartFigures f = PartInfoDialog::figures (w.partInfoInput (1));
+      std::printf ("bent: details %d bends, folded %.1f x %.1f x %.1f, %.2f EUR\n", f.bends, f.folded[0], f.folded[1], f.folded[2], f.bendingCost);
+      std::vector<double> dims {f.folded[0], f.folded[1], f.folded[2]};
+      std::sort (dims.begin (), dims.end ());
+      CHECK (f.bends == 2 && std::abs (f.bendingCost - 1.6) < 1e-9 && info.view3D () != nullptr);
+      CHECK (std::abs (dims[0] - 30.0) < 0.1 && std::abs (dims[1] - 80.0) < 0.1 && std::abs (dims[2] - 120.0) < 0.1);
+      info.grab ().save ("ui_89_bent_details.png");
+      // The quote: so much a bend, in the table and in the total.
+      w.setOptimiseSeconds (1);
+      bool done = false;
+      auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+      w.startNesting ();
+      for (int k = 0; k < 2000 && !done; ++k) pump (50);
+      QObject::disconnect (conn);
+      CHECK (done);
+      pump (150);
+      const ManualLayout &L = w.manualLayout ();
+      std::vector<std::vector<int>> itemsOf (L.sheetCount ());
+      for (size_t i = 0; i < L.items ().size (); ++i) itemsOf[L.items ()[i].binIndex].push_back (static_cast<int> (i));
+      QuoteDialog quote (L, w.cutPlan (), itemsOf, w.machine (), w.machine ().params, &w);
+      quote.resize (1100, 640);
+      quote.show ();
+      pump (150);
+      const Quote &q = quote.quote ();
+      std::printf ("bent: quote %d bends, %.2f EUR of %.2f\n", q.bends, q.bendingCost, q.total);
+      CHECK (q.bends == 3 && std::abs (q.bendingCost - 2.4) < 1e-9 && std::abs (q.subtotal - q.materialCost - q.machineCost - 2.4) < 1e-6);
+      quote.grab ().save ("ui_90_bent_quote.png");
+      CHECK (quote.exportPdf ("bent_quote.pdf"));
+      CHECK (w.exportWorkSheet ("bent_shop.pdf"));
+      Quoting::saveSettings (keep);
+   }
+}
+
 static void part3D (MainWindow &w)
 {
    auto seg = [] (QPointF a, QPointF b) {
@@ -2823,6 +2982,7 @@ int main (int argc, char **argv)
       urgentParts (w);
       sheetZones (w);
       part3D (w);
+      bentPart (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -4011,6 +4171,7 @@ int main (int argc, char **argv)
    urgentParts (w);
    sheetZones (w);
    part3D (w);
+   bentPart (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

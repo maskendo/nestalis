@@ -27,6 +27,7 @@ struct QuoteSettings {
    Material material;
    bool wholeSheets {true}; ///< Charge whole sheets, or only the length used of the last one.
    double marginPct {20.0};
+   double pricePerBend {0.0}; ///< € per bend at the press brake (0: bending is not quoted)
 };
 
 /// One line of the quote: one kind of part.
@@ -37,6 +38,8 @@ struct QuoteLine {
    double unitKg {0.0};
    double unitMaterial {0.0}; ///< € per unit, before margin
    double unitMachine {0.0};
+   int bends {0}; ///< bends of one unit (its bend lines with an angle)
+   double unitBending {0.0}; ///< € per unit, before margin
    double unitPrice {0.0}; ///< € per unit, margin included
    double total {0.0};
 };
@@ -50,6 +53,8 @@ struct Quote {
    double materialCost {0.0};
    double machineSeconds {0.0};
    double machineCost {0.0};
+   int bends {0}; ///< every bend of every part placed
+   double bendingCost {0.0};
    double subtotal {0.0};
    double margin {0.0};
    double total {0.0};
@@ -109,6 +114,7 @@ private:
    QDoubleSpinBox *density_ {nullptr};
    QDoubleSpinBox *thickness_ {nullptr};
    QDoubleSpinBox *price_ {nullptr};
+   QDoubleSpinBox *bendPrice_ {nullptr};
    QComboBox *charge_ {nullptr};
    QDoubleSpinBox *margin_ {nullptr};
    QLabel *summary_ {nullptr};

@@ -652,6 +652,7 @@ private:
    QAction *libraryAction_ {nullptr};
    class TimeChart *timeChart_ {nullptr};
    QAction *imageAction_ {nullptr};
+   QAction *bentAction_ {nullptr};
    QAction *clearAction_ {nullptr};
    QAction *nestAction_ {nullptr};
    QAction *fitAction_ {nullptr};

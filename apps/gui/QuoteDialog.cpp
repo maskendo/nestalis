@@ -7,6 +7,7 @@
 
 #include "nestalis/Config.hpp"
 #include "nestalis/Geometry.hpp"
+#include "nestalis/SheetMetal.hpp"
 
 #include <QComboBox>
 #include <QDate>
@@ -113,6 +114,7 @@ QuoteSettings loadSettings ()
    q.material.pricePerKg = s.value (QStringLiteral ("price"), q.material.pricePerKg).toDouble ();
    q.wholeSheets = s.value (QStringLiteral ("wholeSheets"), q.wholeSheets).toBool ();
    q.marginPct = s.value (QStringLiteral ("margin"), q.marginPct).toDouble ();
+   q.pricePerBend = s.value (QStringLiteral ("plegado"), q.pricePerBend).toDouble ();
    s.endGroup ();
    return q;
 }
@@ -128,6 +130,7 @@ void saveSettings (const QuoteSettings &q)
    s.setValue (QStringLiteral ("price"), q.material.pricePerKg);
    s.setValue (QStringLiteral ("wholeSheets"), q.wholeSheets);
    s.setValue (QStringLiteral ("margin"), q.marginPct);
+   s.setValue (QStringLiteral ("plegado"), q.pricePerBend);
    s.endGroup ();
 }
 
@@ -195,19 +198,26 @@ Quote compute (const ManualLayout &layout, const std::vector<CutSheetPlan> &plan
       l.unitKg += area[i] * kgPerMm2;
       l.unitMaterial += totalArea > 0.0 ? q.materialCost * area[i] / totalArea : 0.0;
       l.unitMachine += totalTime > 0.0 ? q.machineCost * time[i] / totalTime : 0.0;
+      // The press brake: so much a bend.
+      const int bends = static_cast<int> (foldingLines (layout.parts ()[static_cast<size_t> (items[i].partIndex)]).size ());
+      l.bends = bends;
+      l.unitBending += bends * settings.pricePerBend;
+      q.bends += bends;
+      q.bendingCost += bends * settings.pricePerBend;
    }
    const double factor = 1.0 + settings.marginPct / 100.0;
    for (auto &[part, l] : lines) {
       l.name = QString::fromStdString (layout.parts ()[static_cast<size_t> (part)].id);
-      l.total = (l.unitMaterial + l.unitMachine) * factor;
+      l.total = (l.unitMaterial + l.unitMachine + l.unitBending) * factor;
       l.unitKg /= l.quantity;
       l.unitMaterial /= l.quantity;
       l.unitMachine /= l.quantity;
+      l.unitBending /= l.quantity;
       l.unitPrice = l.total / l.quantity;
       q.lines.push_back (l);
    }
    std::sort (q.lines.begin (), q.lines.end (), [] (const QuoteLine &a, const QuoteLine &b) { return a.part < b.part; });
-   q.subtotal = q.materialCost + q.machineCost;
+   q.subtotal = q.materialCost + q.machineCost + q.bendingCost;
    q.margin = q.subtotal * settings.marginPct / 100.0;
    q.total = q.subtotal + q.margin;
    q.unplaced = static_cast<int> (layout.solution ().unplaced.size ()); // filler parts left out are not missing
@@ -290,13 +300,17 @@ bool writePdf (const QString &path, const ManualLayout &layout, const Quote &q, 
    y += 4;
    p.setPen (Qt::NoPen);
    p.setBrush (QColor (245, 246, 250));
-   p.drawRoundedRect (QRectF (u (left), u (y), u (width), u (44)), u (3), u (3));
-   const std::vector<std::pair<QString, QString>> costs {
+   std::vector<std::pair<QString, QString>> costs {
       {T ("Material (%1 at %2/kg)").arg (kg (q.materialKg)).arg (euros (settings.material.pricePerKg)), euros (q.materialCost)},
       {T ("Cutting (%1 at %2/h)").arg (minutes (q.machineSeconds)).arg (euros (machine.params.costPerHour)), euros (q.machineCost)},
-      {T ("Subtotal"), euros (q.subtotal)},
-      {T ("Margin (%1 %)").arg (es ().toString (settings.marginPct, 'f', 0)), euros (q.margin)},
    };
+   const bool bending = q.bendingCost > 0.0;
+   if (bending) {
+      costs.push_back ({T ("Bending (%1 bends at %2)").arg (q.bends).arg (euros (settings.pricePerBend)), euros (q.bendingCost)});
+   }
+   costs.push_back ({T ("Subtotal"), euros (q.subtotal)});
+   costs.push_back ({T ("Margin (%1 %)").arg (es ().toString (settings.marginPct, 'f', 0)), euros (q.margin)});
+   p.drawRoundedRect (QRectF (u (left), u (y), u (width), u (bending ? 51 : 44)), u (3), u (3));
    double cy = y + 4;
    for (const auto &c : costs) {
       font (10);
@@ -309,7 +323,7 @@ bool writePdf (const QString &path, const ManualLayout &layout, const Quote &q, 
    p.setPen (accent);
    text (left + 6, cy + 1, width - 60, 8, T ("Total (without VAT)"));
    text (right - 66, cy + 1, 60, 8, euros (q.total), Qt::AlignRight | Qt::AlignVCenter);
-   y += 52;
+   y += bending ? 59 : 52;
 
    // ---- parts table
    const double cols[] = {left, left + 10, left + 92, left + 110, left + 136, left + 158};
@@ -338,7 +352,8 @@ bool writePdf (const QString &path, const ManualLayout &layout, const Quote &q, 
       font (9);
       p.setPen (ink);
       text (cols[0], y, 10, 5.5, QString::number (i + 1));
-      text (cols[1], y, 80, 5.5, QFontMetrics (p.font ()).elidedText (l.name, Qt::ElideRight, static_cast<int> (u (78))));
+      const QString name = l.bends > 0 ? l.name + QStringLiteral (" · ") + (l.bends == 1 ? T ("1 bend") : T ("%1 bends").arg (l.bends)) : l.name;
+      text (cols[1], y, 80, 5.5, QFontMetrics (p.font ()).elidedText (name, Qt::ElideRight, static_cast<int> (u (78))));
       text (cols[2], y, 16, 5.5, QString::number (l.quantity), Qt::AlignRight | Qt::AlignVCenter);
       text (cols[3], y, 24, 5.5, kg (l.unitKg), Qt::AlignRight | Qt::AlignVCenter);
       text (cols[4], y, 20, 5.5, euros (l.unitPrice), Qt::AlignRight | Qt::AlignVCenter);
@@ -497,6 +512,9 @@ QuoteDialog::QuoteDialog (const ManualLayout &layout, const std::vector<CutSheet
    charge_ = new QComboBox;
    charge_->addItems ({T ("Whole sheets"), T ("Only the used part (the remnant is kept)")});
    margin_ = spin (0, 500, 0, 5, T (" %"));
+   bendPrice_ = spin (0, 1000, 2, 0.1, T (" €"));
+   bendPrice_->setObjectName (QStringLiteral ("bendPrice"));
+   bendPrice_->setToolTip (T ("What each bend at the press brake costs (the parts’ bend lines with an angle); 0: bending is not quoted"));
 
    auto *grid = new QGridLayout;
    grid->setHorizontalSpacing (12);
@@ -508,6 +526,7 @@ QuoteDialog::QuoteDialog (const ManualLayout &layout, const std::vector<CutSheet
    grid->addLayout (field (T ("Material price"), price_), 1, 2);
    grid->addLayout (field (T ("Margin"), margin_), 1, 3);
    grid->addLayout (field (T ("Charged material"), charge_), 2, 0, 1, 2);
+   grid->addLayout (field (T ("Price per bend"), bendPrice_), 2, 2);
    for (int c = 0; c < 4; ++c) {
       grid->setColumnStretch (c, 1);
    }
@@ -531,15 +550,15 @@ QuoteDialog::QuoteDialog (const ManualLayout &layout, const std::vector<CutSheet
    warning_->hide ();
    v->addWidget (warning_);
 
-   table_ = new QTableWidget (0, 8);
-   table_->setHorizontalHeaderLabels (
-         {T ("No."), T ("PART"), T ("QTY"), T ("WEIGHT/UNIT"), T ("MATERIAL/UNIT"), T ("CUT/UNIT"), T ("PRICE/UNIT"), T ("AMOUNT")});
+   table_ = new QTableWidget (0, 9);
+   table_->setHorizontalHeaderLabels ({T ("No."), T ("PART"), T ("QTY"), T ("WEIGHT/UNIT"), T ("MATERIAL/UNIT"), T ("CUT/UNIT"),
+                                       T ("PRESS BRAKE/UNIT"), T ("PRICE/UNIT"), T ("AMOUNT")});
    table_->verticalHeader ()->hide ();
    table_->setEditTriggers (QAbstractItemView::NoEditTriggers);
    table_->setSelectionMode (QAbstractItemView::NoSelection);
    table_->setShowGrid (false);
    table_->horizontalHeader ()->setSectionResizeMode (1, QHeaderView::Stretch);
-   for (int c : {0, 2, 3, 4, 5, 6, 7}) {
+   for (int c : {0, 2, 3, 4, 5, 6, 7, 8}) {
       table_->horizontalHeader ()->setSectionResizeMode (c, QHeaderView::ResizeToContents);
    }
    v->addWidget (table_, 1);
@@ -581,10 +600,11 @@ QuoteDialog::QuoteDialog (const ManualLayout &layout, const std::vector<CutSheet
    price_->setValue (saved.material.pricePerKg);
    charge_->setCurrentIndex (saved.wholeSheets ? 0 : 1);
    margin_->setValue (saved.marginPct);
+   bendPrice_->setValue (saved.pricePerBend);
    filling_ = false;
 
    connect (material_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, &QuoteDialog::onMaterialChosen);
-   for (QDoubleSpinBox *s : {density_, thickness_, price_, margin_}) {
+   for (QDoubleSpinBox *s : {density_, thickness_, price_, margin_, bendPrice_}) {
       connect (s, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, &QuoteDialog::recompute);
    }
    connect (charge_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, &QuoteDialog::recompute);
@@ -616,6 +636,7 @@ QuoteSettings QuoteDialog::settings () const
    s.material.pricePerKg = price_->value ();
    s.wholeSheets = charge_->currentIndex () == 0;
    s.marginPct = margin_->value ();
+   s.pricePerBend = bendPrice_->value ();
    return s;
 }
 
@@ -633,6 +654,10 @@ void QuoteDialog::recompute ()
                             .arg (es ().toString (q.utilization * 100.0, 'f', 1))
                             .arg (q.sheets)
                             .arg (kg (q.partsKg)));
+   if (q.bends > 0) {
+      summary_->setText (summary_->text () + QStringLiteral ("<br>")
+                         + T ("Press brake: %1 bends · %2").arg (q.bends).arg (euros (q.bendingCost)));
+   }
    total_->setText (T ("Total %1").arg (euros (q.total)));
 
    // Figures far from the usual ones are most likely a typo: say so.
@@ -659,8 +684,15 @@ void QuoteDialog::recompute ()
    table_->setRowCount (static_cast<int> (q.lines.size ()));
    for (int r = 0; r < static_cast<int> (q.lines.size ()); ++r) {
       const QuoteLine &l = q.lines[static_cast<size_t> (r)];
-      const QStringList cells {QString::number (r + 1), l.name,           QString::number (l.quantity), kg (l.unitKg),
-                               euros (l.unitMaterial), euros (l.unitMachine), euros (l.unitPrice),     euros (l.total)};
+      const QStringList cells {QString::number (r + 1),
+                               l.name,
+                               QString::number (l.quantity),
+                               kg (l.unitKg),
+                               euros (l.unitMaterial),
+                               euros (l.unitMachine),
+                               l.bends > 0 ? QStringLiteral ("%1 · %2").arg (l.bends).arg (euros (l.unitBending)) : QStringLiteral ("—"),
+                               euros (l.unitPrice),
+                               euros (l.total)};
       for (int c = 0; c < cells.size (); ++c) {
          auto *item = new QTableWidgetItem (cells[c]);
          item->setTextAlignment (c == 1 ? Qt::AlignLeft | Qt::AlignVCenter : Qt::AlignRight | Qt::AlignVCenter);
@@ -669,7 +701,11 @@ void QuoteDialog::recompute ()
          } else if (c == 5) {
             item->setToolTip (T ("Its share of the machine time (no margin)"));
          } else if (c == 6) {
-            item->setToolTip (T ("Material %1 + cutting %2, plus the margin").arg (euros (l.unitMaterial), euros (l.unitMachine)));
+            item->setToolTip (T ("Bends of one unit and what they cost at the press brake (no margin)"));
+         } else if (c == 7) {
+            item->setToolTip (l.unitBending > 0.0 ? T ("Material %1 + cutting %2 + bending %3, plus the margin")
+                                                        .arg (euros (l.unitMaterial), euros (l.unitMachine), euros (l.unitBending))
+                                                  : T ("Material %1 + cutting %2, plus the margin").arg (euros (l.unitMaterial), euros (l.unitMachine)));
          }
          table_->setItem (r, c, item);
       }

@@ -60,6 +60,8 @@ add_executable(nestalis_gui WIN32
   SheetCompare.cpp
   SheetZones.hpp
   SheetZones.cpp
+  BentPart.hpp
+  BentPart.cpp
   View3D.hpp
   View3D.cpp
   FlowLayout.hpp

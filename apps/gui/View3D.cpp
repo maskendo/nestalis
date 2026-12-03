@@ -43,6 +43,9 @@ void View3D::setMesh (Mesh mesh, bool keepView)
    const bool first = mesh_.empty ();
    mesh_ = std::move (mesh);
    prepare ();
+   if (!keepView) {
+      touched_ = false;
+   }
    if (!keepView || first || !fitted_) {
       fit ();
    }
@@ -321,6 +324,7 @@ void View3D::paintEvent (QPaintEvent *)
 void View3D::mousePressEvent (QMouseEvent *e)
 {
    dragging_ = e->button ();
+   touched_ = true;
    last_ = e->pos ();
    setCursor (dragging_ == Qt::LeftButton ? Qt::ClosedHandCursor : Qt::SizeAllCursor);
 }
@@ -357,10 +361,12 @@ void View3D::mouseReleaseEvent (QMouseEvent *)
 void View3D::mouseDoubleClickEvent (QMouseEvent *)
 {
    fit ();
+   touched_ = false;
 }
 
 void View3D::wheelEvent (QWheelEvent *e)
 {
+   touched_ = true;
    const double k = std::pow (1.0015, e->angleDelta ().y ());
    // Zoom about the cursor: the point under it stays there.
    const QPointF at = e->position () - QPointF (width () / 2.0, height () / 2.0);
@@ -380,7 +386,7 @@ void View3D::leaveEvent (QEvent *)
 
 void View3D::resizeEvent (QResizeEvent *)
 {
-   if (!fitted_) {
+   if (!fitted_ || !touched_) { // until it is turned or zoomed by hand, it keeps the part filling the view
       fit ();
    }
 }

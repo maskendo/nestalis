@@ -1,6 +1,7 @@
 #include "nestalis/PartCheck.hpp"
 #include "nestalis/Config.hpp"
 #include "nestalis/Geometry.hpp"
+#include "nestalis/SheetMetal.hpp"
 
 #include "clipper2/clipper.h"
 
@@ -282,6 +283,35 @@ std::vector<PartIssue> checkPart (const Part &part, const PartCheckParams &param
       issue.count = 1;
       issue.size = std::max (width, height);
       issues.push_back (std::move (issue));
+   }
+
+   // ---- the bends: what the press brake will find hard
+   if (params.bends && !foldingLines (part).empty ()) {
+      BendCheckParams bend;
+      bend.bend.thickness = params.thickness;
+      bend.bend.innerRadius = params.innerRadius;
+      bend.bend.kFactor = params.kFactor;
+      const std::vector<BendIssue> found = bendIssues (part, bend);
+      const std::pair<BendIssue::Kind, PartIssue::Kind> kinds[] = {{BendIssue::BendsCross, PartIssue::BendsCross},
+                                                                   {BendIssue::BendThroughHole, PartIssue::BendThroughHole},
+                                                                   {BendIssue::HoleNearBend, PartIssue::HoleNearBend},
+                                                                   {BendIssue::ShortFlange, PartIssue::ShortFlange}};
+      for (const auto &[from, to] : kinds) {
+         PartIssue issue;
+         issue.kind = to;
+         issue.severity = to == PartIssue::BendsCross ? PartIssue::Error : PartIssue::Warning;
+         issue.size = std::numeric_limits<double>::max ();
+         for (const BendIssue &b : found) {
+            if (b.kind == from) {
+               ++issue.count;
+               issue.size = std::min (issue.size, b.size);
+               issue.areas.insert (issue.areas.end (), b.areas.begin (), b.areas.end ());
+            }
+         }
+         if (issue.count > 0) {
+            issues.push_back (std::move (issue));
+         }
+      }
    }
 
    std::stable_sort (issues.begin (), issues.end (), [] (const PartIssue &a, const PartIssue &b) { return a.severity > b.severity; });

@@ -77,6 +77,7 @@ private:
    QPointF pan_;
    nestalis::Point3 centre_;
    bool fitted_ {false};
+   bool touched_ {false}; ///< turned, moved or zoomed by hand since the last fit
    // Picking: the last frame's depth, at screen resolution.
    mutable std::vector<float> depth_;
    mutable QSize depthSize_;

@@ -82,6 +82,7 @@ set(NESTALIS_PUBLIC_HEADERS
   include/nestalis/NfpEngine.hpp
   include/nestalis/Placement.hpp
   include/nestalis/Model3D.hpp
+  include/nestalis/SheetMetal.hpp
   include/nestalis/Part.hpp
   include/nestalis/RotationPolicy.hpp
   include/nestalis/GaEngine.hpp
@@ -115,6 +116,7 @@ set(NESTALIS_SOURCES
   src/NfpEngine.cpp
   src/Placement.cpp
   src/Model3D.cpp
+  src/SheetMetal.cpp
   src/GaEngine.cpp
   src/NestingSolver.cpp
   src/CommonLine.cpp

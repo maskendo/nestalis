@@ -28,6 +28,7 @@
 #include "Labels.hpp"
 #include "SheetCompare.hpp"
 #include "SheetZones.hpp"
+#include "BentPart.hpp"
 #include "PartInfo.hpp"
 #include "PartCheckDialog.hpp"
 #include "ShieldDialog.hpp"
@@ -1698,6 +1699,14 @@ void MainWindow::buildMenus ()
       }
    });
    imageAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+I")));
+   bentAction_ = parts->addAction (T ("&Bent part…"), this, [this] {
+      const QuoteSettings quote = Quoting::loadSettings ();
+      BentPartDialog dialog (quote.material.thickness, quote.material.density, this);
+      if (dialog.exec () == QDialog::Accepted && dialog.pattern ().problem.empty ()) {
+         addParts ({dialog.part ()}, T ("bent part"));
+      }
+   });
+   bentAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+B")));
    partInfoAction_ = parts->addAction (T ("Part &details…"), this, [this] { showPartInfo (selectedRow ()); });
    partInfoAction_->setShortcut (QKeySequence (QStringLiteral ("Alt+Return")));
    partInfoAction_->setToolTip (T ("Size, area, cut length, weight and cost of the selected part, and how many fit on one sheet"));
@@ -1923,6 +1932,8 @@ void MainWindow::buildMenus ()
       {libraryAction_, "library", "Library", "Typical parts made to measure: flanges, washers, base plates, gears, brackets, gussets…"},
       {textAction_, "text", "Text", "Turns a text into parts: one per letter, or a plate with the text cut out"},
       {imageAction_, "image", "Image", "Traces the outline of an image (logo, drawing) and turns it into parts"},
+      {bentAction_, "bend", "Bent part", "An angle, a channel, a Z, a hat or a tray from its sizes: the exact flat pattern with its bend "
+                                       "lines, seen folded in 3D"},
       {dimsAction_, "dims", "Dimensions", "Dimensions of the selected part: width, height, X/Y position on the sheet and Ø of "
                                      "the holes"},
       {measureAction_, "ruler", "Measure", "Measures distances between corners and edges of parts and sheets (M; Esc to leave)"},
@@ -1974,7 +1985,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->beginGroup (T ("Parts"));
    r->addLarge (drawAction_);
    r->addLarge (libraryAction_);
-   r->addSmall ({textAction_, imageAction_});
+   r->addSmall ({textAction_, imageAction_, bentAction_});
    r->addSmall ({partInfoAction_, checkAction_, clearAction_});
 
    r->beginGroup (T ("Placement"));
@@ -2733,6 +2744,10 @@ PartInfoInput MainWindow::partInfoInput (int row) const
    in.margin = toInternal (margin_->value ());
    in.rotations = allowedRotations ();
    in.sheetName = T ("%1 × %2 mm").arg (mm (sheetWidth_->value ()), mm (sheetHeight_->value ()));
+   const QSettings settings;
+   in.innerRadius = settings.value (QStringLiteral ("part3d/radius"), -1.0).toDouble ();
+   in.kFactor = settings.value (QStringLiteral ("part3d/k"), 0.33).toDouble ();
+   in.pricePerBend = Quoting::loadSettings ().pricePerBend;
    return in;
 }
 
@@ -2777,12 +2792,18 @@ std::vector<PartCheckRow> MainWindow::partCheckRows () const
    const CutParams cut = effectiveCutParams ();
    const std::vector<double> jobTurns = allowedRotations ();
    const double margin = margin_->value ();
+   // The press brake's, as in the part editor's 3D view.
+   const QSettings settings;
+   const double bendRadius = settings.value (QStringLiteral ("part3d/radius"), -1.0).toDouble ();
+   const double bendK = settings.value (QStringLiteral ("part3d/k"), 0.33).toDouble ();
    for (size_t i = 0; i < parts_.size (); ++i) {
       PartCheckRow r;
       r.part = parts_[i];
       r.color = NestView::partColor (static_cast<int> (i));
       r.params.thickness = quote.material.thickness;
       r.params.kerf = cut.kerf;
+      r.params.innerRadius = bendRadius;
+      r.params.kFactor = bendK;
       r.params.sheetWidth = std::max (0.0, sheetWidth_->value () - 2.0 * margin);
       r.params.sheetHeight = std::max (0.0, sheetHeight_->value () - 2.0 * margin);
       // The turns it may take: the job's, within its own rule (or as drawn).
@@ -2815,7 +2836,14 @@ int MainWindow::partCheckSeverity (const Part &part, const PartCheckRow &row) co
    for (const Ring &hole : part.shape.holes) {
       mixRing (hole);
    }
-   for (double v : {row.params.thickness, row.params.kerf, row.params.sheetWidth, row.params.sheetHeight}) {
+   for (const Ring &mark : part.marks) {
+      mixRing (mark);
+   }
+   for (double a : part.bendAngles) {
+      mix (std::hash<double> {} (a));
+   }
+   for (double v : {row.params.thickness, row.params.kerf, row.params.sheetWidth, row.params.sheetHeight, row.params.innerRadius,
+                    row.params.kFactor}) {
       mix (std::hash<double> {} (v));
    }
    for (double a : row.params.rotations) {
@@ -5289,7 +5317,7 @@ void MainWindow::arrangeMenus ()
    add (edit, {undoAction_, redoAction_});
 
    QMenu *parts = bar->addMenu (T ("&Parts"));
-   add (parts, {drawAction_, libraryAction_, textAction_, imageAction_, nullptr, partInfoAction_, editAction_, mirrorAction_, removeAction_, nullptr, clearAction_});
+   add (parts, {drawAction_, libraryAction_, textAction_, imageAction_, bentAction_, nullptr, partInfoAction_, editAction_, mirrorAction_, removeAction_, nullptr, clearAction_});
 
    QMenu *place = bar->addMenu (T ("&Placement"));
    stockAction_ = new QAction (T ("Sheet and remnant &stock…"), this);
@@ -5495,6 +5523,7 @@ void MainWindow::arrangeMenus ()
    addMenu_->addAction (drawAction_);
    addMenu_->addAction (textAction_);
    addMenu_->addAction (imageAction_);
+   addMenu_->addAction (bentAction_);
    addMenu_->addSeparator ();
    addMenu_->addAction (importListAction_);
 
@@ -5803,6 +5832,9 @@ bool MainWindow::exportCsv (const QString &path)
    rows << QStringList {QString (), T ("Material"), field (T ("%1, %2 mm").arg (settings.material.name).arg (num (settings.material.thickness, 1)))}.join (sep);
    rows << QStringList {QString (), T ("Machine"), field (machine_.name)}.join (sep);
    rows << QStringList {QString (), T ("Machine time (min)"), num (quote.machineSeconds / 60.0, 1)}.join (sep);
+   if (quote.bends > 0) {
+      rows << QStringList {QString (), T ("Bends"), QString::number (quote.bends), num (quote.bendingCost, 2)}.join (sep);
+   }
    QFile file (path);
    if (!file.open (QIODevice::WriteOnly | QIODevice::Truncate)) {
       return false;

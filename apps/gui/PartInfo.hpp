@@ -2,6 +2,7 @@
 #include "QuoteDialog.hpp"
 
 #include "nestalis/CutPlan.hpp"
+#include "nestalis/Model3D.hpp"
 #include "nestalis/Part.hpp"
 #include "nestalis/Polygon.hpp"
 #include "nestalis/io/SvgParser.hpp"
@@ -25,6 +26,9 @@ struct PartInfoInput {
    nestalis::i64 spacing {0}, margin {0};
    std::vector<double> rotations; ///< the job's allowed rotations
    QString sheetName; ///< "1000 × 600 mm"
+   double innerRadius {-1.0}; ///< the press brake's (below 0: the thickness), for the bends
+   double kFactor {0.33};
+   double pricePerBend {0.0}; ///< the quote's
 };
 
 /// The figures of one part, as worked out for the card.
@@ -37,6 +41,9 @@ struct PartFigures {
    double materialCost {0.0};
    double cutSeconds {0.0};
    double cutCost {0.0};
+   int bends {0}; ///< bend lines that fold
+   double folded[3] {0.0, 0.0, 0.0}; ///< mm, its size folded (X, Y, Z), when it bends
+   double bendingCost {0.0};
 };
 
 /**
@@ -53,6 +60,8 @@ public:
    explicit PartInfoDialog (PartInfoInput input, QWidget *parent = nullptr);
 
    static PartFigures figures (const PartInfoInput &input);
+   /// The part folded along its bend lines (Y up, as the 3D view takes it).
+   static nestalis::Solid3D folded (const PartInfoInput &input);
 
    /// Fills one sheet with copies; returns how many fit (also shown). Called by the button.
    int computePerSheet ();
@@ -61,6 +70,8 @@ public:
    double sheetUtilisation () const { return utilisation_; }
    /// The quantity picked with "Use", or 0.
    int chosenQuantity () const { return chosen_; }
+   /// The part folded, when it bends (shown beside the flat one); null otherwise.
+   class View3D *view3D () const { return view3d_; }
 
 private:
    PartInfoInput in_;
@@ -69,6 +80,7 @@ private:
    int chosen_ {0};
    std::vector<nestalis::Polygon> placed_;
    class SheetPicture *picture_ {nullptr};
+   class View3D *view3d_ {nullptr};
    QLabel *result_ {nullptr};
    QSpinBox *sheets_ {nullptr};
    QPushButton *use_ {nullptr};

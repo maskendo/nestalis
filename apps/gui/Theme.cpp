@@ -529,6 +529,21 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       line (4, 8, 12, 12.5);
       line (20, 8, 12, 12.5);
       line (12, 12.5, 12, 21);
+   } else if (name == QLatin1String ("bend")) {
+      // A channel (U) seen from its end, with its depth: a bent profile.
+      poly ({{4, 7}, {4, 18}, {14, 18}, {14, 7}});
+      line (4, 7, 9.5, 3.5);
+      line (14, 7, 19.5, 3.5);
+      line (14, 18, 19.5, 14.5);
+      line (19.5, 3.5, 19.5, 14.5);
+      QPen dash = p.pen ();
+      dash.setDashPattern ({1.3, 1.6});
+      p.save ();
+      p.setPen (dash);
+      line (4, 18, 9.5, 14.5);
+      line (9.5, 14.5, 19.5, 14.5);
+      line (9.5, 3.5, 9.5, 14.5);
+      p.restore ();
    } else if (name == QLatin1String ("zones")) {
       // A sheet with a hatched zone in a corner and along an edge: zones to keep free.
       poly ({{3.5, 5}, {20.5, 5}, {20.5, 19}, {3.5, 19}, {3.5, 5}});

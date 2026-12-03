@@ -15,6 +15,11 @@ struct PartCheckParams {
    double sheetHeight {0.0}; ///< usable height of the sheet, mm
    std::vector<double> rotations {0.0, 90.0}; ///< the turns the part may take on the sheet
    double smallPart {25.0}; ///< mm: a part with no side this long may tip between the slats
+   /// The press brake, for the bend lines (Part::marks with an angle): inside radius (below 0: the
+   /// thickness) and K factor. Holes too near a bend, flanges too short, lines across a hole.
+   double innerRadius {-1.0};
+   double kFactor {0.33};
+   bool bends {true}; ///< check the bends
 };
 
 /// Something about a part that may not cut well, or not at all.
@@ -26,7 +31,11 @@ struct NESTALIS_API PartIssue {
       NarrowSlots, ///< slots in the part narrower than the thickness
       NarrowNotches, ///< notches in the outline narrower than the thickness
       ThinWebs, ///< material narrower than the thickness (between holes, near the edge, necks)
-      SmallPart ///< may tip or fall between the slats
+      SmallPart, ///< may tip or fall between the slats
+      HoleNearBend, ///< holes nearer a bend line than twice the thickness plus the radius: pulled out of shape
+      ShortFlange, ///< flanges shorter than the die can bend (four times the thickness)
+      BendThroughHole, ///< a bend line across a hole: it will not bend straight there
+      BendsCross ///< bend lines that cross on the part: it cannot be bent like that
    };
    enum Severity { Info, Warning, Error };
 

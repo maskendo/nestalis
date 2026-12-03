@@ -194,3 +194,45 @@ TEST (PartCheck, RoundPartsAndPlainCornersAreFine)
    const auto issues = checkPart (needle, params ());
    EXPECT_NE (find (issues, PartIssue::ThinWebs), nullptr);
 }
+
+TEST (PartCheck, WhatThePressBrakeFindsHard)
+{
+   PartCheckParams params;
+   params.thickness = 2.0; // holes 2t + r = 6 mm from a bend; flanges of 4t = 8 mm
+   params.smallPart = 0.0;
+   Part p = plate (120, 80);
+   p.marks.push_back (ring ({{60, 0}, {60, 80}}));
+   p.bendAngles.push_back (90.0);
+   p.marks.push_back (ring ({{116, 0}, {116, 80}})); // a 4 mm flange
+   p.bendAngles.push_back (-90.0);
+   p.shape.holes.push_back (rect (63, 20, 8, 8)); // 3 mm from the first line
+   p.shape.holes.push_back (rect (55, 50, 10, 10)); // across it
+   const auto issues = checkPart (p, params);
+   const PartIssue *near = find (issues, PartIssue::HoleNearBend);
+   const PartIssue *through = find (issues, PartIssue::BendThroughHole);
+   const PartIssue *flange = find (issues, PartIssue::ShortFlange);
+   ASSERT_NE (near, nullptr);
+   ASSERT_NE (through, nullptr);
+   ASSERT_NE (flange, nullptr);
+   EXPECT_EQ (near->count, 1);
+   EXPECT_NEAR (near->size, 3.0, 1e-6);
+   EXPECT_EQ (through->severity, PartIssue::Warning);
+   EXPECT_EQ (flange->count, 1);
+   EXPECT_FALSE (flange->areas.empty ());
+   EXPECT_EQ (find (issues, PartIssue::BendsCross), nullptr);
+   // Only marked: no bends to check. And the check can be left out.
+   Part marked = p;
+   marked.bendAngles = {0.0, 0.0};
+   EXPECT_EQ (find (checkPart (marked, params), PartIssue::HoleNearBend), nullptr);
+   params.bends = false;
+   EXPECT_EQ (find (checkPart (p, params), PartIssue::ShortFlange), nullptr);
+   // Crossing lines are an error.
+   params.bends = true;
+   Part cross = plate (100, 100);
+   cross.marks = {ring ({{50, 0}, {50, 100}}), ring ({{0, 50}, {100, 50}})};
+   cross.bendAngles = {90.0, 90.0};
+   const auto crossing = checkPart (cross, params);
+   ASSERT_FALSE (crossing.empty ());
+   EXPECT_EQ (crossing.front ().kind, PartIssue::BendsCross);
+   EXPECT_EQ (worstSeverity (crossing), PartIssue::Error);
+}

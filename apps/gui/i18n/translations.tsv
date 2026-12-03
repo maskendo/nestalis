@@ -1941,3 +1941,86 @@ Drag to turn the part · wheel to zoom · right button to move it · double clic
 %1 arcs or polylines drawn from below, turned the right way round	%1 arcos o polilíneas dibujados desde abajo, puestos del derecho	%1 Bögen oder Polylinien von unten gezeichnet, richtig herum gedreht	%1 arcs ou polylignes dessinés par en dessous, remis à l’endroit	%1 条从下方绘制的圆弧或多段线已翻正
 drawn on another plane (not XY): laid flat	dibujado en otro plano (no XY): puesto en plano	auf einer anderen Ebene gezeichnet (nicht XY): flach gelegt	dessiné sur un autre plan (pas XY) : remis à plat	绘制在其他平面（非 XY）：已放平
 not all at the same height: seen from above	no todo a la misma altura: visto desde arriba	nicht alles auf gleicher Höhe: von oben gesehen	pas tout à la même hauteur : vu de dessus	并非全部在同一高度：按俯视处理
+Flat pattern	Desarrollo	Abwicklung	Développé	展开图
+Bent part	Pieza plegada	Biegeteil	Pièce pliée	折弯件
+&Bent part…	Pieza &plegada…	&Biegeteil…	Pièce &pliée…	折弯件(&B)…
+bent part	pieza plegada	Biegeteil	pièce pliée	折弯件
+An angle, a channel, a Z, a hat or a tray from the sizes on the drawing: Nestalis works out the flat pattern to cut, with its bend lines, from the sheet’s thickness, the inside radius and the K factor.	Un angular, una U, una Z, un omega o una bandeja a partir de las cotas del plano: Nestalis calcula el desarrollo que hay que cortar, con sus líneas de plegado, según el espesor de la chapa, el radio interior y el factor K.	Ein Winkel, ein U, ein Z, ein Hutprofil oder eine Wanne aus den Maßen der Zeichnung: Nestalis berechnet die zu schneidende Abwicklung mit ihren Biegelinien aus Blechdicke, Innenradius und K-Faktor.	Une cornière, un U, un Z, un oméga ou un bac à partir des cotes du plan : Nestalis calcule le développé à découper, avec ses lignes de pli, d’après l’épaisseur de la tôle, le rayon intérieur et le facteur K.	根据图纸尺寸生成角钢、槽钢、Z 型材、帽型材或托盘：Nestalis 按板厚、内半径和 K 因子计算出要切割的展开图及其折弯线。
+An angle, a channel, a Z, a hat or a tray from its sizes: the exact flat pattern with its bend lines, seen folded in 3D	Un angular, una U, una Z, un omega o una bandeja a partir de sus cotas: el desarrollo exacto con sus líneas de plegado, visto plegado en 3D	Ein Winkel, ein U, ein Z, ein Hutprofil oder eine Wanne aus ihren Maßen: die genaue Abwicklung mit Biegelinien, gebogen in 3D gezeigt	Une cornière, un U, un Z, un oméga ou un bac à partir de ses cotes : le développé exact avec ses lignes de pli, vu plié en 3D	根据尺寸生成角钢、槽钢、Z 型材、帽型材或托盘：精确展开图及折弯线，并以 3D 显示折弯后的样子
+Angle (L)	Angular (L)	Winkel (L)	Cornière (L)	角钢 (L)
+Channel (U)	Perfil en U	U-Profil	Profilé en U	槽钢 (U)
+Hat (omega)	Omega (sombrero)	Hutprofil (Omega)	Oméga (chapeau)	帽型材 (Ω)
+Tray (box without lid)	Bandeja (caja sin tapa)	Wanne (Kasten ohne Deckel)	Bac (boîte sans couvercle)	托盘（无盖盒）
+Your own profile	Perfil a medida	Eigenes Profil	Profil personnalisé	自定义型材
+Bend angle	Ángulo de plegado	Biegewinkel	Angle de pli	折弯角度
+How far each bend turns: 90° for a square bend	Cuánto gira cada pliegue: 90° para un pliegue en escuadra	Wie weit jede Biegung dreht: 90° für eine rechtwinklige	De combien tourne chaque pli : 90° pour un pli d’équerre	每道折弯转过的角度：直角折弯为 90°
+How long the profile is, along its bends	Largo del perfil, a lo largo de sus pliegues	Länge des Profils entlang der Biegungen	Longueur du profilé, le long de ses plis	型材沿折弯方向的长度
+Leg	Ala	Schenkel	Aile	边
+Then bend	Luego pliega	Dann biegen	Puis plier	然后折弯
+Each leg’s size and how far the bend after it turns: + up, − down	La medida de cada ala y cuánto gira el pliegue que la sigue: + hacia arriba, − hacia abajo	Maß jedes Schenkels und wie weit die folgende Biegung dreht: + nach oben, − nach unten	La cote de chaque aile et de combien tourne le pli qui la suit : + vers le haut, − vers le bas	每条边的尺寸以及其后折弯的角度：+ 向上，− 向下
+Add a leg	Añadir un ala	Schenkel hinzufügen	Ajouter une aile	添加一条边
+Remove the last	Quitar la última	Letzten entfernen	Retirer la dernière	删除最后一条
+Outside	Exteriores	Außen	Extérieures	外侧
+Inside	Interiores	Innen	Intérieures	内侧
+Where the drawing measures each size: to the outside faces of the bends (to where they would meet without the radius) or to the inside ones	Dónde mide el plano cada cota: a las caras exteriores de los pliegues (hasta donde se cortarían sin el radio) o a las interiores	Wo die Zeichnung jedes Maß misst: bis zu den Außenflächen der Biegungen (wo sie sich ohne Radius träfen) oder zu den Innenflächen	Où le plan mesure chaque cote : aux faces extérieures des plis (là où elles se rejoindraient sans le rayon) ou aux faces intérieures	图纸尺寸的测量位置：到折弯外侧面（无半径时的交点）或到内侧面
+Sizes measured	Cotas	Maße gemessen	Cotes	尺寸测量
+Add to the parts	Añadir a las piezas	Zu den Teilen hinzufügen	Ajouter aux pièces	添加到零件
+(end)	(fin)	(Ende)	(fin)	（结束）
+Flat pattern %1 × %2 mm	Desarrollo %1 × %2 mm	Abwicklung %1 × %2 mm	Développé %1 × %2 mm	展开 %1 × %2 mm
+1 bend	1 pliegue	1 Biegung	1 pli	1 道折弯
+%1 bends	%1 pliegues	%1 Biegungen	%1 plis	%1 道折弯
+folded %1 × %2 × %3 mm	plegada %1 × %2 × %3 mm	gebogen %1 × %2 × %3 mm	pliée %1 × %2 × %3 mm	折弯后 %1 × %2 × %3 mm
+A flange of %1 mm is shorter than the %2 mm the die needs: it may slip into the V	Un ala de %1 mm es más corta que los %2 mm que necesita la matriz: puede meterse en la V	Ein Schenkel von %1 mm ist kürzer als die %2 mm, die die Matrize braucht: er kann in das V rutschen	Une aile de %1 mm est plus courte que les %2 mm qu’il faut à la matrice : elle peut glisser dans le V	%1 mm 的边短于模具所需的 %2 mm：可能滑入 V 槽
+One hole %1 mm from a bend line: the bend will pull it out of shape. Keep holes at least twice the thickness plus the radius away, or cut them after bending.	Un agujero a %1 mm de una línea de plegado: el pliegue lo deformará. Aleja los agujeros al menos dos espesores más el radio, o córtalos después de plegar.	Ein Loch %1 mm von einer Biegelinie: die Biegung verzieht es. Löcher mindestens zwei Blechdicken plus Radius entfernt halten oder nach dem Biegen schneiden.	Un trou à %1 mm d’une ligne de pli : le pli le déformera. Éloignez les trous d’au moins deux épaisseurs plus le rayon, ou découpez-les après pliage.	一个孔距折弯线 %1 mm：折弯会使其变形。孔应至少距折弯线两倍板厚加半径，或在折弯后再切割。
+%1 holes too near a bend line (the nearest, %2 mm): the bend will pull them out of shape. Keep holes at least twice the thickness plus the radius away, or cut them after bending.	%1 agujeros demasiado cerca de una línea de plegado (el más cercano, a %2 mm): el pliegue los deformará. Aleja los agujeros al menos dos espesores más el radio, o córtalos después de plegar.	%1 Löcher zu nah an einer Biegelinie (das nächste %2 mm): die Biegung verzieht sie. Löcher mindestens zwei Blechdicken plus Radius entfernt halten oder nach dem Biegen schneiden.	%1 trous trop près d’une ligne de pli (le plus proche à %2 mm) : le pli les déformera. Éloignez les trous d’au moins deux épaisseurs plus le rayon, ou découpez-les après pliage.	%1 个孔离折弯线太近（最近 %2 mm）：折弯会使其变形。孔应至少距折弯线两倍板厚加半径，或在折弯后再切割。
+One flange too short for the die (%1 mm to the outside): it may slip into the V. Make it at least four times the thickness.	Un ala demasiado corta para la matriz (%1 mm al exterior): puede meterse en la V. Hazla de al menos cuatro veces el espesor.	Ein Schenkel zu kurz für die Matrize (%1 mm außen): er kann in das V rutschen. Mindestens viermal die Blechdicke.	Une aile trop courte pour la matrice (%1 mm à l’extérieur) : elle peut glisser dans le V. Faites-la d’au moins quatre fois l’épaisseur.	一条边对模具来说太短（外侧 %1 mm）：可能滑入 V 槽。应至少为板厚的四倍。
+%1 flanges too short for the die (the shortest, %2 mm to the outside): they may slip into the V. Make them at least four times the thickness.	%1 alas demasiado cortas para la matriz (la más corta, %2 mm al exterior): pueden meterse en la V. Hazlas de al menos cuatro veces el espesor.	%1 Schenkel zu kurz für die Matrize (der kürzeste %2 mm außen): sie können in das V rutschen. Mindestens viermal die Blechdicke.	%1 ailes trop courtes pour la matrice (la plus courte, %2 mm à l’extérieur) : elles peuvent glisser dans le V. Faites-les d’au moins quatre fois l’épaisseur.	%1 条边对模具来说太短（最短外侧 %2 mm）：可能滑入 V 槽。应至少为板厚的四倍。
+A bend line runs across a hole: the bend will not be straight there. A relief cut along the line helps.	Una línea de plegado atraviesa un agujero: ahí el pliegue no saldrá recto. Ayuda un corte de alivio a lo largo de la línea.	Eine Biegelinie läuft durch ein Loch: dort wird die Biegung nicht gerade. Ein Entlastungsschnitt entlang der Linie hilft.	Une ligne de pli traverse un trou : le pli n’y sera pas droit. Une découpe de dégagement le long de la ligne aide.	一条折弯线穿过一个孔：该处折弯不会平直。沿线开工艺缺口有帮助。
+Bend lines run across %1 holes: the bends will not be straight there. A relief cut along the line helps.	Hay líneas de plegado que atraviesan %1 agujeros: ahí los pliegues no saldrán rectos. Ayuda un corte de alivio a lo largo de la línea.	Biegelinien laufen durch %1 Löcher: dort werden die Biegungen nicht gerade. Ein Entlastungsschnitt entlang der Linie hilft.	Des lignes de pli traversent %1 trous : les plis n’y seront pas droits. Une découpe de dégagement le long de la ligne aide.	折弯线穿过 %1 个孔：该处折弯不会平直。沿线开工艺缺口有帮助。
+Bend lines cross on the part: it cannot be bent like that. Cut a relief where they meet, or check the lines.	Hay líneas de plegado que se cruzan en la pieza: así no se puede plegar. Corta un alivio donde se encuentran o revisa las líneas.	Biegelinien kreuzen sich auf dem Teil: so lässt es sich nicht biegen. Dort eine Freimachung schneiden oder die Linien prüfen.	Des lignes de pli se croisent sur la pièce : elle ne peut pas être pliée ainsi. Découpez un dégagement à leur rencontre, ou vérifiez les lignes.	折弯线在零件上相交：无法这样折弯。在交汇处开工艺缺口，或检查折弯线。
+a hole near a bend	un agujero cerca de un pliegue	ein Loch nah an einer Biegung	un trou près d’un pli	一个孔靠近折弯
+%1 holes near bends	%1 agujeros cerca de pliegues	%1 Löcher nah an Biegungen	%1 trous près des plis	%1 个孔靠近折弯
+short flange	ala corta	kurzer Schenkel	aile courte	边太短
+bend across a hole	pliegue sobre un agujero	Biegung durch ein Loch	pli sur un trou	折弯穿孔
+bend lines cross	líneas de plegado cruzadas	Biegelinien kreuzen sich	lignes de pli croisées	折弯线相交
+Bends with a %1 mm inside radius.	Pliegues con %1 mm de radio interior.	Biegungen mit %1 mm Innenradius.	Plis avec un rayon intérieur de %1 mm.	折弯内半径 %1 mm。
+Bending (%1 bends at %2)	Plegado (%1 pliegues a %2)	Biegen (%1 Biegungen zu %2)	Pliage (%1 plis à %2)	折弯（%1 道，每道 %2）
+What each bend at the press brake costs (the parts’ bend lines with an angle); 0: bending is not quoted	Lo que cuesta cada pliegue en la plegadora (las líneas de plegado de las piezas con ángulo); 0: el plegado no se presupuesta	Was jede Biegung an der Abkantpresse kostet (die Biegelinien der Teile mit Winkel); 0: Biegen wird nicht kalkuliert	Ce que coûte chaque pli à la presse plieuse (les lignes de pli des pièces avec un angle) ; 0 : le pliage n’est pas chiffré	折弯机每道折弯的费用（零件中带角度的折弯线）；0：不计折弯费
+Price per bend	Precio por pliegue	Preis pro Biegung	Prix par pli	每道折弯价格
+PRESS BRAKE/UNIT	PLEGADO UD.	ABKANTEN/STK.	PLIAGE/U.	折弯/件
+Press brake: %1 bends · %2	Plegadora: %1 pliegues · %2	Abkantpresse: %1 Biegungen · %2	Presse plieuse : %1 plis · %2	折弯机：%1 道 · %2
+Bends of one unit and what they cost at the press brake (no margin)	Pliegues de una unidad y lo que cuestan en la plegadora (sin margen)	Biegungen eines Stücks und ihre Kosten an der Abkantpresse (ohne Marge)	Plis d’une unité et leur coût à la presse plieuse (sans marge)	单件折弯数及其折弯费用（不含利润）
+Material %1 + cutting %2 + bending %3, plus the margin	Material %1 + corte %2 + plegado %3, más el margen	Material %1 + Schneiden %2 + Biegen %3, plus Marge	Matière %1 + découpe %2 + pliage %3, plus la marge	材料 %1 + 切割 %2 + 折弯 %3，另加利润
+Flat	Plana	Flach	À plat	展开
+Folded (3D)	Plegada (3D)	Gebogen (3D)	Pliée (3D)	折弯后 (3D)
+Bends	Pliegues	Biegungen	Plis	折弯
+Bend lines with an angle: ↑ up, ↓ down	Líneas de plegado con ángulo: ↑ hacia arriba, ↓ hacia abajo	Biegelinien mit Winkel: ↑ nach oben, ↓ nach unten	Lignes de pli avec un angle : ↑ vers le haut, ↓ vers le bas	带角度的折弯线：↑ 向上，↓ 向下
+Its size once bent, with a %1 mm inside radius	Su tamaño una vez plegada, con %1 mm de radio interior	Ihre Größe gebogen, mit %1 mm Innenradius	Sa taille une fois pliée, avec un rayon intérieur de %1 mm	折弯后的尺寸，内半径 %1 mm
+Bending	Plegado	Biegen	Pliage	折弯
+%1 € a bend (as in the quote)	%1 € por pliegue (como en el presupuesto)	%1 € pro Biegung (wie in der Kalkulation)	%1 € par pli (comme dans le devis)	每道折弯 %1 €（与报价一致）
+Press brake	Plegadora	Abkantpresse	Presse plieuse	折弯机
+%1 bends on %2 parts after the cut; the bend lines are dashed in the drawings	%1 pliegues en %2 piezas después del corte; las líneas de plegado van a trazos en los dibujos	%1 Biegungen an %2 Teilen nach dem Schneiden; die Biegelinien sind in den Zeichnungen gestrichelt	%1 plis sur %2 pièces après la découpe ; les lignes de pli sont en pointillés sur les dessins	切割后 %2 个零件共 %1 道折弯；图中折弯线为虚线
+A: first leg	A: primera ala	A: erster Schenkel	A : première aile	A：第一边
+B: second leg	B: segunda ala	B: zweiter Schenkel	B : deuxième aile	B：第二边
+A: side	A: lateral	A: Seite	A : côté	A：侧边
+B: base	B: base	B: Boden	B : fond	B：底边
+C: side	C: lateral	C: Seite	C : côté	C：侧边
+A: first flange	A: primera ala	A: erster Flansch	A : première aile	A：第一翼缘
+B: web	B: alma	B: Steg	B : âme	B：腹板
+C: second flange	C: segunda ala	C: zweiter Flansch	C : deuxième aile	C：第二翼缘
+A: flange	A: ala	A: Flansch	A : aile	A：翼缘
+B: height	B: altura	B: Höhe	B : hauteur	B：高度
+C: top	C: techo	C: Oberseite	C : dessus	C：顶面
+Corner relief	Alivio en esquinas	Eckfreischnitt	Dégagement d’angle	角部工艺缺口
+The two flanges are the same; each size runs to the outside (or the inside) of the bends at its ends.	Las dos alas son iguales; cada cota llega al exterior (o al interior) de los pliegues de sus extremos.	Beide Flansche sind gleich; jedes Maß reicht bis zur Außen- (oder Innen-)seite der Biegungen an seinen Enden.	Les deux ailes sont identiques ; chaque cote va à l’extérieur (ou à l’intérieur) des plis à ses extrémités.	两侧翼缘相同；每个尺寸量到其两端折弯的外侧（或内侧）。
+The corners are cut away so the sides do not meet; the relief cuts a little more there so the bends do not tear.	Las esquinas se recortan para que los laterales no choquen; el alivio corta un poco más ahí para que los pliegues no se rasguen.	Die Ecken werden ausgeschnitten, damit die Seiten nicht aneinanderstoßen; der Freischnitt nimmt dort etwas mehr weg, damit die Biegungen nicht reißen.	Les angles sont découpés pour que les côtés ne se touchent pas ; le dégagement retire un peu plus pour que les plis ne se déchirent pas.	四角切除，使侧边不相碰；工艺缺口在此多切一点，防止折弯撕裂。
+Each leg’s size, and the bend after it: + up, − down. Up to 12 legs.	La medida de cada ala y el pliegue que la sigue: + hacia arriba, − hacia abajo. Hasta 12 alas.	Maß jedes Schenkels und die Biegung danach: + nach oben, − nach unten. Bis zu 12 Schenkel.	La cote de chaque aile et le pli qui la suit : + vers le haut, − vers le bas. Jusqu’à 12 ailes.	每条边的尺寸及其后的折弯：+ 向上，− 向下。最多 12 条边。
+Channel	Perfil U	U-Profil	Profilé U	槽钢
+Hat	Omega	Hutprofil	Oméga	帽型材
+Tray	Bandeja	Wanne	Bac	托盘
+Profile	Perfil	Profil	Profilé	型材
+Give every leg its size, and the angle of each bend	Da a cada ala su medida, y a cada pliegue su ángulo	Jedem Schenkel sein Maß und jeder Biegung ihren Winkel geben	Donnez sa cote à chaque aile, et son angle à chaque pli	请为每条边给出尺寸，并为每道折弯给出角度
+Each bend must turn between 1° and 179°	Cada pliegue debe girar entre 1° y 179°	Jede Biegung muss zwischen 1° und 179° drehen	Chaque pli doit tourner entre 1° et 179°	每道折弯须在 1° 到 179° 之间
+A leg is shorter than its bends take	Hay un ala más corta de lo que ocupan sus pliegues	Ein Schenkel ist kürzer, als seine Biegungen brauchen	Une aile est plus courte que ce que prennent ses plis	有一条边比其折弯所占长度还短
+The sides are shorter than their bends take	Los laterales son más cortos de lo que ocupan sus pliegues	Die Seiten sind kürzer, als ihre Biegungen brauchen	Les côtés sont plus courts que ce que prennent leurs plis	侧边比其折弯所占长度还短
+Where the bend neither stretches nor shrinks, as a share of the thickness from the inside (0.33 for most\nair bending, up to 0.5 for thin sheet or a large radius)	Dónde el pliegue ni se estira ni se encoge, como fracción del espesor desde el interior (0,33 en la mayoría\ndel plegado al aire, hasta 0,5 en chapa fina o con radio grande)	Wo sich die Biegung weder dehnt noch staucht, als Anteil der Dicke von innen (0,33 für die meisten\nLuftbiegungen, bis 0,5 bei dünnem Blech oder großem Radius)	Là où le pli ne s’étire ni ne se comprime, en fraction de l’épaisseur depuis l’intérieur (0,33 pour la plupart\ndes pliages en l’air, jusqu’à 0,5 pour une tôle fine ou un grand rayon)	折弯既不拉伸也不压缩的位置，以从内侧起的板厚比例表示（大多数\n自由折弯为 0.33，薄板或大半径可达 0.5）

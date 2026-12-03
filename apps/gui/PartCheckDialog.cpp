@@ -4,6 +4,7 @@
 #include "Theme.hpp"
 
 #include "nestalis/Config.hpp"
+#include "nestalis/SheetMetal.hpp"
 
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -104,6 +105,20 @@ protected:
       fill.setAlpha (150);
       p.setBrush (fill);
       p.drawPath (path);
+      // The bend lines (those that fold), dashed.
+      QPen bend (Theme::colors ().accent, 1.3, Qt::DashLine);
+      bend.setCosmetic (true);
+      p.setPen (bend);
+      for (size_t k = 0; k < part_.marks.size (); ++k) {
+         if (part_.bendAngle (k) == 0.0 || part_.marks[k].size () < 2) {
+            continue;
+         }
+         QPolygonF line;
+         for (const Point &q : part_.marks[k]) {
+            line << QPointF (q.x / kScale, q.y / kScale);
+         }
+         p.drawPolyline (line);
+      }
       p.restore ();
       // The places: filled, and ringed so that even a hair-thin one is seen.
       for (const PartIssue &issue : issues_) {
@@ -128,7 +143,13 @@ protected:
             const double radius = std::max (9.0, 0.5 * std::hypot ((x1 - x0) * s, (y1 - y0) * s) + 5.0);
             p.setPen (QPen (col, 1.8));
             p.setBrush (Qt::NoBrush);
-            p.drawEllipse (centre, radius, radius);
+            const double longer = std::max (x1 - x0, y1 - y0) * s, shorter = std::min (x1 - x0, y1 - y0) * s;
+            if (longer > 60.0 && longer > 3.0 * shorter) { // a long strip (a flange): ringed by its own shape
+               const QRectF box = QRectF (toScreen (x0, y0), toScreen (x1, y1)).normalized ().adjusted (-5, -5, 5, 5);
+               p.drawRoundedRect (box, 6, 6);
+            } else {
+               p.drawEllipse (centre, radius, radius);
+            }
          }
       }
    }
@@ -171,6 +192,29 @@ QString PartCheckDialog::describe (const PartIssue &i)
                                   .arg (mm (i.size));
       case PartIssue::SmallPart:
          return T ("Small part (%1 mm): it may tip or fall between the slats. Micro-joints help.").arg (mm (i.size));
+      case PartIssue::HoleNearBend:
+         return i.count == 1 ? T ("One hole %1 mm from a bend line: the bend will pull it out of shape. Keep holes at least twice the "
+                                  "thickness plus the radius away, or cut them after bending.")
+                                  .arg (mm (i.size))
+                             : T ("%1 holes too near a bend line (the nearest, %2 mm): the bend will pull them out of shape. Keep "
+                                  "holes at least twice the thickness plus the radius away, or cut them after bending.")
+                                  .arg (i.count)
+                                  .arg (mm (i.size));
+      case PartIssue::ShortFlange:
+         return i.count == 1 ? T ("One flange too short for the die (%1 mm to the outside): it may slip into the V. Make it at least "
+                                  "four times the thickness.")
+                                  .arg (mm (i.size))
+                             : T ("%1 flanges too short for the die (the shortest, %2 mm to the outside): they may slip into the V. "
+                                  "Make them at least four times the thickness.")
+                                  .arg (i.count)
+                                  .arg (mm (i.size));
+      case PartIssue::BendThroughHole:
+         return i.count == 1 ? T ("A bend line runs across a hole: the bend will not be straight there. A relief cut along the line helps.")
+                             : T ("Bend lines run across %1 holes: the bends will not be straight there. A relief cut along the line "
+                                  "helps.")
+                                  .arg (i.count);
+      case PartIssue::BendsCross:
+         return T ("Bend lines cross on the part: it cannot be bent like that. Cut a relief where they meet, or check the lines.");
    }
    return QString ();
 }
@@ -203,6 +247,18 @@ QString PartCheckDialog::summary (const std::vector<PartIssue> &issues)
             break;
          case PartIssue::SmallPart:
             parts << T ("small");
+            break;
+         case PartIssue::HoleNearBend:
+            parts << (i.count == 1 ? T ("a hole near a bend") : T ("%1 holes near bends").arg (i.count));
+            break;
+         case PartIssue::ShortFlange:
+            parts << T ("short flange");
+            break;
+         case PartIssue::BendThroughHole:
+            parts << T ("bend across a hole");
+            break;
+         case PartIssue::BendsCross:
+            parts << T ("bend lines cross");
             break;
       }
    }
@@ -264,7 +320,11 @@ PartCheckDialog::PartCheckDialog (std::vector<PartCheckRow> rows, Hooks hooks, Q
    overall_->setText ((look == 0   ? T ("Every part looks fine to cut.")
                        : look == 1 ? T ("One of %1 parts has something to look at.").arg (rows_.size ())
                                    : T ("%1 of %2 parts have something to look at.").arg (look).arg (rows_.size ()))
-                      + QStringLiteral ("  ") + T ("Checked for %1 mm of material and a %2 mm kerf.").arg (mm (first.thickness), mm (first.kerf)));
+                      + QStringLiteral ("  ") + T ("Checked for %1 mm of material and a %2 mm kerf.").arg (mm (first.thickness), mm (first.kerf))
+                      + (std::any_of (rows_.begin (), rows_.end (), [] (const PartCheckRow &r) { return !foldingLines (r.part).empty (); })
+                            ? QStringLiteral (" ") + T ("Bends with a %1 mm inside radius.")
+                                                         .arg (mm (first.innerRadius >= 0.0 ? first.innerRadius : first.thickness))
+                            : QString ()));
 
    // Small holes: the machine can mark them for the drill instead of cutting them.
    double smallest = 0.0;
