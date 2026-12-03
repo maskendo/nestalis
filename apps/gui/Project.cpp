@@ -103,6 +103,13 @@ QJsonArray partsToJson (const std::vector<Part> &parts)
             marks.append (ringToJson (m));
          }
          o[QStringLiteral ("marcas")] = marks;
+         if (!p.bendAngles.empty ()) {
+            QJsonArray folds; // how each of those folds: degrees, + up, - down, 0 only marked
+            for (size_t i = 0; i < p.marks.size (); ++i) {
+               folds.append (p.bendAngle (i));
+            }
+            o[QStringLiteral ("plegados")] = folds;
+         }
       }
       a.append (o);
    }
@@ -124,11 +131,18 @@ bool partsFromJson (const QJsonValue &v, std::vector<Part> &parts)
       p.copies = std::clamp (o.value (QStringLiteral ("cantidad")).toInt (1), 1, 9999); // as the quantity box takes
       p.filler = o.value (QStringLiteral ("relleno")).toBool (false);
       p.urgent = !p.filler && o.value (QStringLiteral ("urgente")).toBool (false);
+      const QJsonArray folds = o.value (QStringLiteral ("plegados")).toArray ();
+      int markIndex = 0;
       for (const QJsonValue &m : o.value (QStringLiteral ("marcas")).toArray ()) {
          Ring ring;
+         const double fold = std::clamp (folds.at (markIndex++).toDouble (0.0), -179.0, 179.0);
          if (ringFromJson (m, ring) && ring.size () >= 2) {
             p.marks.push_back (std::move (ring));
+            p.bendAngles.push_back (std::isfinite (fold) ? fold : 0.0);
          }
+      }
+      if (std::all_of (p.bendAngles.begin (), p.bendAngles.end (), [] (double a) { return a == 0.0; })) {
+         p.bendAngles.clear ();
       }
       for (const QJsonValue &a : o.value (QStringLiteral ("giros")).toArray ()) {
          if (a.isDouble () && std::isfinite (a.toDouble ())) {

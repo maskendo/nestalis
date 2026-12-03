@@ -523,6 +523,12 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       p.drawPath (shield);
       poly ({{9, 8}, {15, 8}, {13.5, 13}, {10.5, 13}}, true);
       line (12, 13, 12, 16.5);
+   } else if (name == QLatin1String ("cube")) {
+      // A box seen from a corner: the part in 3D.
+      poly ({{12, 3.5}, {20, 8}, {20, 16.5}, {12, 21}, {4, 16.5}, {4, 8}, {12, 3.5}});
+      line (4, 8, 12, 12.5);
+      line (20, 8, 12, 12.5);
+      line (12, 12.5, 12, 21);
    } else if (name == QLatin1String ("zones")) {
       // A sheet with a hatched zone in a corner and along an edge: zones to keep free.
       poly ({{3.5, 5}, {20.5, 5}, {20.5, 19}, {3.5, 19}, {3.5, 5}});

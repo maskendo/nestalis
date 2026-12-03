@@ -226,13 +226,14 @@ Drawing fromPart (const nestalis::Part &part)
          drawing.rings << convert (hole);
       }
    }
-   for (const auto &m : part.marks) {
+   for (size_t i = 0; i < part.marks.size (); ++i) {
       QPolygonF line;
-      for (const auto &p : m) {
+      for (const auto &p : part.marks[i]) {
          line << QPointF (p.x / kScale, p.y / kScale); // a closed one keeps its repeated point
       }
       if (line.size () >= 2) {
          drawing.marks << line;
+         drawing.bends << part.bendAngle (i);
       }
    }
    return drawing;
@@ -254,15 +255,21 @@ void toPart (const Drawing &drawing, nestalis::Part &part)
    };
    part.shape = nestalis::Polygon {};
    part.marks.clear ();
+   part.bendAngles.clear ();
    if (drawing.isEmpty ()) {
       return;
    }
-   for (const QPolygonF &line : drawing.marks) {
+   for (int i = 0; i < drawing.marks.size (); ++i) {
+      const QPolygonF &line = drawing.marks[i];
       if (line.size () >= 2) {
          nestalis::Ring m = convert (line);
          m.pop_back (); // open: the first point is not repeated
          part.marks.push_back (std::move (m));
+         part.bendAngles.push_back (drawing.bend (i));
       }
+   }
+   if (std::all_of (part.bendAngles.begin (), part.bendAngles.end (), [] (double a) { return a == 0.0; })) {
+      part.bendAngles.clear (); // only marked lines: nothing to say
    }
    part.shape.outer = convert (drawing.rings[0]);
    for (int i = 1; i < drawing.rings.size (); ++i) {

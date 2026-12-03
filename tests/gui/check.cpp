@@ -31,6 +31,7 @@
 #include "PartCheckDialog.hpp"
 #include "ShieldDialog.hpp"
 #include "PartEditor.hpp"
+#include "View3D.hpp"
 #include <QRadioButton>
 #include "PartCanvas.hpp"
 #include "PartGeometry.hpp"
@@ -1473,24 +1474,24 @@ static void drawPro (MainWindow &w)
    auto boxOf = [] (const Drawing &d) { return d.rings.isEmpty () ? QRectF () : d.rings[0].boundingRect (); };
    auto near = [] (double a, double b, double tol) { return std::abs (a - b) <= tol; };
    // Exact shapes.
-   CHECK (near (std::abs (PartGeometry::area (Drawing {{PartGeometry::slot (QPointF (0, 0), 40, 10)}, {}})), 30 * 10 + M_PI * 25, 1.0));
-   CHECK (near (PartGeometry::area (Drawing {{PartGeometry::circle (QPointF (0, 0), 20)}, {}}), M_PI * 100, 1.0));
-   CHECK (near (PartGeometry::area (Drawing {{PartGeometry::rectangle (QPointF (0, 0), 100, 50, 10)}, {}}), 5000 - (4 - M_PI) * 100, 1.0));
+   CHECK (near (std::abs (PartGeometry::area (Drawing {{PartGeometry::slot (QPointF (0, 0), 40, 10)}, {}, {}})), 30 * 10 + M_PI * 25, 1.0));
+   CHECK (near (PartGeometry::area (Drawing {{PartGeometry::circle (QPointF (0, 0), 20)}, {}, {}}), M_PI * 100, 1.0));
+   CHECK (near (PartGeometry::area (Drawing {{PartGeometry::rectangle (QPointF (0, 0), 100, 50, 10)}, {}, {}}), 5000 - (4 - M_PI) * 100, 1.0));
    CHECK (PartGeometry::regularPolygon (QPointF (0, 0), 30, 6).size () == 6);
    CHECK (PartGeometry::isCircle (PartGeometry::circle (QPointF (5, 5), 12)) && !PartGeometry::isCircle (PartGeometry::rectangle (QPointF (0, 0), 10, 10)));
    {
       int corners = 0;
       const QPolygonF square = PartGeometry::rectangle (QPointF (50, 25), 100, 50);
       const QPolygonF round = PartGeometry::roundCorners (square, 10, false, &corners);
-      CHECK (corners == 4 && near (PartGeometry::area (Drawing {{round}, {}}), 5000 - (4 - M_PI) * 100, 1.0));
+      CHECK (corners == 4 && near (PartGeometry::area (Drawing {{round}, {}, {}}), 5000 - (4 - M_PI) * 100, 1.0));
       const QPolygonF chamfer = PartGeometry::roundCorners (square, 10, true, &corners);
-      CHECK (corners == 4 && chamfer.size () == 8 && near (PartGeometry::area (Drawing {{chamfer}, {}}), 5000 - 4 * 50, 1e-6));
+      CHECK (corners == 4 && chamfer.size () == 8 && near (PartGeometry::area (Drawing {{chamfer}, {}, {}}), 5000 - 4 * 50, 1e-6));
       // an inside corner (an L) is rounded too, adding material
       const QPolygonF ell = QPolygonF () << QPointF (0, 0) << QPointF (60, 0) << QPointF (60, 20) << QPointF (20, 20) << QPointF (20, 60) << QPointF (0, 60);
-      const double before = PartGeometry::area (Drawing {{ell}, {}});
+      const double before = PartGeometry::area (Drawing {{ell}, {}, {}});
       const QPolygonF ellRound = PartGeometry::roundCorners (ell, 5, false, &corners);
       CHECK (corners == 6 && !PartGeometry::selfIntersects (ellRound));
-      std::printf ("draw: L %.1f -> %.1f mm2 with r5\n", before, PartGeometry::area (Drawing {{ellRound}, {}}));
+      std::printf ("draw: L %.1f -> %.1f mm2 with r5\n", before, PartGeometry::area (Drawing {{ellRound}, {}, {}}));
    }
 
    PartEditor ed (&w);
@@ -2021,6 +2022,122 @@ static void skeletonAndRotations (MainWindow &w)
       CHECK (!w.manualLayout ().items ().empty () && w.manualLayout ().solution ().unplaced.empty ());
       rotations->setCurrentIndex (2);
    }
+}
+
+// ---- the part in 3D: flat with its thickness, folded along its bend lines, picked, exported
+static void part3D (MainWindow &w)
+{
+   auto seg = [] (QPointF a, QPointF b) {
+      QPolygonF line;
+      line << a << b;
+      return line;
+   };
+   PartEditor ed (&w);
+   ed.resize (1560, 820);
+   ed.setSheet (2.0, 7.85);
+   ed.show ();
+   pump (100);
+   Drawing d;
+   d.rings << QPolygonF (QRectF (0, 0, 100, 50));
+   d.marks << seg (QPointF (50, -10), QPointF (50, 60));
+   d.bends << 90.0;
+   ed.canvas ()->setDrawing (d, false);
+   ed.show3D (true);
+   pump (200);
+   CHECK (ed.is3DShown () && ed.view3D () != nullptr);
+   std::printf ("3d: view %d px wide of %d\n", ed.view3D ()->width (), ed.width ());
+   CHECK (ed.view3D ()->width () > ed.width () / 3);
+   ed.rebuild3D (false);
+   const double allowance = M_PI / 2.0 * (2.0 + 0.33 * 2.0), outside = 50.0 - allowance / 2.0 + 4.0;
+   auto size = [&] { return ed.solid3D ().mesh.bounds ().size (); };
+   std::printf ("3d: %d bend, %.2f x %.2f x %.2f mm (expected %.2f x 50 x %.2f)\n", ed.solid3D ().bends, size ().x, size ().y, size ().z, outside, outside);
+   CHECK (ed.solid3D ().bends == 1 && std::abs (size ().x - outside) < 0.05 && std::abs (size ().z - outside) < 0.05);
+   // The point under the middle of the view is on the part, with its three coordinates.
+   ed.view3D ()->setPreset (View3D::Preset::Top);
+   pump (100);
+   ed.view3D ()->repaint ();
+   const auto at = ed.view3D ()->pick (QPointF (ed.view3D ()->width () / 2.0, ed.view3D ()->height () / 2.0));
+   CHECK (at.has_value ());
+   if (at) std::printf ("3d: centre of the view at X %.1f Y %.1f Z %.1f\n", at->x, at->y, at->z);
+   // Down, then flat.
+   ed.setBendAngle (0, -90.0);
+   CHECK (std::abs (ed.solid3D ().mesh.bounds ().max.z - 2.0) < 1e-6 && std::abs (size ().z - outside) < 0.05);
+   CHECK (std::abs (ed.canvas ()->drawing ().bend (0) + 90.0) < 1e-9);
+   ed.setFolded (false);
+   CHECK (ed.solid3D ().bends == 0 && std::abs (size ().z - 2.0) < 1e-6 && std::abs (ed.solid3D ().mesh.volume () - 100.0 * 50.0 * 2.0) < 1e-6);
+   ed.setFolded (true);
+   // Files: STL (binary: 84 bytes + 50 a triangle) and OBJ.
+   CHECK (ed.export3D ("part3d.stl") && QFileInfo ("part3d.stl").size () == qint64 (84 + 50 * ed.solid3D ().mesh.triangles.size ()));
+   CHECK (ed.export3D ("part3d.obj"));
+   {
+      QFile obj ("part3d.obj");
+      CHECK (obj.open (QIODevice::ReadOnly) && obj.readAll ().contains ("\nf "));
+   }
+   // The angles go with the part: SVG and project.
+   Part p = ed.part ();
+   CHECK (p.bendAngles.size () == 1 && std::abs (p.bendAngles[0] + 90.0) < 1e-9);
+   CHECK (PartIo::writeFile ("part3d.svg", {p}));
+   std::vector<Part> back;
+   CHECK (PartIo::readFile ("part3d.svg", back) && back.size () == 1 && back[0].bendAngles.size () == 1 && std::abs (back[0].bendAngles[0] + 90.0) < 1e-6);
+   CHECK (w.newProject (true));
+   p.id = "bracket3d";
+   w.addParts ({p}, "3d");
+   CHECK (w.saveProject ("part3d.nestalis"));
+   CHECK (w.newProject (true));
+   CHECK (w.openProject ("part3d.nestalis"));
+   CHECK (!w.partList ().empty () && w.partList ()[0].bendAngles.size () == 1 && std::abs (w.partList ()[0].bendAngles[0] + 90.0) < 1e-9);
+   // A U bracket with holes, for the picture.
+   Drawing u;
+   u.rings << QPolygonF (QRectF (0, 0, 180, 90));
+   for (double x : {45.0, 90.0, 135.0}) {
+      QPolygonF hole;
+      for (int k = 0; k < 40; ++k) hole << QPointF (x + 8 * std::cos (2 * M_PI * k / 40), 45 + 8 * std::sin (2 * M_PI * k / 40));
+      u.rings << hole;
+   }
+   u.rings << QPolygonF (QRectF (75, 8, 30, 10));
+   u.marks << seg (QPointF (-5, 25), QPointF (185, 25)) << seg (QPointF (-5, 65), QPointF (185, 65));
+   u.bends << 90.0 << 90.0;
+   ed.canvas ()->setDrawing (u, false);
+   ed.rebuild3D (false);
+   ed.view3D ()->setPreset (View3D::Preset::Iso);
+   pump (200);
+   std::printf ("3d: U bracket %d bends, %zu triangles, %.1f cm3%s\n", ed.solid3D ().bends, ed.solid3D ().mesh.triangles.size (),
+                ed.solid3D ().mesh.volume () / 1000.0, ed.solid3D ().problem.empty () ? "" : " (problem)");
+   CHECK (ed.solid3D ().bends == 2 && ed.solid3D ().problem.empty ());
+   ed.grab ().save ("ui_82_part3d.png");
+   // A tray: four flanges round a base, the corners cut away a little more than the bends take.
+   {
+      Drawing box;
+      QPolygonF outline;
+      const double W = 200, H = 140, f = 30, r = 33; // flange, corner relief
+      outline << QPointF (r, 0) << QPointF (W - r, 0) << QPointF (W - r, r) << QPointF (W, r) << QPointF (W, H - r) << QPointF (W - r, H - r)
+              << QPointF (W - r, H) << QPointF (r, H) << QPointF (r, H - r) << QPointF (0, H - r) << QPointF (0, r) << QPointF (r, r);
+      box.rings << outline;
+      QPolygonF slot;
+      for (int k = 0; k < 40; ++k) slot << QPointF (W / 2 + 25 * std::cos (2 * M_PI * k / 40), H / 2 + 12 * std::sin (2 * M_PI * k / 40));
+      box.rings << slot;
+      box.marks << seg (QPointF (f, -5), QPointF (f, H + 5)) << seg (QPointF (W - f, -5), QPointF (W - f, H + 5))
+                << seg (QPointF (-5, f), QPointF (W + 5, f)) << seg (QPointF (-5, H - f), QPointF (W + 5, H - f));
+      box.bends << 90.0 << 90.0 << 90.0 << 90.0;
+      ed.canvas ()->setDrawing (box, false);
+      ed.rebuild3D (false);
+      ed.view3D ()->setAngles (-30.0, 55.0);
+      ed.view3D ()->fit ();
+      pump (200);
+      const auto b = ed.solid3D ().mesh.bounds ();
+      std::printf ("3d: tray %d bends%s, %.1f x %.1f x %.1f mm\n", ed.solid3D ().bends, ed.solid3D ().problem.empty () ? "" : " (problem)", b.size ().x,
+                   b.size ().y, b.size ().z);
+      CHECK (ed.solid3D ().bends == 4 && ed.solid3D ().problem.empty () && b.size ().z > 25.0);
+      ed.grab ().save ("ui_83_tray3d.png");
+   }
+   // Crossing lines: shown flat, and said why.
+   u.marks << seg (QPointF (90, -5), QPointF (90, 95));
+   u.bends << 90.0;
+   ed.canvas ()->setDrawing (u, false);
+   ed.rebuild3D (true);
+   CHECK (!ed.solid3D ().problem.empty () && ed.solid3D ().bends == 0);
+   ed.show3D (false);
+   ed.reject ();
 }
 
 // ---- the window on common screens: everything in view, the right column without a scroll bar
@@ -2705,6 +2822,7 @@ int main (int argc, char **argv)
       headShieldGui (w);
       urgentParts (w);
       sheetZones (w);
+      part3D (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -3892,6 +4010,7 @@ int main (int argc, char **argv)
    fillers (w);
    urgentParts (w);
    sheetZones (w);
+   part3D (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

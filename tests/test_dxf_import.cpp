@@ -69,6 +69,72 @@ Box boxMm (const Part &p)
 }
 } // namespace
 
+TEST (DxfImport, ArcsDrawnFromBelowAreTurnedTheRightWayRound)
+{
+   // A slot 100 long, 40 wide: two lines and two half circles, the half circles written as 3D CAD
+   // often does, seen from below (extrusion 0, 0, -1: X mirrored, the angles run the other way).
+   auto below = [] (double cx, double cy, double r, double a0, double a1) {
+      return "0\nARC\n8\n0\n10\n" + std::to_string (-cx) + "\n20\n" + std::to_string (cy) + "\n30\n0.0\n40\n" + std::to_string (r) + "\n50\n"
+             + std::to_string (180.0 - a1) + "\n51\n" + std::to_string (180.0 - a0) + "\n210\n0.0\n220\n0.0\n230\n-1.0\n";
+   };
+   const std::string path = writeTemp ("below.dxf", section (line (0, 0, 100, 0) + below (100, 20, 20, -90, 90) + line (100, 40, 0, 40)
+                                                             + below (0, 20, 20, 90, 270)));
+   const DxfImportResult r = DxfImport::fromFile (path, "slot");
+   ASSERT_EQ (r.parts.size (), 1u);
+   EXPECT_EQ (r.openContours, 0);
+   EXPECT_EQ (r.turned, 2);
+   EXPECT_FALSE (r.otherPlane);
+   EXPECT_NEAR (areaMm2 (r.parts[0].shape), 100.0 * 40.0 + M_PI * 20.0 * 20.0, 2.0);
+   const Box b = boxMm (r.parts[0]);
+   EXPECT_NEAR ((b.max_x - b.min_x) / S, 140.0, 0.05);
+
+   // A plate drawn as usual with a hole written from below (one LWPOLYLINE, X mirrored, a bulge
+   // the other way): the hole must land in the plate, its round end bulging out of the box
+   // (bulge -1 seen from below; read as it comes it would cut in).
+   // Hole on the sheet: x 60..80, y 20..40, a half circle of radius 10 on its right side.
+   const std::string hole = "0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n38\n0.0\n"
+                            "10\n-60.0\n20\n20.0\n42\n0.0\n10\n-80.0\n20\n20.0\n42\n-1.0\n10\n-80.0\n20\n40.0\n42\n0.0\n10\n-60.0\n20\n40.0\n42\n0.0\n"
+                            "210\n0.0\n220\n0.0\n230\n-1.0\n";
+   const DxfImportResult plate = DxfImport::fromFile (writeTemp ("below_lw.dxf", section (lwRect (0, 0, 120, 60) + hole)), "plate");
+   ASSERT_EQ (plate.parts.size (), 1u); // read as it comes, the hole would be a part of its own at x -80..-60
+   ASSERT_EQ (plate.parts[0].shape.holes.size (), 1u);
+   EXPECT_EQ (plate.turned, 1);
+   const double holeArea = 20.0 * 20.0 + M_PI * 10.0 * 10.0 / 2.0; // bulging out; cut in would be 400 - 157
+   EXPECT_NEAR (areaMm2 (plate.parts[0].shape), 120.0 * 60.0 - holeArea, 1.0);
+   Polygon only;
+   only.outer = plate.parts[0].shape.holes[0];
+   const Box hb = Geometry::boundingBox (only.outer);
+   EXPECT_NEAR ((hb.max_x - hb.min_x) / S, 30.0, 0.05); // 20 straight + the half circle's 10
+}
+
+TEST (DxfImport, APartDrawnOnAnotherPlaneIsLaidFlat)
+{
+   // A plate 100 × 50 with a hole, drawn on the XZ plane (Y = 0), as a flat pattern from 3D CAD.
+   auto line3 = [] (double x1, double z1, double x2, double z2) {
+      return "0\nLINE\n8\n0\n10\n" + std::to_string (x1) + "\n20\n0.0\n30\n" + std::to_string (z1) + "\n11\n" + std::to_string (x2)
+             + "\n21\n0.0\n31\n" + std::to_string (z2) + "\n";
+   };
+   const std::string path =
+      writeTemp ("xz.dxf", section (line3 (0, 0, 100, 0) + line3 (100, 0, 100, 50) + line3 (100, 50, 0, 50) + line3 (0, 50, 0, 0) + line3 (40, 20, 60, 20)
+                                    + line3 (60, 20, 60, 30) + line3 (60, 30, 40, 30) + line3 (40, 30, 40, 20)));
+   const DxfImportResult r = DxfImport::fromFile (path, "xz");
+   ASSERT_EQ (r.parts.size (), 1u);
+   EXPECT_TRUE (r.otherPlane);
+   EXPECT_FALSE (r.notFlat);
+   EXPECT_EQ (r.parts[0].shape.holes.size (), 1u);
+   EXPECT_NEAR (areaMm2 (r.parts[0].shape), 5000.0 - 200.0, 1e-6);
+   const Box b = boxMm (r.parts[0]);
+   EXPECT_NEAR ((b.max_x - b.min_x) / S, 100.0, 1e-6);
+   EXPECT_NEAR ((b.max_y - b.min_y) / S, 50.0, 1e-6);
+
+   // A circle on the YZ plane (its extrusion along X): still a circle once laid flat.
+   const std::string yz = "0\nCIRCLE\n8\n0\n10\n10.0\n20\n20.0\n30\n7.0\n40\n25.0\n210\n1.0\n220\n0.0\n230\n0.0\n";
+   const DxfImportResult c = DxfImport::fromFile (writeTemp ("yz.dxf", section (yz)), "disc");
+   ASSERT_EQ (c.parts.size (), 1u);
+   EXPECT_TRUE (c.otherPlane);
+   EXPECT_NEAR (areaMm2 (c.parts[0].shape), M_PI * 25.0 * 25.0, 3.0);
+}
+
 TEST (DxfImport, PlateWithHoleNamedByText)
 {
    // 100 x 60 plate with a 10 mm hole; the text names it and asks for 3 copies.

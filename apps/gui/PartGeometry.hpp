@@ -15,6 +15,9 @@ struct Drawing {
    QVector<QPolygonF> rings;
    /// Bend and marking lines (nestalis::Part::marks): open polylines, engraved, not cut.
    QVector<QPolygonF> marks;
+   /// How each mark folds (nestalis::Part::bendAngles), same order: degrees, 0 only marked.
+   QVector<double> bends;
+   double bend (int i) const { return i >= 0 && i < bends.size () ? bends[i] : 0.0; }
 
    bool isEmpty () const { return rings.isEmpty () || rings[0].size () < 3; }
 };

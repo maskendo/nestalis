@@ -24,7 +24,31 @@ namespace
       std::vector<Pt> pts;
       bool closed {false};
       bool mark {false}; ///< on a bend or marking layer: engraved, not cut
+      double fold {0.0}; ///< on a bend layer: how it folds (Part::bendAngles), 0 for a marking one
    };
+
+   /// How a line on @p layer folds: 90 (up) on a bend layer, -90 if its name says down
+   /// (BEND_DOWN, PLIEGUE_ABAJO...), 0 on a marking layer.
+   double layerFold (const std::string &layer)
+   {
+      std::string l;
+      for (unsigned char c : layer) {
+         l += static_cast<char> (std::tolower (c));
+      }
+      bool bend = false;
+      for (const char *w : {"bend", "fold", "pleg", "dobl", "bieg", "kant", "pliage", "\xe6\x8a\x98\xe5\xbc\xaf" /* 折弯 */}) {
+         bend = bend || l.find (w) != std::string::npos;
+      }
+      if (!bend) {
+         return 0.0;
+      }
+      for (const char *w : {"down", "abajo", "unten", "bas", "dn", "\xe4\xb8\x8b" /* 下 */}) {
+         if (l.find (w) != std::string::npos) {
+            return -90.0;
+         }
+      }
+      return 90.0;
+   }
 
    /// A layer for bend lines or marking, by its name (any language, any case).
    bool markLayer (const std::string &layer)
@@ -304,7 +328,11 @@ DxfImportResult DxfImport::fromFile (const std::string &path, const std::string 
    if (o.unitToMm <= 0.0) {
       o.unitToMm = headerUnits (path);
    }
-   return fromEntities (parser.entities (), baseName, o);
+   DxfImportResult r = fromEntities (parser.entities (), baseName, o);
+   r.turned = parser.plane ().turned;
+   r.otherPlane = parser.plane ().otherPlane;
+   r.notFlat = parser.plane ().notFlat;
+   return r;
 }
 
 DxfImportResult DxfImport::fromEntities (const std::vector<DxfEntityPtr> &entities, const std::string &baseName,
@@ -386,6 +414,7 @@ DxfImportResult DxfImport::fromEntities (const std::vector<DxfEntityPtr> &entiti
       }
       if (chains.size () > before && markLayer (e->layer)) {
          chains.back ().mark = true;
+         chains.back ().fold = layerFold (e->layer);
       }
    }
 
@@ -522,12 +551,13 @@ DxfImportResult DxfImport::fromEntities (const std::vector<DxfEntityPtr> &entiti
       std::string name;
       int count;
       std::vector<Ring> marks;
+      std::vector<double> folds; ///< one per mark
    };
    std::vector<Found> found;
    for (size_t i = 0; i < loops.size (); ++i) {
       if (loops[i].depth % 2 == 0) {
          partOf[static_cast<int> (i)] = found.size ();
-         Found f {static_cast<int> (i), Polygon {}, std::string (), 1, {}};
+         Found f {static_cast<int> (i), Polygon {}, std::string (), 1, {}, {}};
          f.shape.outer = toRing (loops[i].pts);
          found.push_back (std::move (f));
       }
@@ -592,6 +622,7 @@ DxfImportResult DxfImport::fromEntities (const std::vector<DxfEntityPtr> &entiti
          r.push_back (r.front ());
       }
       found[static_cast<size_t> (best)].marks.push_back (std::move (r));
+      found[static_cast<size_t> (best)].folds.push_back (m.fold);
       ++result.markLines;
    }
 
@@ -626,6 +657,9 @@ DxfImportResult DxfImport::fromEntities (const std::vector<DxfEntityPtr> &entiti
       part.shape = std::move (f.shape);
       part.copies = f.count;
       part.marks = std::move (f.marks);
+      if (std::any_of (f.folds.begin (), f.folds.end (), [] (double a) { return a != 0.0; })) {
+         part.bendAngles = std::move (f.folds);
+      }
       part.id = f.name.empty () ? baseName + "_" + std::to_string (++unnamed) : f.name;
       // Names must be unique.
       for (int n = 2; std::any_of (result.parts.begin (), result.parts.end (), [&] (const Part &p) { return p.id == part.id; }); ++n) {

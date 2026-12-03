@@ -2094,6 +2094,15 @@ bool MainWindow::loadSvgFile (const QString &path)
       if (r.strayMarks > 0) {
          notes << T ("%1 bend lines outside any part ignored").arg (r.strayMarks);
       }
+      if (r.turned > 0) {
+         notes << T ("%1 arcs or polylines drawn from below, turned the right way round").arg (r.turned);
+      }
+      if (r.otherPlane) {
+         notes << T ("drawn on another plane (not XY): laid flat");
+      }
+      if (r.notFlat) {
+         notes << T ("not all at the same height: seen from above");
+      }
       if (!notes.isEmpty ()) {
          statusBar ()->showMessage (QFileInfo (path).fileName () + T (": ") + notes.join (T (" · ")), 10000);
       }
@@ -2196,6 +2205,7 @@ void MainWindow::onDrawPart ()
    }
    PartEditor editor (this);
    editor.setDefaultName (T ("Part %1").arg (parts_.size () + 1));
+   editor.setSheet (Quoting::loadSettings ().material.thickness, Quoting::loadSettings ().material.density); // for the 3D view
    if (editor.exec () != QDialog::Accepted) {
       return;
    }
@@ -2493,6 +2503,7 @@ void MainWindow::editPart (int row)
    }
    PartEditor editor (this);
    editor.setPart (parts_[static_cast<size_t> (row)]);
+   editor.setSheet (Quoting::loadSettings ().material.thickness, Quoting::loadSettings ().material.density); // for the 3D view
    if (editor.exec () != QDialog::Accepted) {
       return;
    }

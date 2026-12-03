@@ -164,6 +164,7 @@ void PartCanvas::clear ()
    pushUndo ();
    drawing_.rings.clear ();
    drawing_.marks.clear ();
+   drawing_.bends.clear ();
    selRing_ = selVertex_ = selMark_ = -1;
    update ();
    emit changed ();
@@ -183,6 +184,9 @@ void PartCanvas::deleteSelection ()
    if (selMark_ >= 0 && selMark_ < drawing_.marks.size ()) {
       pushUndo ();
       drawing_.marks.remove (selMark_);
+      if (selMark_ < drawing_.bends.size ()) {
+         drawing_.bends.remove (selMark_);
+      }
       selMark_ = -1;
       update ();
       emit changed ();
@@ -238,6 +242,7 @@ void PartCanvas::commitRing (const QPolygonF &input)
          }
       }
       next.marks = drawing_.marks;
+      next.bends = drawing_.bends;
       drawing_ = next;
       emit message (T ("Outline created. Now you can add holes or press “Add to the list”."));
       update ();
@@ -421,13 +426,41 @@ int PartCanvas::addHoles (const QVector<QPolygonF> &holes)
    return added;
 }
 
+void PartCanvas::selectMark (int index)
+{
+   const int m = index >= 0 && index < drawing_.marks.size () ? index : -1;
+   if (m == selMark_) {
+      return;
+   }
+   selMark_ = m;
+   if (m >= 0) {
+      selRing_ = selVertex_ = -1;
+   }
+   update ();
+   emit selectionChanged ();
+}
+
+void PartCanvas::setBendAngle (int index, double degrees)
+{
+   if (index < 0 || index >= drawing_.marks.size () || drawing_.bend (index) == degrees) {
+      return;
+   }
+   pushUndo ();
+   drawing_.bends.resize (drawing_.marks.size ());
+   drawing_.bends[index] = std::clamp (degrees, -179.0, 179.0);
+   update ();
+   emit changed ();
+}
+
 void PartCanvas::addMark (const QPolygonF &line)
 {
    if (line.size () < 2 || QLineF (line.first (), line.last ()).length () < 1e-6) {
       return;
    }
    pushUndo ();
+   drawing_.bends.resize (drawing_.marks.size ()); // the lines before keep theirs (0 if none)
    drawing_.marks << line;
+   drawing_.bends << newBendAngle_;
    emit message (T ("Bend line added: it is engraved before cutting, not cut."));
    update ();
    emit changed ();
@@ -706,6 +739,9 @@ void PartCanvas::mousePressEvent (QMouseEvent *event)
          } else if (const int m = markAt (screen); m >= 0) {
             pushUndo ();
             drawing_.marks.remove (m);
+            if (m < drawing_.bends.size ()) {
+               drawing_.bends.remove (m);
+            }
             selMark_ = -1;
             emit message (T ("Bend line removed."));
             update ();

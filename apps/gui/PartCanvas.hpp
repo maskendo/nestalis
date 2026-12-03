@@ -63,6 +63,15 @@ public:
    int addHoles (const QVector<QPolygonF> &holes);
    /// Adds a shape typed with its sizes: the outline or a hole, as the drawing tools do.
    void addShape (const QPolygonF &ring) { commitRing (ring); }
+   /// How a bend line drawn from now on folds (degrees, + up; 0 only marked).
+   void setNewBendAngle (double degrees) { newBendAngle_ = degrees; }
+   double newBendAngle () const { return newBendAngle_; }
+   /// Sets how bend line @p index folds (degrees); undoable.
+   void setBendAngle (int index, double degrees);
+   /// The bend line selected, or -1.
+   int selectedMark () const { return selMark_; }
+   /// Selects bend line @p index (-1: none).
+   void selectMark (int index);
    /// Adds a bend line.
    void addMark (const QPolygonF &line);
 
@@ -157,6 +166,7 @@ private:
    int selRing_ {-1};
    int selVertex_ {-1};
    int selMark_ {-1};
+   double newBendAngle_ {90.0}; ///< see setNewBendAngle ()
    int snapKind_ {0}; ///< what the cursor is snapped to, for the marker
    QString typed_; ///< a length or X;Y being typed while drawing a polygon
    bool showDims_ {false};

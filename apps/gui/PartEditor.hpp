@@ -1,10 +1,14 @@
 #pragma once
+#include "nestalis/Model3D.hpp"
 #include "nestalis/Part.hpp"
 
 #include <QDialog>
+#include <QVector>
 
 class PartCanvas;
 class QAbstractButton;
+class QCheckBox;
+class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -47,8 +51,29 @@ public:
    /// The angle of the turn buttons, in degrees.
    double turnAngle () const;
 
+   // ---- 3D -----------------------------------------------------------------------------------
+   /// Shows (or hides) the part in 3D beside the drawing.
+   void show3D (bool on);
+   bool is3DShown () const;
+   class View3D *view3D () const { return view3d_; }
+   /// The solid last shown (flat or folded).
+   const nestalis::Solid3D &solid3D () const { return solid3d_; }
+   /// The sheet the part is cut from (the job's material): its thickness (mm) and density (g/cm³).
+   void setSheet (double thickness, double density);
+   /// Folded along its bend lines, or flat.
+   void setFolded (bool folded);
+   /// How bend line @p index folds (degrees, + up, − down, 0 only marked).
+   void setBendAngle (int index, double degrees);
+   /// Writes the solid as STL or OBJ (by the file's extension).
+   bool export3D (const QString &path, QString *error = nullptr);
+   /// Builds the solid again from the drawing (it is done by itself a moment after each change).
+   void rebuild3D (bool keepView = true);
+
 public slots:
    void accept () override;
+
+protected:
+   void showEvent (QShowEvent *e) override;
 
 private slots:
    void onChanged ();
@@ -75,6 +100,25 @@ private:
    class QComboBox *angle_ {nullptr};
    QLabel *target_ {nullptr};
    class QToolButton *dimsButton_ {nullptr};
+   // 3D
+   class QToolButton *view3dButton_ {nullptr};
+   QWidget *panel3d_ {nullptr};
+   class QSplitter *split_ {nullptr};
+   QVector<class QToolButton *> barTexts_; ///< buttons of the bar with a text: icons only while the 3D is shown
+   class View3D *view3d_ {nullptr};
+   QCheckBox *folded_ {nullptr};
+   QDoubleSpinBox *thickness3d_ {nullptr};
+   QDoubleSpinBox *radius3d_ {nullptr};
+   QDoubleSpinBox *kFactor3d_ {nullptr};
+   class QTableWidget *bends3d_ {nullptr};
+   QLabel *summary3d_ {nullptr};
+   class QTimer *rebuild3dTimer_ {nullptr};
+   nestalis::Solid3D solid3d_;
+   double density_ {7.85};
+   bool fillingBends_ {false};
+   void fillBendTable ();
+   void build3DPanel ();
+   void balance3D (); ///< the drawing and the 3D view share the width
    /// The hole the copy tools start from: the selected one, or the last drawn; -1 if none.
    int patternSource () const;
    bool nameEdited_ {false};

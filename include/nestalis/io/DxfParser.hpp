@@ -38,6 +38,14 @@ namespace nestalis
 #pragma warning(disable : 4251)
 #endif
 
+/// Where the drawing lay in space, and what was done to bring it flat.
+struct NESTALIS_API DxfPlaneReport {
+   int turned {0}; ///< entities drawn from below (extrusion 0, 0, -1), turned the right way round
+   bool otherPlane {false}; ///< the drawing is in another plane (XZ, YZ, tilted): laid on XY
+   bool notFlat {false}; ///< not all at the same height or in the same plane: projected onto the main one
+   double normal[3] {0.0, 0.0, 1.0}; ///< the drawing's plane
+};
+
 class NESTALIS_API DxfParser
 {
 public:
@@ -83,7 +91,23 @@ public:
     */
    size_t entityCount () const { return entities_.size (); }
 
+   /// Where the drawing lay: see DxfPlaneReport. Filled by load (), or by layFlat ().
+   const DxfPlaneReport &plane () const { return plane_; }
+
+   /**
+    * @brief Brings every entity into the drawing's own plane, X and Y (Z dropped).
+    *
+    * DXF keeps the third coordinate: Z, and for circles, arcs, 2D polylines and texts the plane
+    * they are drawn in (extrusion direction, the "OCS"). CAD programs often write a part's arcs
+    * seen from below (extrusion 0, 0, -1): read as they come, those arcs would be mirrored.
+    * Parts may also be drawn on another plane (a flat pattern on XZ, from a 3D model). This finds
+    * the plane most of the drawing is in and lays everything flat in it: X and Y as seen from
+    * its front side. load () calls it; call it after filling entities by other means.
+    */
+   static DxfPlaneReport layFlat (std::vector<DxfEntityPtr> &entities);
+
 private:
+   DxfPlaneReport plane_;
    std::vector<DxfEntityPtr> entities_; ///< List of all parsed DXF entities.
 
    /**

@@ -27,6 +27,9 @@ struct NESTALIS_API DxfImportResult {
    int markLines {0}; ///< Lines on a bend or marking layer kept as marks of a part (Part::marks).
    int strayMarks {0}; ///< Lines on such a layer that fall on no part: ignored.
    double unitToMm {1.0}; ///< Scale used.
+   int turned {0}; ///< Entities drawn from below (extrusion 0, 0, -1) turned the right way round (DxfPlaneReport).
+   bool otherPlane {false}; ///< The drawing was in another plane (XZ, YZ, tilted): laid flat.
+   bool notFlat {false}; ///< Not all at one height or in one plane: projected onto the main one.
    std::string error; ///< Set if the file could not be read at all.
 };
 
@@ -43,6 +46,9 @@ struct NESTALIS_API DxfImportResult {
  *    "Plegado", "Biegelinien", "MARKING"...) are not outlines: each goes to the part it lies
  *    on, as a mark to engrave (Part::marks).
  *  - Identical parts drawn several times become one part with that many copies.
+ *  - DXF keeps three coordinates: Z and the plane of each circle, arc and 2D polyline. Those
+ *    drawn from below (extrusion 0, 0, -1, common from 3D CAD) are turned the right way round,
+ *    and a drawing on another plane (XZ, YZ, tilted) is laid flat (DxfParser::layFlat).
  *  - DXF has Y up; parts come out with Y down, as everywhere else in Nestalis.
  */
 struct NESTALIS_API DxfImport {

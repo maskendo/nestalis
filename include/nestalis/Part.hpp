@@ -64,6 +64,16 @@ struct Part {
    std::vector<Ring> marks;
 
    /**
+    * @brief How each mark folds, in the same order as `marks`: degrees, + up (towards +Z, the
+    * top face inside the bend), − down; 0, or no entry, a line only marked. The nesting never
+    * looks at it; the 3D view (Model3D::fold) does.
+    */
+   std::vector<double> bendAngles;
+
+   /// The fold of mark @p i (0 if it has none).
+   double bendAngle (size_t i) const { return i < bendAngles.size () ? bendAngles[i] : 0.0; }
+
+   /**
     * @brief Equality operator based on logical identity.
     *
     * Two parts are considered equal if they share the same `id`.

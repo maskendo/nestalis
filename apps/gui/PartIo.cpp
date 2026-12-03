@@ -32,6 +32,7 @@ std::vector<Part> fromSvg (const QByteArray &svg, QString *error)
    QSet<QString> urgents; // data-urgente="1": an urgent part
    // data-marcas="x y x y;x y x y": bend and marking lines, mm from the corner of the outline's box
    QHash<QString, std::vector<std::vector<QPointF>>> markLines;
+   QHash<QString, std::vector<double>> markFolds; // data-plegados, one per kept line
    QXmlStreamReader xml (svg);
    while (!xml.atEnd ()) {
       if (xml.readNext () != QXmlStreamReader::StartElement) {
@@ -49,7 +50,14 @@ std::vector<Part> fromSvg (const QByteArray &svg, QString *error)
       }
       if (xml.attributes ().hasAttribute (QStringLiteral ("data-marcas"))) {
          std::vector<std::vector<QPointF>> lines;
+         // data-plegados="90 -90 0": how each of those lines folds (degrees, + up), in their order.
+         const QStringList folds = xml.attributes ().value (QStringLiteral ("data-plegados")).toString ().split (QLatin1Char (' '), Qt::SkipEmptyParts);
+         std::vector<double> angles;
+         int lineIndex = 0;
          for (const QString &line : xml.attributes ().value (QStringLiteral ("data-marcas")).toString ().split (QLatin1Char (';'), Qt::SkipEmptyParts)) {
+            bool okFold = false;
+            const double fold = lineIndex < folds.size () ? folds[lineIndex].toDouble (&okFold) : 0.0;
+            ++lineIndex;
             const QStringList n = line.simplified ().split (QLatin1Char (' '), Qt::SkipEmptyParts);
             std::vector<QPointF> pts;
             for (int i = 0; i + 1 < n.size (); i += 2) {
@@ -61,9 +69,11 @@ std::vector<Part> fromSvg (const QByteArray &svg, QString *error)
             }
             if (pts.size () >= 2) {
                lines.push_back (std::move (pts));
+               angles.push_back (okFold && std::isfinite (fold) ? std::clamp (fold, -179.0, 179.0) : 0.0);
             }
          }
          markLines.insert (id, lines);
+         markFolds.insert (id, angles);
       }
       if (xml.attributes ().hasAttribute (QStringLiteral ("data-giros"))) {
          std::vector<double> angles;
@@ -105,6 +115,10 @@ std::vector<Part> fromSvg (const QByteArray &svg, QString *error)
                ring.push_back (Point {box.min_x + static_cast<i64> (std::llround (q.x () * kScale)), box.min_y + static_cast<i64> (std::llround (q.y () * kScale))});
             }
             part.marks.push_back (std::move (ring));
+         }
+         part.bendAngles = markFolds.value (QString::fromStdString (part.id));
+         if (std::all_of (part.bendAngles.begin (), part.bendAngles.end (), [] (double a) { return a == 0.0; })) {
+            part.bendAngles.clear ();
          }
       }
       out.push_back (std::move (part));
@@ -175,7 +189,14 @@ QByteArray toSvg (const std::vector<Part> &parts)
          }
          lines << pts.join (QLatin1Char (' '));
       }
-      const QString marksAttribute = lines.isEmpty () ? QString () : QStringLiteral (" data-marcas=\"%1\"").arg (lines.join (QLatin1Char (';')));
+      QString marksAttribute = lines.isEmpty () ? QString () : QStringLiteral (" data-marcas=\"%1\"").arg (lines.join (QLatin1Char (';')));
+      if (!lines.isEmpty () && !part.bendAngles.empty ()) {
+         QStringList folds;
+         for (size_t i = 0; i < part.marks.size (); ++i) {
+            folds << QString::number (part.bendAngle (i));
+         }
+         marksAttribute += QStringLiteral (" data-plegados=\"%1\"").arg (folds.join (QLatin1Char (' ')));
+      }
       body += QStringLiteral ("  <path id=\"%1\" data-cantidad=\"%2\"%4 fill-rule=\"evenodd\" fill=\"none\" stroke=\"black\" d=\"%3\"/>\n")
                  .arg (id.toHtmlEscaped ())
                  .arg (std::max (1, part.copies))
@@ -191,7 +212,7 @@ QByteArray toSvg (const std::vector<Part> &parts)
    const double height = y + rowHeight + gap;
 
    QString svg = QStringLiteral ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                                 "<!-- Nestalis parts. Units: mm. data-cantidad = number of copies; data-giros = the only angles it may take; data-relleno=\"1\" = a filler part; data-urgente=\"1\" = an urgent part; data-marcas = bend lines, mm from the corner of the part. -->\n"
+                                 "<!-- Nestalis parts. Units: mm. data-cantidad = number of copies; data-giros = the only angles it may take; data-relleno=\"1\" = a filler part; data-urgente=\"1\" = an urgent part; data-marcas = bend lines, mm from the corner of the part; data-plegados = how each folds, degrees (+ up, - down, 0 only marked). -->\n"
                                  "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%1mm\" height=\"%2mm\" viewBox=\"0 0 %1 %2\">\n")
                     .arg (width, 0, 'f', 2)
                     .arg (height, 0, 'f', 2);

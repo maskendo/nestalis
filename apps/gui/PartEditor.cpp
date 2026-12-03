@@ -5,6 +5,10 @@
 #include "PartGeometry.hpp"
 #include "PartIo.hpp"
 #include "Theme.hpp"
+#include "DecimalSpinBox.hpp"
+#include "View3D.hpp"
+
+#include "nestalis/Config.hpp"
 
 #include <QLocale>
 #include <QButtonGroup>
@@ -30,7 +34,18 @@
 #include <QRandomGenerator>
 #include <QShortcut>
 #include <QSpinBox>
+#include <QSplitter>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QTimer>
+#include <QFile>
+#include <QGridLayout>
+#include <QScreen>
 #include <QToolButton>
+
+#include <QDir>
+
+#include <sstream>
 #include <QVBoxLayout>
 
 namespace
@@ -148,6 +163,19 @@ PartEditor::PartEditor (QWidget *parent)
    side->addWidget (targetBox);
    side->addWidget (gridBox);
    side->addWidget (randomButton);
+   // The part in 3D, beside the drawing (here, so the bar over the drawing stays as narrow).
+   view3dButton_ = new QToolButton;
+   view3dButton_->setObjectName (QStringLiteral ("view3d"));
+   view3dButton_->setText (T ("See in 3D"));
+   view3dButton_->setIcon (Theme::icon (QStringLiteral ("cube")));
+   view3dButton_->setIconSize (QSize (18, 18));
+   view3dButton_->setToolButtonStyle (Qt::ToolButtonTextBesideIcon);
+   view3dButton_->setSizePolicy (QSizePolicy::Expanding, QSizePolicy::Fixed);
+   view3dButton_->setMinimumHeight (32);
+   view3dButton_->setCheckable (true);
+   view3dButton_->setCursor (Qt::PointingHandCursor);
+   view3dButton_->setToolTip (T ("The part in 3D beside the drawing: with its thickness, flat or folded along its bend lines"));
+   side->addWidget (view3dButton_);
    side->addSpacing (6);
    auto pair = [side] (QWidget *left, QWidget *right) {
       auto *row = new QHBoxLayout;
@@ -191,6 +219,9 @@ PartEditor::PartEditor (QWidget *parent)
       b->setIconSize (QSize (18, 18));
       b->setText (text);
       b->setToolButtonStyle (text.isEmpty () ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+      if (!text.isEmpty ()) {
+         barTexts_ << b;
+      }
       b->setToolTip (tip);
       b->setCursor (Qt::PointingHandCursor);
       b->setMinimumHeight (32);
@@ -271,9 +302,22 @@ PartEditor::PartEditor (QWidget *parent)
    buttons->button (QDialogButtonBox::Cancel)->setText (T ("Cancel"));
    bottom->addWidget (buttons);
 
+   // The drawing and, beside it when asked, the part in 3D.
+   build3DPanel ();
+   auto *canvasWidget = new QWidget;
+   canvasColumn->setContentsMargins (0, 0, 0, 0);
+   canvasWidget->setLayout (canvasColumn);
+   auto *split = new QSplitter (Qt::Horizontal);
+   split_ = split;
+   split->setChildrenCollapsible (false);
+   split->addWidget (canvasWidget);
+   split->addWidget (panel3d_);
+   split->setStretchFactor (0, 1);
+   split->setStretchFactor (1, 1);
+   panel3d_->hide ();
    auto *top = new QHBoxLayout;
    top->addWidget (sideWidget);
-   top->addLayout (canvasColumn, 1);
+   top->addWidget (split, 1);
    auto *root = new QVBoxLayout (this);
    root->setContentsMargins (14, 14, 14, 14);
    root->setSpacing (12);
@@ -309,7 +353,20 @@ PartEditor::PartEditor (QWidget *parent)
    connect (canvas_, &PartCanvas::changed, this, &PartEditor::onChanged);
    connect (canvas_, &PartCanvas::message, message_, &QLabel::setText);
    connect (canvas_, &PartCanvas::cursorMoved, this, [this] (double x, double y) {
-      coords_->setText (T ("X %1   Y %2 mm").arg (QLocale ().toString (x, 'f', 1)).arg (QLocale ().toString (y, 'f', 1)));
+      // The drawing lies on the sheet's bottom face: Z 0 (the 3D view shows the rest).
+      coords_->setText (T ("X %1   Y %2   Z %3 mm").arg (QLocale ().toString (x, 'f', 1), QLocale ().toString (y, 'f', 1), QLocale ().toString (0.0, 'f', 1)));
+   });
+   connect (view3dButton_, &QToolButton::toggled, this, &PartEditor::show3D);
+   connect (canvas_, &PartCanvas::changed, this, [this] {
+      if (panel3d_->isVisible ()) {
+         rebuild3dTimer_->start ();
+      }
+   });
+   connect (canvas_, &PartCanvas::selectionChanged, this, [this] {
+      const int m = canvas_->selectedMark ();
+      if (m >= 0 && m < bends3d_->rowCount ()) {
+         bends3d_->selectRow (m);
+      }
    });
    // Once the outline exists, the next shapes are most likely holes.
    connect (canvas_, &PartCanvas::outlineFinished, this, [this] { holeRadio_->setChecked (true); });
@@ -379,6 +436,9 @@ PartEditor::PartEditor (QWidget *parent)
    onChanged ();
    updateTarget ();
    canvas_->setFocus ();
+   if (QSettings ().value (QStringLiteral ("part3d/shown"), false).toBool ()) {
+      show3D (true); // as it was last time
+   }
 }
 
 // ---------------------------------------------------------------- changes to the part
@@ -1004,6 +1064,348 @@ void PartEditor::generateRandom ()
    }
    holeRadio_->setChecked (true);
    message_->setText (T ("Generated: %1. You can touch it up with “Edit points” or press again to try another.").arg (what));
+}
+
+// ======================================================================================== 3D
+
+void PartEditor::build3DPanel ()
+{
+   panel3d_ = new QWidget;
+   panel3d_->setObjectName (QStringLiteral ("panel3d"));
+   auto *v = new QVBoxLayout (panel3d_);
+   v->setContentsMargins (0, 0, 0, 0);
+   v->setSpacing (8);
+
+   // Views and flat or folded.
+   auto *row = new QHBoxLayout;
+   row->setSpacing (4);
+   const struct {
+      const char *name, *tip;
+      View3D::Preset preset;
+   } views[4] = {{"Iso", "Seen from above, front and right", View3D::Preset::Iso},
+                 {"Top", "Seen from above, as in the drawing", View3D::Preset::Top},
+                 {"Front", "Seen from the front (the drawing's bottom edge)", View3D::Preset::Front},
+                 {"Side", "Seen from the right", View3D::Preset::Right}};
+   view3d_ = new View3D;
+   view3d_->setObjectName (QStringLiteral ("view3dWidget"));
+   for (const auto &view : views) {
+      auto *b = new QToolButton;
+      b->setText (T (view.name));
+      b->setToolTip (T (view.tip));
+      b->setCursor (Qt::PointingHandCursor);
+      b->setMinimumHeight (28);
+      const View3D::Preset preset = view.preset;
+      connect (b, &QToolButton::clicked, this, [this, preset] { view3d_->setPreset (preset); });
+      row->addWidget (b);
+   }
+   row->addStretch (1);
+   folded_ = new QCheckBox (T ("Folded"));
+   folded_->setChecked (true);
+   folded_->setToolTip (T ("Folded along its bend lines, or flat as it is cut"));
+   row->addWidget (folded_);
+   v->addLayout (row);
+   v->addWidget (view3d_, 1);
+
+   // The sheet and how it bends.
+   QSettings s;
+   auto *grid = new QGridLayout;
+   grid->setHorizontalSpacing (8);
+   grid->setVerticalSpacing (4);
+   auto spin = [] (double lo, double hi, int decimals, double step, const QString &suffix) {
+      auto *b = new DecimalSpinBox;
+      b->setRange (lo, hi);
+      b->setDecimals (decimals);
+      b->setSingleStep (step);
+      b->setSuffix (suffix);
+      b->setAlignment (Qt::AlignRight);
+      return b;
+   };
+   thickness3d_ = spin (0.1, 200.0, 2, 0.5, T (" mm"));
+   thickness3d_->setValue (2.0);
+   thickness3d_->setToolTip (T ("Thickness of the sheet (the job's material)"));
+   radius3d_ = spin (0.0, 200.0, 2, 0.5, T (" mm"));
+   radius3d_->setValue (s.value (QStringLiteral ("part3d/radius"), -1.0).toDouble () >= 0.0 ? s.value (QStringLiteral ("part3d/radius")).toDouble () : 2.0);
+   radius3d_->setToolTip (T ("Inside radius of the bends (the press brake's tooling); about the thickness is usual"));
+   kFactor3d_ = spin (0.0, 0.5, 2, 0.01, QString ());
+   kFactor3d_->setValue (s.value (QStringLiteral ("part3d/k"), 0.33).toDouble ());
+   kFactor3d_->setToolTip (T ("Where the bend neither stretches nor shrinks, as a share of the thickness from the inside (0.33 for most\n"
+                              "air bending): with the radius, how much of the flat pattern each bend takes"));
+   const QString labels[3] = {T ("Thickness"), T ("Inside radius"), T ("K factor")};
+   QDoubleSpinBox *boxes[3] = {thickness3d_, radius3d_, kFactor3d_};
+   for (int i = 0; i < 3; ++i) {
+      auto *l = new QLabel (labels[i]);
+      l->setObjectName (QStringLiteral ("fieldLabel"));
+      grid->addWidget (l, 0, i);
+      grid->addWidget (boxes[i], 1, i);
+   }
+   v->addLayout (grid);
+
+   // Each bend line and how it folds.
+   bends3d_ = new QTableWidget (0, 2);
+   bends3d_->setObjectName (QStringLiteral ("bends3d"));
+   bends3d_->setHorizontalHeaderLabels ({T ("Bend line"), T ("Fold")});
+   bends3d_->horizontalHeader ()->setSectionResizeMode (0, QHeaderView::Stretch);
+   bends3d_->horizontalHeader ()->setSectionResizeMode (1, QHeaderView::Fixed);
+   bends3d_->setColumnWidth (1, 150);
+   bends3d_->verticalHeader ()->setVisible (false);
+   bends3d_->setSelectionBehavior (QAbstractItemView::SelectRows);
+   bends3d_->setSelectionMode (QAbstractItemView::SingleSelection);
+   bends3d_->setEditTriggers (QAbstractItemView::NoEditTriggers);
+   bends3d_->setMaximumHeight (150);
+   bends3d_->setToolTip (T ("How each bend line folds: + up (the top face inside the bend), − down; 0 only marks it.\n"
+                            "Lines drawn with the Bend tool fold 90° up to begin with."));
+   v->addWidget (bends3d_);
+
+   summary3d_ = new QLabel;
+   summary3d_->setObjectName (QStringLiteral ("hint"));
+   summary3d_->setWordWrap (true);
+   auto *exportButton = new QPushButton (Theme::icon (QStringLiteral ("save")), T ("Export 3D…"));
+   exportButton->setObjectName (QStringLiteral ("export3d"));
+   exportButton->setToolTip (T ("The solid as STL or OBJ: to look at it in another program, print it in 3D or send it to whoever bends it"));
+   auto *bottomRow = new QHBoxLayout;
+   bottomRow->addWidget (summary3d_, 1);
+   bottomRow->addWidget (exportButton, 0, Qt::AlignBottom);
+   v->addLayout (bottomRow);
+
+   rebuild3dTimer_ = new QTimer (this);
+   rebuild3dTimer_->setSingleShot (true);
+   rebuild3dTimer_->setInterval (120);
+   connect (rebuild3dTimer_, &QTimer::timeout, this, [this] { rebuild3D (true); });
+   connect (folded_, &QCheckBox::toggled, this, [this] { rebuild3D (true); });
+   for (QDoubleSpinBox *b : boxes) {
+      connect (b, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] {
+         QSettings settings;
+         settings.setValue (QStringLiteral ("part3d/radius"), radius3d_->value ());
+         settings.setValue (QStringLiteral ("part3d/k"), kFactor3d_->value ());
+         rebuild3dTimer_->start ();
+      });
+   }
+   connect (bends3d_, &QTableWidget::currentCellChanged, this, [this] (int r) {
+      if (!fillingBends_ && r >= 0) {
+         canvas_->selectMark (r);
+      }
+   });
+   connect (exportButton, &QPushButton::clicked, this, [this] {
+      QSettings settings;
+      const QString dir = settings.value (QStringLiteral ("part3d/folder"), QDir::homePath ()).toString ();
+      QString chosen;
+      const QString path = QFileDialog::getSaveFileName (this, T ("Export 3D"), QDir (dir).filePath (name_->text ().trimmed () + QStringLiteral (".stl")),
+                                                         T ("STL (*.stl);;OBJ (*.obj)"), &chosen);
+      if (path.isEmpty ()) {
+         return;
+      }
+      settings.setValue (QStringLiteral ("part3d/folder"), QFileInfo (path).absolutePath ());
+      QString error;
+      if (!export3D (path, &error)) {
+         QMessageBox::warning (this, T ("Export 3D"), error);
+         return;
+      }
+      message_->setText (T ("Saved %1").arg (QDir::toNativeSeparators (path)));
+   });
+}
+
+void PartEditor::balance3D ()
+{
+   if (!is3DShown ()) {
+      return;
+   }
+   const int total = split_->width ();
+   if (total > 400) { // a fair share for the 3D view
+      split_->setSizes ({total * 55 / 100, total * 45 / 100});
+      view3d_->fit ();
+   }
+}
+
+void PartEditor::showEvent (QShowEvent *e)
+{
+   QDialog::showEvent (e);
+   QTimer::singleShot (0, this, &PartEditor::balance3D);
+}
+
+bool PartEditor::is3DShown () const
+{
+   return panel3d_ && !panel3d_->isHidden ();
+}
+
+void PartEditor::show3D (bool on)
+{
+   if (view3dButton_->isChecked () != on) {
+      const QSignalBlocker block (view3dButton_);
+      view3dButton_->setChecked (on);
+   }
+   if (on == is3DShown ()) {
+      return;
+   }
+   if (on && isVisible ()) { // room for both
+      const QRect free = screen () ? screen ()->availableGeometry () : QRect (0, 0, 1920, 1080);
+      const int want = std::min (free.width () - 40, std::max (width (), 1560));
+      if (want > width ()) {
+         resize (want, height ());
+      }
+   }
+   // Room for the 3D view: the bar over the drawing keeps its icons (and tooltips), not the words.
+   for (QToolButton *b : barTexts_) {
+      b->setToolButtonStyle (on ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+   }
+   panel3d_->setVisible (on);
+   if (on) {
+      QTimer::singleShot (0, this, &PartEditor::balance3D); // once the window has its size
+   }
+   QSettings ().setValue (QStringLiteral ("part3d/shown"), on);
+   if (on) {
+      rebuild3D (false);
+   }
+}
+
+void PartEditor::setSheet (double thickness, double density)
+{
+   const bool radiusFollows = std::fabs (radius3d_->value () - thickness3d_->value ()) < 1e-9 && !QSettings ().contains (QStringLiteral ("part3d/radius"));
+   thickness3d_->setValue (std::max (0.1, thickness));
+   if (radiusFollows) {
+      const QSignalBlocker block (radius3d_);
+      radius3d_->setValue (thickness3d_->value ());
+   }
+   density_ = density > 0.0 ? density : 7.85;
+   if (is3DShown ()) {
+      rebuild3D (true);
+   }
+}
+
+void PartEditor::setFolded (bool folded)
+{
+   folded_->setChecked (folded);
+   rebuild3D (true);
+}
+
+void PartEditor::setBendAngle (int index, double degrees)
+{
+   canvas_->setBendAngle (index, degrees);
+   rebuild3D (true);
+}
+
+void PartEditor::fillBendTable ()
+{
+   const Drawing &d = canvas_->drawing ();
+   fillingBends_ = true;
+   if (bends3d_->rowCount () != d.marks.size ()) {
+      bends3d_->setRowCount (d.marks.size ());
+      for (int i = 0; i < d.marks.size (); ++i) {
+         auto *angle = new DecimalSpinBox;
+         angle->setRange (-179.0, 179.0);
+         angle->setDecimals (1);
+         angle->setSingleStep (15.0);
+         angle->setSuffix (T ("°"));
+         angle->setSpecialValueText (T ("Only marked"));
+         angle->setAlignment (Qt::AlignRight);
+         angle->setFrame (false);
+         connect (angle, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this, i] (double a) {
+            if (!fillingBends_) {
+               canvas_->setBendAngle (i, a); // the drawing changes: the 3D follows
+            }
+         });
+         bends3d_->setCellWidget (i, 1, angle);
+      }
+   }
+   for (int i = 0; i < d.marks.size (); ++i) {
+      double length = 0.0;
+      for (int k = 1; k < d.marks[i].size (); ++k) {
+         length += QLineF (d.marks[i][k - 1], d.marks[i][k]).length ();
+      }
+      auto *item = new QTableWidgetItem (T ("Line %1 · %2 mm").arg (i + 1).arg (QLocale ().toString (length, 'f', 1)));
+      bends3d_->setItem (i, 0, item);
+      if (auto *angle = qobject_cast<QDoubleSpinBox *> (bends3d_->cellWidget (i, 1)); angle && !angle->hasFocus ()) {
+         const QSignalBlocker block (angle);
+         angle->setValue (d.bend (i));
+      }
+   }
+   fillingBends_ = false;
+}
+
+void PartEditor::rebuild3D (bool keepView)
+{
+   using namespace nestalis;
+   rebuild3dTimer_->stop ();
+   fillBendTable ();
+   const Drawing &d = canvas_->drawing ();
+   solid3d_ = Solid3D {};
+   if (!d.isEmpty () && d.rings[0].size () >= 3) {
+      // The model has Y up (the drawing's Y goes down): the same part seen from above.
+      auto ring = [] (const QPolygonF &r) {
+         Ring out;
+         for (const QPointF &p : r) {
+            out.push_back (Point {static_cast<i64> (std::llround (p.x () * Config::SCALE)), static_cast<i64> (std::llround (-p.y () * Config::SCALE))});
+         }
+         return out;
+      };
+      Polygon shape;
+      shape.outer = ring (d.rings[0]);
+      for (int i = 1; i < d.rings.size (); ++i) {
+         shape.holes.push_back (ring (d.rings[i]));
+      }
+      std::vector<BendLine> lines;
+      if (folded_->isChecked ()) {
+         for (int i = 0; i < d.marks.size (); ++i) {
+            if (d.marks[i].size () >= 2 && d.bend (i) != 0.0) {
+               const QPointF a = d.marks[i].first (), b = d.marks[i].last ();
+               lines.push_back (BendLine {a.x (), -a.y (), b.x (), -b.y (), d.bend (i)});
+            }
+         }
+      }
+      FoldSettings fs;
+      fs.thickness = thickness3d_->value ();
+      fs.innerRadius = radius3d_->value ();
+      fs.kFactor = kFactor3d_->value ();
+      solid3d_ = Model3D::fold (shape, lines, fs);
+   }
+   view3d_->setMesh (solid3d_.mesh, keepView);
+   if (solid3d_.mesh.empty ()) {
+      summary3d_->setText (T ("Draw the outline to see the part in 3D"));
+      return;
+   }
+   const Box3 b = solid3d_.mesh.bounds ();
+   const double cm3 = solid3d_.mesh.volume () / 1000.0, grams = cm3 * density_;
+   QString text = T ("%1 × %2 × %3 mm (X × Y × Z)").arg (QLocale ().toString (b.size ().x, 'f', 1), QLocale ().toString (b.size ().y, 'f', 1),
+                                                         QLocale ().toString (b.size ().z, 'f', 1));
+   text += QStringLiteral ("  ·  ") + T ("%1 cm³ · %2").arg (QLocale ().toString (cm3, 'f', 1),
+                                                         grams >= 1000.0 ? QLocale ().toString (grams / 1000.0, 'f', 2) + QStringLiteral (" kg")
+                                                                         : QLocale ().toString (grams, 'f', 0) + QStringLiteral (" g"));
+   if (solid3d_.bends > 0) {
+      text += QStringLiteral ("  ·  ") + (solid3d_.bends == 1 ? T ("1 bend folded") : T ("%1 bends folded").arg (solid3d_.bends));
+   }
+   if (!solid3d_.problem.empty ()) {
+      text += QStringLiteral ("\n") + T (solid3d_.problem.c_str ());
+   }
+   summary3d_->setText (text);
+}
+
+bool PartEditor::export3D (const QString &path, QString *error)
+{
+   if (solid3d_.mesh.empty ()) {
+      rebuild3D (true);
+   }
+   if (solid3d_.mesh.empty ()) {
+      if (error) {
+         *error = T ("Draw the outline to see the part in 3D");
+      }
+      return false;
+   }
+   const std::string name = name_->text ().trimmed ().toStdString ();
+   std::string bytes;
+   if (path.endsWith (QStringLiteral (".obj"), Qt::CaseInsensitive)) {
+      std::ostringstream out;
+      nestalis::Model3D::writeObj (out, solid3d_.mesh, name.empty () ? std::string ("part") : name);
+      bytes = out.str ();
+   } else {
+      bytes = nestalis::Model3D::stl (solid3d_.mesh, name);
+   }
+   QFile f (path);
+   if (!f.open (QIODevice::WriteOnly) || f.write (bytes.data (), static_cast<qint64> (bytes.size ())) != static_cast<qint64> (bytes.size ())) {
+      if (error) {
+         *error = T ("Could not write %1").arg (QDir::toNativeSeparators (path));
+      }
+      return false;
+   }
+   return true;
 }
 
 void PartEditor::onChanged ()

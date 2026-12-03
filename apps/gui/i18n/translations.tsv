@@ -1904,3 +1904,40 @@ No zones: the whole sheet can be used.	Sin zonas: se puede usar toda la chapa.	K
 %1 zones · %2 % of the sheet kept free	%1 zonas · %2 % de la chapa libre	%1 Zonen · %2 % der Tafel freigehalten	%1 zones · %2 % de la tôle laissés libres	%1 个区域 · 保留板面 %2 %
 X	X	X	X	X
 Y	Y	Y	Y	Y
+Iso	Iso	Iso	Iso	等轴
+Top	Planta	Oben	Dessus	俯视
+Front	Alzado	Vorne	Face	前视
+Seen from above, front and right	Vista desde arriba, delante y la derecha	Von oben, vorne und rechts gesehen	Vue de dessus, de face et de droite	从上方、前方和右侧观看
+Seen from above, as in the drawing	Vista desde arriba, como en el dibujo	Von oben gesehen, wie in der Zeichnung	Vue de dessus, comme dans le dessin	从上方观看，与图纸相同
+Seen from the front (the drawing's bottom edge)	Vista de frente (el borde inferior del dibujo)	Von vorne gesehen (die untere Kante der Zeichnung)	Vue de face (le bord inférieur du dessin)	从前方观看（图纸的下边）
+Seen from the right	Vista desde la derecha	Von rechts gesehen	Vue de droite	从右侧观看
+Folded	Plegada	Gekantet	Pliée	折弯后
+Folded along its bend lines, or flat as it is cut	Plegada por sus líneas de plegado, o plana como se corta	Entlang der Biegelinien gekantet oder flach wie geschnitten	Pliée le long de ses lignes de pliage, ou à plat comme elle est découpée	沿折弯线折弯，或按切割时的平板显示
+Thickness of the sheet (the job's material)	Espesor de la chapa (el material del trabajo)	Dicke der Tafel (das Material des Auftrags)	Épaisseur de la tôle (la matière du travail)	板材厚度（本任务的材料）
+Inside radius	Radio interior	Innenradius	Rayon intérieur	内半径
+Inside radius of the bends (the press brake's tooling); about the thickness is usual	Radio interior de los pliegues (el utillaje de la plegadora); lo habitual es parecido al espesor	Innenradius der Biegungen (das Werkzeug der Abkantpresse); meist etwa die Dicke	Rayon intérieur des plis (l’outillage de la presse plieuse) ; en général proche de l’épaisseur	折弯内半径（折弯机模具）；通常约等于板厚
+K factor	Factor K	K-Faktor	Facteur K	K 因子
+Where the bend neither stretches nor shrinks, as a share of the thickness from the inside (0.33 for most\nair bending): with the radius, how much of the flat pattern each bend takes	Dónde el pliegue ni se estira ni se encoge, como parte del espesor desde dentro (0,33 en casi todo\nel plegado al aire): junto con el radio, cuánto del desarrollo se lleva cada pliegue	Wo sich die Biegung weder dehnt noch staucht, als Anteil der Dicke von innen (0,33 beim meisten\nFreibiegen): mit dem Radius, wie viel der Abwicklung jede Biegung braucht	Où le pli ne s’étire ni ne se comprime, en part de l’épaisseur depuis l’intérieur (0,33 pour la plupart\ndu pliage en l’air) : avec le rayon, la part du développé que prend chaque pli	折弯处既不拉伸也不压缩的位置，以从内侧起的板厚比例表示（大多数\n自由折弯为 0.33）：与半径一起决定每个折弯占用的展开长度
+Fold	Ángulo	Winkel	Angle	角度
+How each bend line folds: + up (the top face inside the bend), − down; 0 only marks it.\nLines drawn with the Bend tool fold 90° up to begin with.	Cómo pliega cada línea: + hacia arriba (la cara de arriba queda dentro del pliegue), − hacia abajo; 0 solo la marca.\nLas líneas dibujadas con la herramienta de plegado empiezan plegando 90° hacia arriba.	Wie jede Biegelinie kantet: + nach oben (die Oberseite innen), − nach unten; 0 markiert sie nur.\nMit dem Biegewerkzeug gezeichnete Linien kanten zunächst 90° nach oben.	Comment plie chaque ligne : + vers le haut (la face du dessus à l’intérieur du pli), − vers le bas ; 0 la marque seulement.\nLes lignes tracées avec l’outil de pliage plient d’abord à 90° vers le haut.	每条折弯线的折弯方式：+ 向上（上表面在折弯内侧），− 向下；0 仅标记。\n用折弯工具画的线默认向上折 90°。
+Export 3D…	Exportar 3D…	3D exportieren…	Exporter en 3D…	导出 3D…
+The solid as STL or OBJ: to look at it in another program, print it in 3D or send it to whoever bends it	El sólido en STL u OBJ: para verlo en otro programa, imprimirlo en 3D o enviarlo a quien lo pliega	Der Körper als STL oder OBJ: zum Ansehen in einem anderen Programm, für den 3D-Druck oder für den, der kantet	Le solide en STL ou OBJ : pour le voir dans un autre programme, l’imprimer en 3D ou l’envoyer à qui le plie	以 STL 或 OBJ 输出实体：在其他程序中查看、3D 打印或发给折弯方
+Export 3D	Exportar 3D	3D exportieren	Exporter en 3D	导出 3D
+STL (*.stl);;OBJ (*.obj)	STL (*.stl);;OBJ (*.obj)	STL (*.stl);;OBJ (*.obj)	STL (*.stl);;OBJ (*.obj)	STL (*.stl);;OBJ (*.obj)
+See in 3D	Ver en 3D	In 3D ansehen	Voir en 3D	3D 查看
+The part in 3D beside the drawing: with its thickness, flat or folded along its bend lines	La pieza en 3D junto al dibujo: con su espesor, plana o plegada por sus líneas de plegado	Das Teil in 3D neben der Zeichnung: mit seiner Dicke, flach oder entlang der Biegelinien gekantet	La pièce en 3D à côté du dessin : avec son épaisseur, à plat ou pliée le long de ses lignes de pliage	在图纸旁以 3D 显示零件：带厚度，平板或沿折弯线折弯
+Only marked	Solo marcada	Nur markiert	Seulement marquée	仅标记
+Line %1 · %2 mm	Línea %1 · %2 mm	Linie %1 · %2 mm	Ligne %1 · %2 mm	线 %1 · %2 mm
+Draw the outline to see the part in 3D	Dibuja el contorno para ver la pieza en 3D	Zeichne die Kontur, um das Teil in 3D zu sehen	Dessinez le contour pour voir la pièce en 3D	画出外轮廓即可查看零件 3D
+%1 × %2 × %3 mm (X × Y × Z)	%1 × %2 × %3 mm (X × Y × Z)	%1 × %2 × %3 mm (X × Y × Z)	%1 × %2 × %3 mm (X × Y × Z)	%1 × %2 × %3 mm（X × Y × Z）
+%1 cm³ · %2	%1 cm³ · %2	%1 cm³ · %2	%1 cm³ · %2	%1 cm³ · %2
+1 bend folded	1 pliegue	1 Biegung	1 pli	1 处折弯
+%1 bends folded	%1 pliegues	%1 Biegungen	%1 plis	%1 处折弯
+Bend lines cross on the part: it cannot be folded like that	Las líneas de plegado se cruzan sobre la pieza: así no se puede plegar	Die Biegelinien kreuzen sich auf dem Teil: so lässt es sich nicht kanten	Les lignes de pliage se croisent sur la pièce : elle ne peut pas être pliée ainsi	折弯线在零件上相交：无法这样折弯
+Saved %1	Guardado %1	%1 gespeichert	%1 enregistré	已保存 %1
+X %1   Y %2   Z %3 mm	X %1   Y %2   Z %3 mm	X %1   Y %2   Z %3 mm	X %1   Y %2   Z %3 mm	X %1   Y %2   Z %3 mm
+Drag to turn the part · wheel to zoom · right button to move it · double click to fit	Arrastra para girar la pieza · rueda para acercar · botón derecho para moverla · doble clic para encuadrarla	Ziehen dreht das Teil · Mausrad zoomt · rechte Taste verschiebt · Doppelklick passt ein	Glissez pour tourner la pièce · molette pour zoomer · bouton droit pour la déplacer · double clic pour l’ajuster	拖动旋转零件 · 滚轮缩放 · 右键平移 · 双击适应窗口
+°	°	°	°	°
+%1 arcs or polylines drawn from below, turned the right way round	%1 arcos o polilíneas dibujados desde abajo, puestos del derecho	%1 Bögen oder Polylinien von unten gezeichnet, richtig herum gedreht	%1 arcs ou polylignes dessinés par en dessous, remis à l’endroit	%1 条从下方绘制的圆弧或多段线已翻正
+drawn on another plane (not XY): laid flat	dibujado en otro plano (no XY): puesto en plano	auf einer anderen Ebene gezeichnet (nicht XY): flach gelegt	dessiné sur un autre plan (pas XY) : remis à plat	绘制在其他平面（非 XY）：已放平
+not all at the same height: seen from above	no todo a la misma altura: visto desde arriba	nicht alles auf gleicher Höhe: von oben gesehen	pas tout à la même hauteur : vu de dessus	并非全部在同一高度：按俯视处理
