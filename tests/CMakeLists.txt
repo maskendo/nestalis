@@ -27,6 +27,7 @@ add_executable(nestalis_tests
   test_program_reader.cpp
   test_robustness.cpp
   test_part_check.cpp
+  test_model3d.cpp
   test_head_shield.cpp
 )
 
