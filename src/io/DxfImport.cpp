@@ -900,7 +900,22 @@ std::string flatPatternsDxf (const std::vector<Part> &parts, const FlatPatternDx
             }
          }
          if (bestRoom > 0.5) {
-            const std::string name = p.copies > 1 ? p.id + " x" + std::to_string (p.copies) : p.id;
+            // "x4" after the name gives the copies; a name that already ends so ("Tray 300x200x40")
+            // takes its own count, even of 1, so it is not read as 40 copies of "Tray 300x200".
+            auto endsInCount = [] (const std::string &n) {
+               size_t k = n.size ();
+               while (k > 0 && std::isdigit (static_cast<unsigned char> (n[k - 1]))) {
+                  --k;
+               }
+               if (k == n.size ()) {
+                  return false;
+               }
+               while (k > 0 && n[k - 1] == ' ') {
+                  --k;
+               }
+               return (k > 0 && (n[k - 1] == 'x' || n[k - 1] == 'X')) || (k > 1 && n.compare (k - 2, 2, "\xc3\x97") == 0);
+            };
+            const std::string name = p.copies > 1 || endsInCount (p.id) ? p.id + " x" + std::to_string (std::max (1, p.copies)) : p.id;
             const double len = static_cast<double> (std::max<size_t> (1, name.size ()));
             const double th = std::clamp (std::min (bestRoom * 0.8, 1.6 * bestRoom / (0.6 * len)), 0.5, 20.0);
             // The insertion point (its bottom left) stays on the part.

@@ -242,6 +242,8 @@ Al abrirlo (**Abrir**, Ctrl+O, o arrastrándolo a la ventana) todo queda como es
   | `02 Complete nested job.nestalis` | Un proyecto con esas piezas ya anidadas en cinco chapas, con orden de trabajo, cliente y notas: para simular, ver la hoja de taller o enviarlo a una carpeta. |
   | `03 Parts from a CAD drawing.dxf` | Piezas dibujadas en CAD, con su nombre y cantidad en un texto. |
   | `04 CNC program for the viewer.nc` | El programa de corte del trabajo 02: se abre en el visor de programas. |
+  | `05 Bent parts (flat patterns).dxf` | Ocho desarrollos de chapa de 2 mm con sus líneas y ángulos de plegado: un angular, una U con agujeros, una Z, un omega, un vierteaguas plegado a 135°, una bandeja, una placa con un agujero demasiado cerca del pliegue (para que lo encuentre F8) y una cartela plegada a 45° con una línea solo de marcado. |
+  | `06 Bent parts nested job.nestalis` | Esas 28 piezas ya anidadas: para probar los detalles de la pieza en 3D, la revisión F8, la hoja de plegado y el presupuesto con precio por pliegue. |
 
   En el código fuente están en `apps/gui/examples/`.
 - Cada fila muestra la pieza, su nombre, su tamaño y la cantidad. El botón derecho sobre una fila abre las mismas acciones.

@@ -4,6 +4,8 @@
     <file>examples/02 Complete nested job.nestalis</file>
     <file>examples/03 Parts from a CAD drawing.dxf</file>
     <file>examples/04 CNC program for the viewer.nc</file>
+    <file>examples/05 Bent parts (flat patterns).dxf</file>
+    <file>examples/06 Bent parts nested job.nestalis</file>
     <file>i18n/translations.tsv</file>
     <file>theme/nestalis.qss</file>
     <file>theme/Inter-Regular.otf</file>

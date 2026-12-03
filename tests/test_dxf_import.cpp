@@ -306,7 +306,7 @@ TEST (DxfImport, FlatPatternsGoAndComeBackWithTheirBends)
    a.marks = {line (20, 0, 20, 80), line (100, 0, 100, 80), line (40, 10, 80, 10)};
    a.bendAngles = {90.0, -45.0, 0.0}; // the last one only marked
    Part b;
-   b.id = "plate";
+   b.id = "Tray 300x200x40"; // ends as a count would: still one copy
    b.shape.outer = rect (0, 0, 60, 40);
    const std::string text = flatPatternsDxf ({a, b});
    EXPECT_NE (text.find ("BEND_UP_90"), std::string::npos);
@@ -320,6 +320,7 @@ TEST (DxfImport, FlatPatternsGoAndComeBackWithTheirBends)
       if (p.id == "bracket") back = &p;
    }
    ASSERT_NE (back, nullptr); // named by its text, not by the "UP 90°" notes
+   EXPECT_TRUE (std::any_of (r.parts.begin (), r.parts.end (), [] (const Part &p) { return p.id == "Tray 300x200x40" && p.copies == 1; }));
    EXPECT_EQ (back->copies, 4);
    EXPECT_EQ (back->shape.holes.size (), 1u);
    ASSERT_EQ (back->marks.size (), 3u);

@@ -656,13 +656,114 @@ static void workshop (MainWindow &w)
    MachineDialog::setShopMachines ({});
 }
 
+// The bent part examples: flat patterns of 2 mm steel with their bend lines and angles, as a DXF
+// and as a nested job, to try the 3D view, the bending checks (F8), the bending sheet and the quote.
+static std::vector<nestalis::Part> bentExampleParts ()
+{
+   using namespace nestalis;
+   BendSettings s;
+   s.thickness = 2.0;
+   s.innerRadius = 2.0;
+   s.kFactor = 0.33;
+   const i64 S = Config::SCALE;
+   auto u = [S] (double mm) { return static_cast<i64> (std::llround (mm * S)); };
+   auto rect = [&] (double x, double y, double w, double h) { return Ring {{u (x), u (y)}, {u (x + w), u (y)}, {u (x + w), u (y + h)}, {u (x), u (y + h)}}; };
+   auto circle = [&] (double cx, double cy, double d) {
+      Ring r;
+      for (int k = 0; k < 48; ++k) {
+         const double a = -2.0 * M_PI * k / 48.0;
+         r.push_back ({u (cx + d / 2.0 * std::cos (a)), u (cy + d / 2.0 * std::sin (a))});
+      }
+      return r;
+   };
+   auto line = [&] (double x0, double y0, double x1, double y1) { return Ring {{u (x0), u (y0)}, {u (x1), u (y1)}}; };
+   auto profile = [&] (const char *name, std::vector<double> legs, std::vector<double> angles, double depth, int copies) {
+      Profile p;
+      p.legs = std::move (legs);
+      p.angles = std::move (angles);
+      p.depth = depth;
+      FlatPattern f = developProfile (p, s, name);
+      f.part.copies = copies;
+      return f;
+   };
+   std::vector<Part> parts;
+   parts.push_back (profile ("Angle 50x30", {50, 30}, {90}, 200, 6).part);
+   {
+      FlatPattern f = profile ("Channel 30x60x30 with holes", {30, 60, 30}, {90, 90}, 300, 4);
+      addLegHoles (f, 1, 9.0, 4, 30.0);
+      parts.push_back (f.part);
+   }
+   parts.push_back (profile ("Z bracket 25x40x25", {25, 40, 25}, {90, -90}, 120, 6).part);
+   parts.push_back (profile ("Hat 20x30x40", {20, 30, 40, 30, 20}, {90, -90, -90, 90}, 250, 2).part);
+   parts.push_back (profile ("Drip edge 135 deg", {15, 50, 30}, {135, -90}, 400, 3).part);
+   {
+      FlatPattern f = developTray (300, 200, 40, 0.5, true, s, "Tray 300x200x40");
+      f.part.copies = 1;
+      parts.push_back (f.part);
+   }
+   {
+      // A plate with a flange bent down and a hole too near its bend: F8 points it out.
+      Part p;
+      p.id = "Plate - hole too near the bend (F8)";
+      p.copies = 2;
+      p.shape.outer = rect (0, 0, 160, 100);
+      p.shape.holes = {circle (40, 50, 12), circle (95, 50, 12), circle (133, 50, 8)};
+      p.marks = {line (140, 0, 140, 100)};
+      p.bendAngles = {-90.0};
+      parts.push_back (p);
+   }
+   {
+      // A gusset: a bend at 45 degrees across a corner, and a line only engraved (an angle of 0).
+      Part p;
+      p.id = "Gusset with a marking line";
+      p.copies = 4;
+      p.shape.outer = Ring {{u (0), u (0)}, {u (120), u (0)}, {u (120), u (40)}, {u (40), u (120)}, {u (0), u (120)}};
+      p.shape.holes = {circle (25, 25, 10)};
+      p.marks = {line (120, 25, 25, 120), line (10, 60, 50, 60)};
+      p.bendAngles = {45.0, 0.0};
+      parts.push_back (p);
+   }
+   for (Part &p : parts) {
+      Geometry::normalize (p.shape);
+   }
+   return parts;
+}
+
+static void makeBentExamples (MainWindow &w, const QString &out)
+{
+   const std::vector<nestalis::Part> parts = bentExampleParts ();
+   QFile dxf (out + "/05 Bent parts (flat patterns).dxf");
+   const std::string data = nestalis::flatPatternsDxf (parts);
+   CHECK (dxf.open (QIODevice::WriteOnly) && dxf.write (data.data (), qint64 (data.size ())) == qint64 (data.size ()));
+   dxf.close ();
+   CHECK (w.newProject (true));
+   w.setSheetSize (1000, 600);
+   w.addParts (parts, "bent");
+   w.setOptimiseSeconds (2);
+   bool done = false;
+   auto conn = QObject::connect (&w, &MainWindow::nestingFinished, [&] { done = true; });
+   w.startNesting ();
+   for (int k = 0; k < 2400 && !done; ++k) pump (50);
+   QObject::disconnect (conn);
+   JobInfo info;
+   info.order = "2026-002";
+   info.customer = QString::fromUtf8 ("Example customer");
+   info.name = QString::fromUtf8 ("Bent parts");
+   info.notes = QString::fromUtf8 ("Nestalis example: flat patterns of 2 mm steel with their bend lines and angles. "
+                                   "Try Part details (3D), Check the parts (F8), File › Bending sheet (PDF), the quote with a price per bend, "
+                                   "or open a part in the editor and press See in 3D.");
+   w.setJobInfo (info);
+   CHECK (done && w.saveProject (out + "/06 Bent parts nested job.nestalis"));
+}
+
 // ---- the examples are files; DNC over a serial cable
 static void examplesAndDnc (MainWindow &w)
 {
    const QString folder = MainWindow::examplesFolder ();
    const QStringList files = QDir (folder).entryList (QDir::Files, QDir::Name);
    std::printf ("examples in %s: %s\n", qPrintable (folder), qPrintable (files.join (" | ")));
-   const QStringList ours {"01 Assorted parts.svg", "02 Complete nested job.nestalis", "03 Parts from a CAD drawing.dxf", "04 CNC program for the viewer.nc"};
+   const QStringList ours {"01 Assorted parts.svg", "02 Complete nested job.nestalis", "03 Parts from a CAD drawing.dxf", "04 CNC program for the viewer.nc",
+                           "05 Bent parts (flat patterns).dxf", "06 Bent parts nested job.nestalis"};
    CHECK (std::all_of (ours.begin (), ours.end (), [&] (const QString &f) { return files.contains (f); }));
    // One that is deleted comes back.
    QFile::remove (QDir (folder).filePath (files.value (0)));
@@ -2258,6 +2359,48 @@ static void pressBrake (MainWindow &w)
    keep.save ();
 }
 
+// ---- the bent part examples that come with the program
+static void bentExamples (MainWindow &w)
+{
+   const QString folder = MainWindow::examplesFolder ();
+   CHECK (w.newProject (true));
+   CHECK (w.loadSvgFile (QDir (folder).filePath ("05 Bent parts (flat patterns).dxf")));
+   pump (100);
+   const std::vector<nestalis::Part> parts = w.partList ();
+   std::printf ("bent examples: %zu parts\n", parts.size ());
+   CHECK (parts.size () == 8);
+   nestalis::BendSettings s;
+   s.thickness = 2.0;
+   s.innerRadius = 2.0;
+   int folded = 0, copies = 0;
+   for (const auto &p : parts) {
+      const nestalis::Solid3D solid = PartInfoDialog::folded (p, s);
+      const auto b = solid.mesh.bounds ().size ();
+      std::printf ("  %-40s x%d  %zu bends  folded %.1f x %.1f x %.1f %s\n", p.id.c_str (), p.copies, nestalis::foldingLines (p).size (), b.x, b.y, b.z,
+                   solid.problem.c_str ());
+      folded += solid.problem.empty () && solid.bends == int (nestalis::foldingLines (p).size ()) && b.z > 5.0;
+      copies += p.copies;
+   }
+   CHECK (folded == 8 && copies == 28);
+   // The plate's hole too near its bend, found by F8.
+   bool near = false;
+   for (const PartCheckRow &r : w.partCheckRows ()) {
+      for (const PartIssue &i : nestalis::checkPart (r.part, r.params)) {
+         near = near || (r.part.id.rfind ("Plate", 0) == 0 && i.kind == PartIssue::HoleNearBend);
+      }
+   }
+   CHECK (near);
+   // The nested job.
+   CHECK (w.newProject (true));
+   CHECK (w.openProject (QDir (folder).filePath ("06 Bent parts nested job.nestalis")));
+   pump (300);
+   std::printf ("bent job: %zu placed on %d sheets\n", w.manualLayout ().items ().size (), w.manualLayout ().sheetCount ());
+   CHECK (w.manualLayout ().items ().size () == 28);
+   w.grab ().save ("ui_94_bent_job.png");
+   CHECK (w.exportBendSheet ("bent_examples_sheet.pdf"));
+   CHECK (w.exportWorkSheet ("bent_examples_shop.pdf"));
+}
+
 static void part3D (MainWindow &w)
 {
    auto seg = [] (QPointF a, QPointF b) {
@@ -3003,7 +3146,7 @@ int main (int argc, char **argv)
    // The checks compare what the interface shows: they were written with it in Spanish, so it
    // runs in Spanish (through the translation table, which they check too). The examples are
    // made in English; CHECK_LANGUAGE runs the interface in any language.
-   const bool examples = qEnvironmentVariableIsSet ("MAKE_EXAMPLES");
+   const bool examples = qEnvironmentVariableIsSet ("MAKE_EXAMPLES") || qEnvironmentVariableIsSet ("MAKE_BENT_EXAMPLES");
    const QString language = qEnvironmentVariableIsSet ("CHECK_LANGUAGE") ? qEnvironmentVariable ("CHECK_LANGUAGE")
                                                                          : examples ? QStringLiteral ("en") : QStringLiteral ("es");
    I18n::load (language);
@@ -3038,6 +3181,15 @@ int main (int argc, char **argv)
       const auto progs = w.programs (nestalis::PostProcessor::byId ("iso"));
       QFile nc (out + "/04 CNC program for the viewer.nc");
       CHECK (!progs.empty () && nc.open (QIODevice::WriteOnly) && nc.write (progs.front ().second) > 0);
+      std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+      return fails ? 1 : 0;
+   }
+   if (qEnvironmentVariableIsSet ("MAKE_BENT_EXAMPLES")) {
+      // Only the bent part examples (05, 06), leaving the others as they are.
+      const QString out = qEnvironmentVariable ("MAKE_BENT_EXAMPLES");
+      QDir ().mkpath (out);
+      w.setMachine (MachineDialog::presets ().front ());
+      makeBentExamples (w, out);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -3080,6 +3232,7 @@ int main (int argc, char **argv)
       part3D (w);
       bentPart (w);
       pressBrake (w);
+      bentExamples (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -4270,6 +4423,7 @@ int main (int argc, char **argv)
    part3D (w);
    bentPart (w);
    pressBrake (w);
+   bentExamples (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;
