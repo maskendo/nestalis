@@ -314,3 +314,27 @@ TEST (SheetMetal, HolesGoInTheMiddleOfTheirLeg)
    EXPECT_FALSE (addLegHoles (f, 7, 10.0, 2, 20.0, &why));
    EXPECT_EQ (f.part.shape.holes.size (), 4u);
 }
+
+TEST (SheetMetal, TheKFactorOfATestPiece)
+{
+   // A strip developed with K = 0.42 gives K = 0.42 back from its legs, outside or inside.
+   BendSettings s;
+   s.thickness = 3.0;
+   s.innerRadius = 4.0;
+   s.kFactor = 0.42;
+   Profile p;
+   p.legs = {60.0, 40.0};
+   p.angles = {90.0};
+   const FlatPattern f = developProfile (p, s);
+   EXPECT_NEAR (kFactorFromTest (f.width, 60.0, 40.0, 90.0, s), 0.42, 1e-9);
+   p.outside = false;
+   const FlatPattern g = developProfile (p, s);
+   EXPECT_NEAR (kFactorFromTest (g.width, 60.0, 40.0, 90.0, s, false), 0.42, 1e-9);
+   // At 120° too.
+   p.outside = true;
+   p.angles = {120.0};
+   EXPECT_NEAR (kFactorFromTest (developProfile (p, s).width, 60.0, 40.0, 120.0, s), 0.42, 1e-9);
+   // Time at the press brake: 2 set-ups of 10 min and 30 bends of 12 s.
+   PressBrake press;
+   EXPECT_DOUBLE_EQ (bendingSeconds (2, 30, press), 2 * 600.0 + 30 * 12.0);
+}

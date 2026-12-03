@@ -227,6 +227,10 @@ PartFigures PartInfoDialog::figures (const PartInfoInput &in)
    f.cutCost = f.cutSeconds / 3600.0 * in.cut.costPerHour;
    f.bends = static_cast<int> (foldingLines (in.part).size ());
    f.bendingCost = f.bends * in.pricePerBend;
+   f.bendSeconds = bendingSeconds (0, f.bends, in.press);
+   if (in.press.costPerHour > 0.0) {
+      f.bendingCost += f.bendSeconds / 3600.0 * in.press.costPerHour;
+   }
    if (f.bends > 0) {
       BendSettings b;
       b.thickness = in.material.thickness;
@@ -346,7 +350,10 @@ PartInfoDialog::PartInfoDialog (PartInfoInput input, QWidget *parent) : QDialog 
               T ("Force of the heaviest bend over a V of %1 mm (Cut › Press brake)").arg (num (in_.press.vFor (in_.material.thickness), 1)));
       }
       if (f.bendingCost > 0.0) {
-         add (T ("Bending"), num (f.bendingCost, 2) + T (" €"), T ("%1 € a bend (as in the quote)").arg (num (in_.pricePerBend, 2)));
+         add (T ("Bending"), num (f.bendingCost, 2) + T (" €") + (f.bendSeconds > 0.0 ? QStringLiteral (" · ") + T ("%1 s a piece").arg (num (f.bendSeconds, 0)) : QString ()),
+              in_.press.costPerHour > 0.0 ? T ("%1 s a bend at %2 €/h, and %3 € a bend (as in the quote); the set-up is shared in the quote")
+                                                  .arg (num (in_.press.secondsPerBend, 0), num (in_.press.costPerHour, 2), num (in_.pricePerBend, 2))
+                                          : T ("%1 € a bend (as in the quote)").arg (num (in_.pricePerBend, 2)));
       }
    } else if (!in_.part.marks.empty ()) {
       notes << T ("%1 bend lines").arg (in_.part.marks.size ());

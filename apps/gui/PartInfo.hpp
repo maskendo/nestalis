@@ -46,6 +46,7 @@ struct PartFigures {
    int bends {0}; ///< bend lines that fold
    double folded[3] {0.0, 0.0, 0.0}; ///< mm, its size folded (X, Y, Z), when it bends
    double bendingCost {0.0};
+   double bendSeconds {0.0}; ///< at the press brake, each piece (without the set-up)
    double bendForce {0.0}; ///< tonnes, of the heaviest bend
    double longestBend {0.0}; ///< mm
 };

@@ -50,6 +50,9 @@ PressBrakeSettings PressBrakeSettings::load ()
    p.press.maxForce = s.value (QStringLiteral ("plegadora/fuerza"), p.press.maxForce).toDouble ();
    p.press.tensile = s.value (QStringLiteral ("plegadora/resistencia"), p.press.tensile).toDouble ();
    p.check = s.value (QStringLiteral ("plegadora/revisar"), true).toBool ();
+   p.press.costPerHour = s.value (QStringLiteral ("plegadora/costeHora"), p.press.costPerHour).toDouble ();
+   p.press.setupMinutes = s.value (QStringLiteral ("plegadora/preparacion"), p.press.setupMinutes).toDouble ();
+   p.press.secondsPerBend = s.value (QStringLiteral ("plegadora/segundosPliegue"), p.press.secondsPerBend).toDouble ();
    p.innerRadius = s.value (QStringLiteral ("part3d/radius"), -1.0).toDouble ();
    p.kFactor = s.value (QStringLiteral ("part3d/k"), 0.33).toDouble ();
    return p;
@@ -63,6 +66,9 @@ void PressBrakeSettings::save () const
    s.setValue (QStringLiteral ("plegadora/fuerza"), press.maxForce);
    s.setValue (QStringLiteral ("plegadora/resistencia"), press.tensile);
    s.setValue (QStringLiteral ("plegadora/revisar"), check);
+   s.setValue (QStringLiteral ("plegadora/costeHora"), press.costPerHour);
+   s.setValue (QStringLiteral ("plegadora/preparacion"), press.setupMinutes);
+   s.setValue (QStringLiteral ("plegadora/segundosPliegue"), press.secondsPerBend);
    if (innerRadius >= 0.0) {
       s.setValue (QStringLiteral ("part3d/radius"), innerRadius);
    }
@@ -124,6 +130,23 @@ PressBrakeDialog::PressBrakeDialog (double thickness, QWidget *parent) : QDialog
    k_->setSingleStep (0.01);
    k_->setToolTip (T ("Where the bend neither stretches nor shrinks, as a share of the thickness from the inside"));
    check_ = new QCheckBox (T ("Check each bend's length and force against it"));
+   rate_ = spin (0.0, 1000.0, 2, T (" €/h"));
+   rate_->setObjectName (QStringLiteral ("pressRate"));
+   rate_->setSpecialValueText (T ("Not costed"));
+   rate_->setToolTip (T ("What an hour of the press brake and its operator costs: the quote adds the bending time at this rate"));
+   setup_ = spin (0.0, 600.0, 1, T (" min"));
+   setup_->setToolTip (T ("Setting it up for each kind of part that bends: tools, backgauge, a first piece checked"));
+   perBend_ = spin (0.0, 600.0, 1, T (" s"));
+   perBend_->setToolTip (T ("Each bend of each piece: placing it, bending, turning it over"));
+   auto *measureK = new QPushButton (T ("Measure…"));
+   measureK->setObjectName (QStringLiteral ("measureK"));
+   measureK->setToolTip (T ("The K factor of your press brake, from a test strip bent once and measured"));
+   connect (measureK, &QPushButton::clicked, this, [this] {
+      KFactorDialog dialog (thickness_, radius_->value (), this);
+      if (dialog.exec () == QDialog::Accepted) {
+         k_->setValue (dialog.kFactor ());
+      }
+   });
    figures_ = new QLabel;
    figures_->setObjectName (QStringLiteral ("pressFigures"));
    figures_->setWordWrap (true);
@@ -142,8 +165,18 @@ PressBrakeDialog::PressBrakeDialog (double thickness, QWidget *parent) : QDialog
    form->addRow (T ("Force"), force_);
    form->addRow (T ("Material"), materialRow);
    form->addRow (T ("Inside radius"), radiusRow);
-   form->addRow (T ("K factor"), k_);
+   auto *kRow = new QHBoxLayout;
+   kRow->addWidget (k_, 1);
+   kRow->addWidget (measureK);
+   form->addRow (T ("K factor"), kRow);
    form->addRow (QString (), check_);
+   auto *timeRow = new QHBoxLayout;
+   timeRow->addWidget (setup_, 1);
+   timeRow->addWidget (new QLabel (T ("a kind of part, and")));
+   timeRow->addWidget (perBend_, 1);
+   timeRow->addWidget (new QLabel (T ("a bend")));
+   form->addRow (T ("Time"), timeRow);
+   form->addRow (T ("Cost"), rate_);
 
    auto *buttons = new QDialogButtonBox (QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
    buttons->button (QDialogButtonBox::Ok)->setText (T ("Save"));
@@ -180,7 +213,7 @@ PressBrakeDialog::PressBrakeDialog (double thickness, QWidget *parent) : QDialog
       updateFigures ();
    });
    connect (fromV, &QPushButton::clicked, this, [this] { radius_->setValue (airBendRadius (settings ().press.vFor (thickness_))); });
-   for (DecimalSpinBox *b : {v_, length_, force_, radius_, k_}) {
+   for (DecimalSpinBox *b : {v_, length_, force_, radius_, k_, rate_, setup_, perBend_}) {
       connect (b, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] { updateFigures (); });
    }
    connect (check_, &QCheckBox::toggled, this, [this] { updateFigures (); });
@@ -197,6 +230,9 @@ PressBrakeSettings PressBrakeDialog::settings () const
    s.innerRadius = radius_->value ();
    s.kFactor = k_->value ();
    s.check = check_->isChecked ();
+   s.press.costPerHour = rate_->value ();
+   s.press.setupMinutes = setup_->value ();
+   s.press.secondsPerBend = perBend_->value ();
    return s;
 }
 
@@ -209,6 +245,9 @@ void PressBrakeDialog::setSettings (const PressBrakeSettings &s)
    radius_->setValue (s.innerRadius >= 0.0 ? s.innerRadius : thickness_);
    k_->setValue (s.kFactor);
    check_->setChecked (s.check);
+   rate_->setValue (s.press.costPerHour);
+   setup_->setValue (s.press.setupMinutes);
+   perBend_->setValue (s.press.secondsPerBend);
    int found = material_->count () - 1;
    for (int i = 0; i < static_cast<int> (std::size (kMaterials)); ++i) {
       if (std::fabs (kMaterials[i].tensile - s.press.tensile) < 0.5) {
@@ -235,5 +274,114 @@ void PressBrakeDialog::updateFigures ()
       text += QStringLiteral ("<br><span style='color:%1'>%2</span>")
                  .arg (Theme::colors ().warning.name (), T ("A V of 6 to 12 times the thickness is usual: this one may mark or crack the sheet, or need much more force"));
    }
+   if (s.press.secondsPerBend > 0.0 || s.press.setupMinutes > 0.0) {
+      // An example: ten pieces of four bends.
+      const double seconds = bendingSeconds (1, 40, s.press);
+      text += QStringLiteral ("<br>") + T ("Ten pieces of four bends: about %1 min").arg (num (seconds / 60.0, 0));
+      if (s.press.costPerHour > 0.0) {
+         text += QStringLiteral (" · ") + T ("%1 €").arg (num (seconds / 3600.0 * s.press.costPerHour, 2));
+      }
+   }
    figures_->setText (text);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The K factor from a test strip.
+
+KFactorDialog::KFactorDialog (double thickness, double radius, QWidget *parent) : QDialog (parent)
+{
+   setWindowTitle (T ("Measure the K factor"));
+   Theme::applyTitleBar (this);
+   auto *intro = new QLabel (T ("Cut a strip of the sheet, measure it, bend it once at the press brake and measure its two legs. "
+                                "From the strip's length before and its legs after, Nestalis works out the K factor of your tools "
+                                "and material."));
+   intro->setObjectName (QStringLiteral ("hint"));
+   intro->setWordWrap (true);
+   auto spin = [] (double lo, double hi, int decimals, const QString &suffix, double value) {
+      auto *b = new DecimalSpinBox;
+      b->setRange (lo, hi);
+      b->setDecimals (decimals);
+      b->setSuffix (suffix);
+      b->setAlignment (Qt::AlignRight);
+      b->setValue (value);
+      return b;
+   };
+   thickness_ = spin (0.1, 100.0, 2, T (" mm"), thickness);
+   radius_ = spin (0.0, 200.0, 2, T (" mm"), radius);
+   angle_ = spin (1.0, 179.0, 1, QStringLiteral ("°"), 90.0);
+   flat_ = spin (1.0, 5000.0, 2, T (" mm"), 100.0);
+   flat_->setObjectName (QStringLiteral ("kFlat"));
+   flat_->setToolTip (T ("The strip's length before bending, across the bend"));
+   legA_ = spin (0.1, 5000.0, 2, T (" mm"), 50.0 + thickness);
+   legA_->setObjectName (QStringLiteral ("kLegA"));
+   legB_ = spin (0.1, 5000.0, 2, T (" mm"), 50.0 + thickness);
+   legB_->setObjectName (QStringLiteral ("kLegB"));
+   outside_ = new QComboBox;
+   outside_->addItem (T ("Outside"));
+   outside_->addItem (T ("Inside"));
+   outside_->setToolTip (T ("Where the legs were measured: to the outside faces (a calliper over the bend) or the inside ones"));
+   result_ = new QLabel;
+   result_->setObjectName (QStringLiteral ("kResult"));
+   result_->setTextFormat (Qt::RichText);
+   result_->setWordWrap (true);
+
+   auto *form = new QFormLayout;
+   form->addRow (T ("Thickness"), thickness_);
+   form->addRow (T ("Inside radius"), radius_);
+   form->addRow (T ("Bend angle"), angle_);
+   form->addRow (T ("Strip length"), flat_);
+   form->addRow (T ("Leg A"), legA_);
+   form->addRow (T ("Leg B"), legB_);
+   form->addRow (T ("Legs measured"), outside_);
+
+   auto *buttons = new QDialogButtonBox (QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+   ok_ = buttons->button (QDialogButtonBox::Ok);
+   ok_->setText (T ("Use this K"));
+   buttons->button (QDialogButtonBox::Cancel)->setText (T ("Cancel"));
+   connect (buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+   connect (buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+   auto *layout = new QVBoxLayout (this);
+   layout->addWidget (intro);
+   layout->addLayout (form);
+   layout->addWidget (result_);
+   layout->addStretch ();
+   layout->addWidget (buttons);
+   setMinimumWidth (460);
+   for (DecimalSpinBox *b : {thickness_, radius_, angle_, flat_, legA_, legB_}) {
+      connect (b, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] { recompute (); });
+   }
+   connect (outside_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, [this] { recompute (); });
+   recompute ();
+}
+
+void KFactorDialog::setMeasures (double flat, double legA, double legB, double angle, bool outside)
+{
+   flat_->setValue (flat);
+   legA_->setValue (legA);
+   legB_->setValue (legB);
+   angle_->setValue (angle);
+   outside_->setCurrentIndex (outside ? 0 : 1);
+   recompute ();
+}
+
+void KFactorDialog::recompute ()
+{
+   BendSettings b;
+   b.thickness = thickness_->value ();
+   b.innerRadius = radius_->value ();
+   k_ = kFactorFromTest (flat_->value (), legA_->value (), legB_->value (), angle_->value (), b, outside_->currentIndex () == 0);
+   const bool sound = k_ >= 0.0 && k_ <= 0.5;
+   QString text = QStringLiteral ("<b>") + T ("K factor: %1").arg (num (k_, 3)) + QStringLiteral ("</b>");
+   if (sound) {
+      text += QStringLiteral ("<br>") + T ("Bend allowance %1 mm, bend deduction %2 mm at %3°")
+                                           .arg (num (bendAllowance (angle_->value (), BendSettings {b.thickness, b.innerRadius, k_}), 2),
+                                                num (bendDeduction (angle_->value (), BendSettings {b.thickness, b.innerRadius, k_}), 2),
+                                                num (angle_->value (), 0));
+   } else {
+      text += QStringLiteral ("<br><span style='color:%1'>%2</span>")
+                 .arg (Theme::colors ().warning.name (), T ("A K factor lies between 0 and 0.5: check the measures, the angle and the "
+                                                            "radius actually bent (about a sixth of the V in air bending)"));
+   }
+   result_->setText (text);
+   ok_->setEnabled (sound);
 }

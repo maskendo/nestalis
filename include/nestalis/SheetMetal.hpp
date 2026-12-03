@@ -92,10 +92,25 @@ struct NESTALIS_API PressBrake {
    double length {3000.0}; ///< mm, the longest bend it takes (0: any)
    double maxForce {100.0}; ///< tonnes (0: any)
    double tensile {420.0}; ///< MPa, the material's tensile strength (S235 steel about 420, stainless 600, aluminium 200)
+   // Time and cost at the press brake (for the quote and the bending sheet).
+   double costPerHour {0.0}; ///< €/h of the press brake and its operator (0: not costed by time)
+   double setupMinutes {10.0}; ///< setting it up for each kind of part: tools, backgauge, a first piece checked
+   double secondsPerBend {12.0}; ///< each bend of each piece: placing, bending, turning it
 
    /// The V used for a sheet @p thickness thick: the one set, or 6 t up to 3 mm, 8 t up to 10, 10 t above.
    double vFor (double thickness) const;
 };
+
+/// Seconds at the press brake for @p setups kinds of part and @p bends bends in all.
+NESTALIS_API double bendingSeconds (int setups, int bends, const PressBrake &press);
+
+/**
+ * @brief The K factor a test piece shows: a strip @p flatLength mm long bent once by @p angle
+ *        degrees came out with legs @p legA and @p legB (to the outside's sharps, or the inside's).
+ *        Of the bend's settings, the thickness and the inside radius count. Below 0 or above 0.5,
+ *        the measures do not hold together (or the radius is not the one bent).
+ */
+NESTALIS_API double kFactorFromTest (double flatLength, double legA, double legB, double angle, const BendSettings &s, bool outside = true);
 
 /// Tonnes to air-bend @p length mm of a sheet @p thickness thick over a V of @p v mm.
 NESTALIS_API double bendForce (double length, double thickness, double v, double tensile);

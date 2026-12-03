@@ -42,4 +42,26 @@ private:
    QComboBox *material_ {nullptr};
    QCheckBox *check_ {nullptr};
    QLabel *figures_ {nullptr};
+   DecimalSpinBox *rate_ {nullptr}, *setup_ {nullptr}, *perBend_ {nullptr};
+};
+
+/// The K factor from a test strip: its length before, its legs after one bend.
+class KFactorDialog : public QDialog
+{
+   Q_OBJECT
+
+public:
+   KFactorDialog (double thickness, double radius, QWidget *parent = nullptr);
+
+   double kFactor () const { return k_; }
+   void setMeasures (double flat, double legA, double legB, double angle, bool outside = true);
+
+private:
+   void recompute ();
+
+   DecimalSpinBox *thickness_ {nullptr}, *radius_ {nullptr}, *angle_ {nullptr}, *flat_ {nullptr}, *legA_ {nullptr}, *legB_ {nullptr};
+   QComboBox *outside_ {nullptr};
+   QLabel *result_ {nullptr};
+   class QPushButton *ok_ {nullptr};
+   double k_ {0.0};
 };

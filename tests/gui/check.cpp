@@ -2345,6 +2345,55 @@ static void pressBrake (MainWindow &w)
    const int pages = BendSheet::pages (in);
    std::printf ("press: bending sheet of %d pages\n", pages);
    CHECK (pages == 2);
+   // The K factor of a test strip: one developed with K = 0.42 gives it back.
+   {
+      nestalis::BendSettings s;
+      s.thickness = 2.0;
+      s.innerRadius = 2.0;
+      s.kFactor = 0.42;
+      nestalis::Profile strip;
+      strip.legs = {60.0, 40.0};
+      strip.angles = {90.0};
+      const double flat = nestalis::developProfile (strip, s).width;
+      KFactorDialog k (2.0, 2.0, &w);
+      k.setMeasures (flat, 60.0, 40.0, 90.0, true);
+      k.show ();
+      pump (80);
+      std::printf ("press: K from a strip of %.2f mm: %.3f\n", flat, k.kFactor ());
+      CHECK (std::abs (k.kFactor () - 0.42) < 2e-3); // the strip length typed to the hundredth
+      k.grab ().save ("ui_95_k_factor.png");
+   }
+   // Bending costed by the hour: a set-up for each kind of part that bends, and each bend.
+   {
+      PressBrakeSettings timed = normal;
+      timed.press.costPerHour = 60.0;
+      timed.press.setupMinutes = 10.0;
+      timed.press.secondsPerBend = 12.0;
+      timed.save ();
+      QuoteSettings qs = Quoting::loadSettings ();
+      const double perBend = qs.pricePerBend;
+      CHECK (qs.press.costPerHour == 60.0);
+      const ManualLayout &L = w.manualLayout ();
+      if (!L.items ().empty ()) {
+         std::vector<std::vector<int>> itemsOf (L.sheetCount ());
+         for (size_t i = 0; i < L.items ().size (); ++i) itemsOf[L.items ()[i].binIndex].push_back (static_cast<int> (i));
+         QuoteDialog quote (L, w.cutPlan (), itemsOf, w.machine (), w.machine ().params, &w);
+         const Quote &q = quote.quote ();
+         const double seconds = q.bendSetups * 600.0 + q.bends * 12.0;
+         std::printf ("press: quote %d bends, %d set-ups, %.0f s, %.2f EUR\n", q.bends, q.bendSetups, q.bendingSeconds, q.bendingCost);
+         CHECK (q.bends > 0 && q.bendSetups > 0 && std::abs (q.bendingSeconds - seconds) < 1e-6
+                && std::abs (q.bendingCost - (seconds / 60.0 + q.bends * perBend)) < 1e-6);
+         quote.resize (1100, 640);
+         quote.show ();
+         pump (100);
+         quote.grab ().save ("ui_96_quote_press_time.png");
+      }
+      PressBrakeDialog dlg (2.0, &w);
+      dlg.resize (600, 560);
+      dlg.show ();
+      pump (100);
+      dlg.grab ().save ("ui_97_press_brake_time.png");
+   }
    CHECK (w.exportBendSheet ("bent_sheet.pdf"));
    CHECK (w.exportFlatPatterns ("flat_patterns.dxf"));
    {

@@ -2,6 +2,7 @@
 #include "MachineDialog.hpp"
 #include "ManualLayout.hpp"
 #include "nestalis/CutPlan.hpp"
+#include "nestalis/SheetMetal.hpp"
 
 #include <QDialog>
 #include <QString>
@@ -28,6 +29,8 @@ struct QuoteSettings {
    bool wholeSheets {true}; ///< Charge whole sheets, or only the length used of the last one.
    double marginPct {20.0};
    double pricePerBend {0.0}; ///< € per bend at the press brake (0: bending is not quoted)
+   /// The press brake's time and rate (Cut › Press brake): set-ups and bends costed by the hour.
+   nestalis::PressBrake press;
 };
 
 /// One line of the quote: one kind of part.
@@ -55,6 +58,8 @@ struct Quote {
    double machineCost {0.0};
    int bends {0}; ///< every bend of every part placed
    double bendingCost {0.0};
+   double bendingSeconds {0.0}; ///< at the press brake: a set-up for each kind of part that bends, and each bend
+   int bendSetups {0};
    double subtotal {0.0};
    double margin {0.0};
    double total {0.0};

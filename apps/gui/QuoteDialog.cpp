@@ -8,6 +8,7 @@
 #include "nestalis/Config.hpp"
 #include "nestalis/Geometry.hpp"
 #include "nestalis/SheetMetal.hpp"
+#include "PressBrake.hpp"
 
 #include <QComboBox>
 #include <QDate>
@@ -116,6 +117,7 @@ QuoteSettings loadSettings ()
    q.marginPct = s.value (QStringLiteral ("margin"), q.marginPct).toDouble ();
    q.pricePerBend = s.value (QStringLiteral ("plegado"), q.pricePerBend).toDouble ();
    s.endGroup ();
+   q.press = PressBrakeSettings::load ().press;
    return q;
 }
 
@@ -204,6 +206,24 @@ Quote compute (const ManualLayout &layout, const std::vector<CutSheetPlan> &plan
       l.unitBending += bends * settings.pricePerBend;
       q.bends += bends;
       q.bendingCost += bends * settings.pricePerBend;
+      // And by the hour: this piece's bends.
+      if (settings.press.costPerHour > 0.0 && bends > 0) {
+         const double seconds = bendingSeconds (0, bends, settings.press);
+         l.unitBending += seconds / 3600.0 * settings.press.costPerHour;
+         q.bendingSeconds += seconds;
+      }
+   }
+   // A set-up for each kind of part that bends, shared out over its pieces.
+   if (settings.press.costPerHour > 0.0) {
+      for (auto &[part, l] : lines) {
+         if (l.bends > 0) {
+            const double seconds = bendingSeconds (1, 0, settings.press);
+            l.unitBending += seconds / 3600.0 * settings.press.costPerHour;
+            q.bendingSeconds += seconds;
+            ++q.bendSetups;
+         }
+      }
+      q.bendingCost += q.bendingSeconds / 3600.0 * settings.press.costPerHour;
    }
    const double factor = 1.0 + settings.marginPct / 100.0;
    for (auto &[part, l] : lines) {
@@ -306,7 +326,13 @@ bool writePdf (const QString &path, const ManualLayout &layout, const Quote &q, 
    };
    const bool bending = q.bendingCost > 0.0;
    if (bending) {
-      costs.push_back ({T ("Bending (%1 bends at %2)").arg (q.bends).arg (euros (settings.pricePerBend)), euros (q.bendingCost)});
+      if (q.bendingSeconds > 0.0) {
+         costs.push_back ({T ("Bending (%1 bends, %2 at %3/h)").arg (q.bends).arg (minutes (q.bendingSeconds)).arg (euros (settings.press.costPerHour))
+                                 + (settings.pricePerBend > 0.0 ? QStringLiteral (" + ") + T ("%1 a bend").arg (euros (settings.pricePerBend)) : QString ()),
+                           euros (q.bendingCost)});
+      } else {
+         costs.push_back ({T ("Bending (%1 bends at %2)").arg (q.bends).arg (euros (settings.pricePerBend)), euros (q.bendingCost)});
+      }
    }
    costs.push_back ({T ("Subtotal"), euros (q.subtotal)});
    costs.push_back ({T ("Margin (%1 %)").arg (es ().toString (settings.marginPct, 'f', 0)), euros (q.margin)});
@@ -637,6 +663,7 @@ QuoteSettings QuoteDialog::settings () const
    s.wholeSheets = charge_->currentIndex () == 0;
    s.marginPct = margin_->value ();
    s.pricePerBend = bendPrice_->value ();
+   s.press = PressBrakeSettings::load ().press;
    return s;
 }
 
@@ -656,7 +683,8 @@ void QuoteDialog::recompute ()
                             .arg (kg (q.partsKg)));
    if (q.bends > 0) {
       summary_->setText (summary_->text () + QStringLiteral ("<br>")
-                         + T ("Press brake: %1 bends · %2").arg (q.bends).arg (euros (q.bendingCost)));
+                         + (q.bendingSeconds > 0.0 ? T ("Press brake: %1 bends · %2 · %3").arg (q.bends).arg (minutes (q.bendingSeconds)).arg (euros (q.bendingCost))
+                                                   : T ("Press brake: %1 bends · %2").arg (q.bends).arg (euros (q.bendingCost))));
    }
    total_->setText (T ("Total %1").arg (euros (q.total)));
 
@@ -682,6 +710,7 @@ void QuoteDialog::recompute ()
    warning_->setText (T ("Check the values: %1.").arg (odd.join (T ("; "))));
    total_->setToolTip (T ("Subtotal %1 + margin %2 (without VAT)").arg (euros (q.subtotal), euros (q.margin)));
    table_->setRowCount (static_cast<int> (q.lines.size ()));
+   table_->setColumnHidden (6, q.bends == 0); // the press brake, only when some part bends
    for (int r = 0; r < static_cast<int> (q.lines.size ()); ++r) {
       const QuoteLine &l = q.lines[static_cast<size_t> (r)];
       const QStringList cells {QString::number (r + 1),

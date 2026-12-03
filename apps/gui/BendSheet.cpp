@@ -123,6 +123,15 @@ bool writePdf (const QString &path, const Input &in)
                   .arg (e.quantity)
                   .arg (in.material, num (v, 1), num (bend.radius (), 1), num (bend.kFactor, 2))
                   .arg (steps.size ()));
+      if (in.press.press.secondsPerBend > 0.0 || in.press.press.setupMinutes > 0.0) {
+         // How long it will take: the set-up and every bend of every piece.
+         const double seconds = bendingSeconds (1, static_cast<int> (steps.size ()) * e.quantity, in.press.press);
+         font (9.5);
+         p.setPen (muted);
+         text (left, 17.5, width, 6, T ("About %1 min at the press brake (set-up %2 min, %3 s a bend)")
+                                          .arg (num (seconds / 60.0, 0), num (in.press.press.setupMinutes, 0), num (in.press.press.secondsPerBend, 0)),
+               Qt::AlignRight | Qt::AlignVCenter);
+      }
       hline (left, right, 25);
 
       // ---- the flat pattern, its bend lines numbered

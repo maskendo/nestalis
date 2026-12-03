@@ -215,6 +215,22 @@ double bendForce (double length, double thickness, double v, double tensile)
    return kN / 9.80665;
 }
 
+double bendingSeconds (int setups, int bends, const PressBrake &press)
+{
+   return std::max (0, setups) * std::max (0.0, press.setupMinutes) * 60.0 + std::max (0, bends) * std::max (0.0, press.secondsPerBend);
+}
+
+double kFactorFromTest (double flatLength, double legA, double legB, double angle, const BendSettings &s, bool outside)
+{
+   // flat = A + B − 2 · setback + θ · (r + K · t)  ⇒  K = ((flat − A − B + 2 · setback) / θ − r) / t
+   const double theta = std::fabs (angle) * kDeg;
+   if (theta <= 0.0 || s.thickness <= 0.0) {
+      return 0.0;
+   }
+   const double allowance = flatLength - legA - legB + 2.0 * bendSetback (angle, s, outside);
+   return (allowance / theta - s.radius ()) / s.thickness;
+}
+
 double airBendRadius (double v)
 {
    return v / 6.0;
