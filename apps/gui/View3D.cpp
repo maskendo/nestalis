@@ -166,7 +166,8 @@ void View3D::draw (QImage &image, std::vector<float> &depth, double ss) const
    const int w = image.width (), h = image.height ();
    depth.assign (static_cast<size_t> (w) * static_cast<size_t> (h), -std::numeric_limits<float>::max ());
    const Theme::Palette &c = Theme::colors ();
-   image.fill (c.canvas);
+   const QColor background = paper_ ? QColor (Qt::white) : c.canvas;
+   image.fill (background);
    if (mesh_.empty ()) {
       return;
    }
@@ -178,7 +179,7 @@ void View3D::draw (QImage &image, std::vector<float> &depth, double ss) const
       v[i] = {cx + q.x * s, cy - q.y * s, q.z};
    }
    // Steel, a little lighter on a dark theme; light from over the viewer's left shoulder.
-   const bool dark = c.canvas.lightness () < 128;
+   const bool dark = background.lightness () < 128;
    const QColor steel = dark ? QColor (150, 168, 190) : QColor (138, 154, 176);
    const Point3 light = Point3 {-0.35, 0.45, 1.0}.normalized ();
    const double b = yaw_ * kDeg, a = -tilt_ * kDeg;

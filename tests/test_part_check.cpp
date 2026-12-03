@@ -236,3 +236,28 @@ TEST (PartCheck, WhatThePressBrakeFindsHard)
    EXPECT_EQ (crossing.front ().kind, PartIssue::BendsCross);
    EXPECT_EQ (worstSeverity (crossing), PartIssue::Error);
 }
+
+TEST (PartCheck, BendsTooLongOrTooHeavyForThePressBrake)
+{
+   PartCheckParams params;
+   params.thickness = 3.0;
+   params.smallPart = 0.0;
+   Part p = plate (200, 1500);
+   p.marks.push_back (ring ({{100, 0}, {100, 1500}}));
+   p.bendAngles.push_back (90.0);
+   EXPECT_EQ (find (checkPart (p, params), PartIssue::BendTooLong), nullptr); // no press brake given
+   params.usePress = true;
+   params.press.length = 1250.0;
+   params.press.maxForce = 30.0; // 1.5 m of 3 mm over a V18: about 54 t
+   const auto issues = checkPart (p, params);
+   const PartIssue *longer = find (issues, PartIssue::BendTooLong);
+   const PartIssue *heavier = find (issues, PartIssue::BendTooHeavy);
+   ASSERT_NE (longer, nullptr);
+   ASSERT_NE (heavier, nullptr);
+   EXPECT_NEAR (longer->size, 1500.0, 1e-6);
+   EXPECT_NEAR (heavier->size, bendForce (1500.0, 3.0, 18.0, 420.0), 1e-6);
+   EXPECT_EQ (heavier->severity, PartIssue::Error);
+   params.press.length = 2000.0;
+   params.press.maxForce = 100.0;
+   EXPECT_TRUE (checkPart (p, params).empty ());
+}

@@ -62,6 +62,10 @@ add_executable(nestalis_gui WIN32
   SheetZones.cpp
   BentPart.hpp
   BentPart.cpp
+  PressBrake.hpp
+  PressBrake.cpp
+  BendSheet.hpp
+  BendSheet.cpp
   View3D.hpp
   View3D.cpp
   FlowLayout.hpp

@@ -215,6 +215,11 @@ QString PartCheckDialog::describe (const PartIssue &i)
                                   .arg (i.count);
       case PartIssue::BendsCross:
          return T ("Bend lines cross on the part: it cannot be bent like that. Cut a relief where they meet, or check the lines.");
+      case PartIssue::BendTooLong:
+         return T ("A bend of %1 mm is longer than the press brake (Cut › Press brake).").arg (mm (i.size));
+      case PartIssue::BendTooHeavy:
+         return T ("A bend needs %1 t, more than the press brake has (Cut › Press brake). A wider V needs less.")
+               .arg (QLocale ().toString (i.size, 'f', 1));
    }
    return QString ();
 }
@@ -259,6 +264,12 @@ QString PartCheckDialog::summary (const std::vector<PartIssue> &issues)
             break;
          case PartIssue::BendsCross:
             parts << T ("bend lines cross");
+            break;
+         case PartIssue::BendTooLong:
+            parts << T ("bend too long");
+            break;
+         case PartIssue::BendTooHeavy:
+            parts << T ("bend too heavy");
             break;
       }
    }

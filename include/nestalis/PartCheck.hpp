@@ -1,6 +1,7 @@
 #pragma once
 #include "nestalis/Export.hpp"
 #include "nestalis/Part.hpp"
+#include "nestalis/SheetMetal.hpp"
 #include "nestalis/Types.hpp"
 
 #include <vector>
@@ -20,6 +21,9 @@ struct PartCheckParams {
    double innerRadius {-1.0};
    double kFactor {0.33};
    bool bends {true}; ///< check the bends
+   /// The press brake: each bend's length and force checked against it when usePress.
+   PressBrake press;
+   bool usePress {false};
 };
 
 /// Something about a part that may not cut well, or not at all.
@@ -35,7 +39,9 @@ struct NESTALIS_API PartIssue {
       HoleNearBend, ///< holes nearer a bend line than twice the thickness plus the radius: pulled out of shape
       ShortFlange, ///< flanges shorter than the die can bend (four times the thickness)
       BendThroughHole, ///< a bend line across a hole: it will not bend straight there
-      BendsCross ///< bend lines that cross on the part: it cannot be bent like that
+      BendsCross, ///< bend lines that cross on the part: it cannot be bent like that
+      BendTooLong, ///< a bend longer than the press brake (size: the longest, mm)
+      BendTooHeavy ///< a bend that needs more force than the press brake has (size: the most, tonnes)
    };
    enum Severity { Info, Warning, Error };
 

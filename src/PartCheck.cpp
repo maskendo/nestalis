@@ -291,20 +291,27 @@ std::vector<PartIssue> checkPart (const Part &part, const PartCheckParams &param
       bend.bend.thickness = params.thickness;
       bend.bend.innerRadius = params.innerRadius;
       bend.bend.kFactor = params.kFactor;
+      bend.press = params.usePress ? &params.press : nullptr;
       const std::vector<BendIssue> found = bendIssues (part, bend);
       const std::pair<BendIssue::Kind, PartIssue::Kind> kinds[] = {{BendIssue::BendsCross, PartIssue::BendsCross},
                                                                    {BendIssue::BendThroughHole, PartIssue::BendThroughHole},
                                                                    {BendIssue::HoleNearBend, PartIssue::HoleNearBend},
-                                                                   {BendIssue::ShortFlange, PartIssue::ShortFlange}};
+                                                                   {BendIssue::ShortFlange, PartIssue::ShortFlange},
+                                                                   {BendIssue::TooLong, PartIssue::BendTooLong},
+                                                                   {BendIssue::TooHeavy, PartIssue::BendTooHeavy}};
       for (const auto &[from, to] : kinds) {
          PartIssue issue;
          issue.kind = to;
          issue.severity = to == PartIssue::BendsCross ? PartIssue::Error : PartIssue::Warning;
-         issue.size = std::numeric_limits<double>::max ();
+         const bool most = to == PartIssue::BendTooLong || to == PartIssue::BendTooHeavy; // the worst is the biggest
+         issue.size = most ? 0.0 : std::numeric_limits<double>::max ();
+         if (to == PartIssue::BendTooLong || to == PartIssue::BendTooHeavy) {
+            issue.severity = PartIssue::Error;
+         }
          for (const BendIssue &b : found) {
             if (b.kind == from) {
                ++issue.count;
-               issue.size = std::min (issue.size, b.size);
+               issue.size = most ? std::max (issue.size, b.size) : std::min (issue.size, b.size);
                issue.areas.insert (issue.areas.end (), b.areas.begin (), b.areas.end ());
             }
          }

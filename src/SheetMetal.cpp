@@ -155,6 +155,143 @@ FlatPattern developTray (double length, double width, double height, double reli
    return f;
 }
 
+double PressBrake::vFor (double thickness) const
+{
+   if (vOpening > 0.0) {
+      return vOpening;
+   }
+   const double t = std::max (0.0, thickness);
+   return t <= 3.0 ? 6.0 * t : t <= 10.0 ? 8.0 * t : 10.0 * t;
+}
+
+double bendForce (double length, double thickness, double v, double tensile)
+{
+   if (v <= 0.0 || length <= 0.0 || thickness <= 0.0) {
+      return 0.0;
+   }
+   const double kN = 1.42 * tensile * thickness * thickness * length / v / 1000.0;
+   return kN / 9.80665;
+}
+
+double airBendRadius (double v)
+{
+   return v / 6.0;
+}
+
+double minFlangeFor (double v)
+{
+   return 0.7 * v;
+}
+
+namespace
+{
+struct LineGeo {
+   size_t mark {0};
+   P a, d, n; // a point, along, across
+   double ba {0.0}, sb {0.0};
+
+   double across (const P &p) const { return (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]; }
+   double along (const P &p) const { return (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]; }
+};
+
+std::vector<LineGeo> lineGeos (const Part &part, const std::vector<size_t> &lines, const BendSettings &bs)
+{
+   std::vector<LineGeo> geo;
+   for (size_t i : lines) {
+      const Ring &m = part.marks[i];
+      const P a {mmOf (m.front ().x), mmOf (m.front ().y)}, b {mmOf (m.back ().x), mmOf (m.back ().y)};
+      const double len = std::hypot (b[0] - a[0], b[1] - a[1]);
+      const P d = len > 0.0 ? P {(b[0] - a[0]) / len, (b[1] - a[1]) / len} : P {1.0, 0.0};
+      geo.push_back ({i, a, d, {-d[1], d[0]}, bendAllowance (part.bendAngle (i), bs), bendSetback (part.bendAngle (i), bs)});
+   }
+   return geo;
+}
+
+/// The flange on one @p side of line @p k (to the outside's sharp), and how far the material reaches there.
+double flangeOn (const std::vector<LineGeo> &geo, size_t k, double side, const std::vector<P> &outline, double &reach)
+{
+   const LineGeo &l = geo[k];
+   reach = 0.0;
+   for (const P &p : outline) {
+      reach = std::max (reach, side * l.across (p));
+   }
+   double flange = reach - l.ba / 2.0 + l.sb;
+   for (size_t j = 0; j < geo.size (); ++j) {
+      if (j == k || std::fabs (l.d[0] * geo[j].d[1] - l.d[1] * geo[j].d[0]) > 0.02) {
+         continue;
+      }
+      const double dist = side * l.across (geo[j].a);
+      if (dist > 0.0 && dist < reach) {
+         flange = std::min (flange, dist - l.ba / 2.0 - geo[j].ba / 2.0 + l.sb + geo[j].sb);
+      }
+   }
+   return flange;
+}
+
+/// How much material the (endless) line crosses: the lengths inside the outline and out of the holes.
+double chord (const LineGeo &l, const std::vector<std::vector<P>> &rings)
+{
+   std::vector<double> at;
+   for (const auto &r : rings) {
+      for (size_t i = 0, j = r.size () - 1; i < r.size (); j = i++) {
+         const double u = l.across (r[j]), v = l.across (r[i]);
+         if ((u < 0.0) != (v < 0.0)) {
+            const double s = u / (u - v);
+            const P x {r[j][0] + (r[i][0] - r[j][0]) * s, r[j][1] + (r[i][1] - r[j][1]) * s};
+            at.push_back (l.along (x));
+         }
+      }
+   }
+   std::sort (at.begin (), at.end ());
+   double total = 0.0;
+   for (size_t i = 0; i + 1 < at.size (); i += 2) {
+      total += at[i + 1] - at[i]; // in, out, in, out... (the holes close their own pairs)
+   }
+   return total;
+}
+} // namespace
+
+std::vector<BendStep> bendSteps (const Part &part, const BendSettings &s, const PressBrake &press)
+{
+   std::vector<BendStep> steps;
+   const std::vector<size_t> lines = foldingLines (part);
+   if (lines.empty () || part.shape.outer.size () < 3) {
+      return steps;
+   }
+   const std::vector<P> outline = ringMm (part.shape.outer);
+   std::vector<std::vector<P>> rings {outline};
+   for (const Ring &h : part.shape.holes) {
+      rings.push_back (ringMm (h));
+   }
+   const std::vector<LineGeo> geo = lineGeos (part, lines, s);
+   const double v = press.vFor (s.thickness);
+   for (size_t k = 0; k < geo.size (); ++k) {
+      BendStep st;
+      st.line = static_cast<int> (geo[k].mark);
+      st.angle = part.bendAngle (geo[k].mark);
+      st.length = chord (geo[k], rings);
+      st.force = bendForce (st.length, s.thickness, v, press.tensile);
+      double reachLo = 0.0, reachHi = 0.0;
+      const double lo = flangeOn (geo, k, -1.0, outline, reachLo), hi = flangeOn (geo, k, 1.0, outline, reachHi);
+      st.flange = std::min (lo, hi);
+      st.otherFlange = std::max (lo, hi);
+      st.backgauge = lo <= hi ? reachLo : reachHi;
+      steps.push_back (st);
+   }
+   // Shortest flanges first: the outer ones, then in towards the middle.
+   std::vector<size_t> order (steps.size ());
+   for (size_t i = 0; i < order.size (); ++i) {
+      order[i] = i;
+   }
+   std::stable_sort (order.begin (), order.end (), [&] (size_t a, size_t b) { return steps[a].flange < steps[b].flange - 1e-6; });
+   std::vector<BendStep> sorted;
+   for (size_t i = 0; i < order.size (); ++i) {
+      sorted.push_back (steps[order[i]]);
+      sorted.back ().order = static_cast<int> (i) + 1;
+   }
+   return sorted;
+}
+
 std::vector<size_t> foldingLines (const Part &part)
 {
    std::vector<size_t> out;
@@ -175,7 +312,9 @@ std::vector<BendIssue> bendIssues (const Part &part, const BendCheckParams &para
    }
    const BendSettings &bs = params.bend;
    const double t = std::max (1e-3, bs.thickness);
-   const double minFlange = params.minFlange > 0.0 ? params.minFlange : 4.0 * t;
+   const double minFlange = params.minFlange > 0.0                                   ? params.minFlange
+                            : params.press != nullptr && params.press->vOpening > 0.0 ? minFlangeFor (params.press->vOpening)
+                                                                                        : 4.0 * t;
    const double holeDistance = params.holeDistance > 0.0 ? params.holeDistance : 2.0 * t + bs.radius ();
    const std::vector<P> outline = ringMm (part.shape.outer);
    std::vector<std::vector<P>> holes;
@@ -303,6 +442,35 @@ std::vector<BendIssue> bendIssues (const Part &part, const BendCheckParams &para
             issue.size = 0.0;
             const double r = std::max (2.0 * t, hw);
             issue.areas.push_back (toRing ({{x[0] - r, x[1] - r}, {x[0] + r, x[1] - r}, {x[0] + r, x[1] + r}, {x[0] - r, x[1] + r}}));
+            out.push_back (issue);
+         }
+      }
+   }
+   // The press brake: bends longer than it, or heavier than it can press.
+   if (params.press != nullptr) {
+      const PressBrake &press = *params.press;
+      for (const BendStep &st : bendSteps (part, bs, press)) {
+         const Ring &m = part.marks[static_cast<size_t> (st.line)];
+         const P a {mmOf (m.front ().x), mmOf (m.front ().y)}, b {mmOf (m.back ().x), mmOf (m.back ().y)};
+         const double len = std::max (1e-9, std::hypot (b[0] - a[0], b[1] - a[1]));
+         const P n {-(b[1] - a[1]) / len * t, (b[0] - a[0]) / len * t};
+         auto strip = [&] { return toRing ({{a[0] - n[0], a[1] - n[1]}, {b[0] - n[0], b[1] - n[1]}, {b[0] + n[0], b[1] + n[1]}, {a[0] + n[0], a[1] + n[1]}}); };
+         if (press.length > 0.0 && st.length > press.length + 1e-9) {
+            BendIssue issue;
+            issue.kind = BendIssue::TooLong;
+            issue.line = st.line;
+            issue.size = st.length;
+            issue.limit = press.length;
+            issue.areas.push_back (strip ());
+            out.push_back (issue);
+         }
+         if (press.maxForce > 0.0 && st.force > press.maxForce + 1e-9) {
+            BendIssue issue;
+            issue.kind = BendIssue::TooHeavy;
+            issue.line = st.line;
+            issue.size = st.force;
+            issue.limit = press.maxForce;
+            issue.areas.push_back (strip ());
             out.push_back (issue);
          }
       }

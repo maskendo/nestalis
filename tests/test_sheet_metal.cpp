@@ -206,3 +206,73 @@ TEST (SheetMetal, BendingChecksFindHolesFlangesAndCrossings)
    ASSERT_EQ (issues.size (), 1u);
    EXPECT_EQ (issues[0].kind, BendIssue::BendsCross);
 }
+
+TEST (SheetMetal, ThePressBrakesFigures)
+{
+   PressBrake press;
+   EXPECT_DOUBLE_EQ (press.vFor (2.0), 12.0);
+   EXPECT_DOUBLE_EQ (press.vFor (5.0), 40.0);
+   EXPECT_DOUBLE_EQ (press.vFor (12.0), 120.0);
+   press.vOpening = 16.0;
+   EXPECT_DOUBLE_EQ (press.vFor (2.0), 16.0);
+   EXPECT_NEAR (airBendRadius (12.0), 2.0, 1e-12);
+   EXPECT_NEAR (minFlangeFor (10.0), 7.0, 1e-12);
+   // 1 m of 2 mm steel (420 MPa) over a V12: 1.42 · 420 · 4 · 1000 / 12 = 198.8 kN, about 20 t.
+   EXPECT_NEAR (bendForce (1000.0, 2.0, 12.0, 420.0), 198.8 / 9.80665, 1e-6);
+   EXPECT_DOUBLE_EQ (bendForce (1000.0, 2.0, 0.0, 420.0), 0.0);
+}
+
+TEST (SheetMetal, BendStepsGoFromTheEdgesInWithTheirLengthAndForce)
+{
+   BendSettings s;
+   s.thickness = 2.0;
+   s.innerRadius = 2.0;
+   Profile hat;
+   hat.legs = {20.0, 30.0, 40.0, 30.0, 20.0};
+   hat.angles = {90.0, -90.0, -90.0, 90.0};
+   hat.depth = 500.0;
+   FlatPattern f = developProfile (hat, s, "Hat");
+   ASSERT_TRUE (f.problem.empty ());
+   // A hole on the middle line takes a piece out of its length.
+   const double mid = f.bendAt[1];
+   f.part.shape.holes.push_back (rect (mid - 5.0, 100.0, 10.0, 50.0));
+   PressBrake press;
+   const auto steps = bendSteps (f.part, s, press);
+   ASSERT_EQ (steps.size (), 4u);
+   // The flanges of 20 first (lines 0 and 3), then the others.
+   EXPECT_EQ (steps[0].order, 1);
+   EXPECT_TRUE ((steps[0].line == 0 && steps[1].line == 3) || (steps[0].line == 3 && steps[1].line == 0));
+   EXPECT_NEAR (steps[0].flange, 20.0, 1e-3); // to the internal units
+   EXPECT_NEAR (steps[0].length, 500.0, 1e-6);
+   EXPECT_NEAR (steps[0].force, bendForce (500.0, 2.0, 12.0, 420.0), 1e-9);
+   EXPECT_NEAR (steps[0].backgauge, 20.0 - bendSetback (90.0, s) + bendAllowance (90.0, s) / 2.0, 1e-3);
+   bool sawHole = false;
+   for (const BendStep &st : steps) {
+      if (st.line == 1) {
+         EXPECT_NEAR (st.length, 450.0, 1e-6);
+         EXPECT_NEAR (st.flange, 30.0, 1e-3);
+         sawHole = true;
+      }
+   }
+   EXPECT_TRUE (sawHole);
+
+   // A press brake too short and too weak.
+   BendCheckParams c;
+   c.bend = s;
+   press.length = 400.0;
+   press.maxForce = 5.0;
+   c.press = &press;
+   int tooLong = 0, tooHeavy = 0;
+   for (const BendIssue &i : bendIssues (f.part, c)) {
+      tooLong += i.kind == BendIssue::TooLong;
+      tooHeavy += i.kind == BendIssue::TooHeavy;
+   }
+   EXPECT_EQ (tooLong, 4);
+   EXPECT_EQ (tooHeavy, 4); // 500 mm at about 10 t
+   press.length = 0.0;
+   press.maxForce = 0.0;
+   for (const BendIssue &i : bendIssues (f.part, c)) {
+      EXPECT_NE (i.kind, BendIssue::TooLong);
+      EXPECT_NE (i.kind, BendIssue::TooHeavy);
+   }
+}

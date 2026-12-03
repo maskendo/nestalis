@@ -2024,3 +2024,64 @@ Each bend must turn between 1° and 179°	Cada pliegue debe girar entre 1° y 17
 A leg is shorter than its bends take	Hay un ala más corta de lo que ocupan sus pliegues	Ein Schenkel ist kürzer, als seine Biegungen brauchen	Une aile est plus courte que ce que prennent ses plis	有一条边比其折弯所占长度还短
 The sides are shorter than their bends take	Los laterales son más cortos de lo que ocupan sus pliegues	Die Seiten sind kürzer, als ihre Biegungen brauchen	Les côtés sont plus courts que ce que prennent leurs plis	侧边比其折弯所占长度还短
 Where the bend neither stretches nor shrinks, as a share of the thickness from the inside (0.33 for most\nair bending, up to 0.5 for thin sheet or a large radius)	Dónde el pliegue ni se estira ni se encoge, como fracción del espesor desde el interior (0,33 en la mayoría\ndel plegado al aire, hasta 0,5 en chapa fina o con radio grande)	Wo sich die Biegung weder dehnt noch staucht, als Anteil der Dicke von innen (0,33 für die meisten\nLuftbiegungen, bis 0,5 bei dünnem Blech oder großem Radius)	Là où le pli ne s’étire ni ne se comprime, en fraction de l’épaisseur depuis l’intérieur (0,33 pour la plupart\ndes pliages en l’air, jusqu’à 0,5 pour une tôle fine ou un grand rayon)	折弯既不拉伸也不压缩的位置，以从内侧起的板厚比例表示（大多数\n自由折弯为 0.33，薄板或大半径可达 0.5）
+Bending sheet · %1	Hoja de plegado · %1	Biegeblatt · %1	Fiche de pliage · %1	折弯单 · %1
+Bending sheet	Hoja de plegado	Biegeblatt	Fiche de pliage	折弯单
+Quantity %1 · %2 · V %3 mm · inside radius %4 mm · K %5 · bends a piece: %6	Cantidad %1 · %2 · V %3 mm · radio interior %4 mm · K %5 · pliegues por pieza: %6	Menge %1 · %2 · V %3 mm · Innenradius %4 mm · K %5 · Biegungen je Teil: %6	Quantité %1 · %2 · V %3 mm · rayon intérieur %4 mm · K %5 · plis par pièce : %6	数量 %1 · %2 · V %3 mm · 内半径 %4 mm · K %5 · 每件折弯数：%6
+Flat pattern (as drawn, face up)	Desarrollo (como en el dibujo, cara arriba)	Abwicklung (wie gezeichnet, Oberseite oben)	Développé (comme dessiné, face dessus)	展开图（按图纸，正面朝上）
+%1 × %2 mm · ↑ up (blue), ↓ down (orange)	%1 × %2 mm · ↑ hacia arriba (azul), ↓ hacia abajo (naranja)	%1 × %2 mm · ↑ nach oben (blau), ↓ nach unten (orange)	%1 × %2 mm · ↑ vers le haut (bleu), ↓ vers le bas (orange)	%1 × %2 mm · ↑ 向上（蓝），↓ 向下（橙）
+Direction	Sentido	Richtung	Sens	方向
+Flange to the gauge	Ala al tope	Schenkel am Anschlag	Aile en butée	靠挡料边
+Other flange	Otra ala	Anderer Schenkel	Autre aile	另一边
+Backgauge (flat)	Tope (en plano)	Anschlag (flach)	Butée (à plat)	挡料（展开）
+Force	Fuerza	Kraft	Force	压力
+Done	Hecho	Erledigt	Fait	完成
+up	arriba	oben	haut	上
+down	abajo	unten	bas	下
+ t	 t	 t	 t	 t
+ MPa	 MPa	 MPa	 MPa	 MPa
+holes near a bend may be pulled out of shape: %1	agujeros cerca de un pliegue que pueden deformarse: %1	Löcher nah an einer Biegung, die sich verziehen können: %1	trous près d’un pli qui peuvent se déformer : %1	靠近折弯、可能变形的孔：%1
+holes on a bend line: %1	agujeros sobre una línea de plegado: %1	Löcher auf einer Biegelinie: %1	trous sur une ligne de pli : %1	位于折弯线上的孔：%1
+bend lines cross: check the drawing	líneas de plegado cruzadas: revisa el dibujo	Biegelinien kreuzen sich: Zeichnung prüfen	lignes de pli croisées : vérifiez le dessin	折弯线相交：请检查图纸
+The order is a suggestion: shortest flanges first, from the edges in. Backgauge: from the bend line to the edge of the flange against the gauge, on the flat part.	El orden es una sugerencia: primero las alas más cortas, de los bordes hacia dentro. Tope: de la línea de plegado al borde del ala que apoya en el tope, sobre la pieza plana.	Die Reihenfolge ist ein Vorschlag: kürzeste Schenkel zuerst, von den Rändern nach innen. Anschlag: von der Biegelinie bis zur Kante des anliegenden Schenkels, am flachen Teil.	L’ordre est une suggestion : les ailes les plus courtes d’abord, des bords vers l’intérieur. Butée : de la ligne de pli au bord de l’aile en butée, sur la pièce à plat.	顺序仅供参考：先折最短的边，从边缘向内。挡料：在展开件上从折弯线到靠挡料一侧边缘的距离。
+Watch: %1.	Atención: %1.	Achtung: %1.	Attention : %1.	注意：%1。
+Nestalis · bending sheet	Nestalis · hoja de plegado	Nestalis · Biegeblatt	Nestalis · fiche de pliage	Nestalis · 折弯单
+The press brake the bent parts go to: the bending checks (F8), the part details, the bent part wizard and the bending sheet use it.	La plegadora a la que van las piezas plegadas: la usan la revisión de pliegues (F8), los detalles de la pieza, el asistente de pieza plegada y la hoja de plegado.	Die Abkantpresse für die Biegeteile: die Biegeprüfung (F8), die Teiledetails, der Biegeteil-Assistent und das Biegeblatt verwenden sie.	La presse plieuse des pièces pliées : la vérification des plis (F8), les détails de la pièce, l’assistant de pièce pliée et la fiche de pliage l’utilisent.	折弯件所用的折弯机：折弯检查 (F8)、零件详情、折弯件向导和折弯单都会使用它。
+Auto	Auto	Auto	Auto	自动
+Width of the V die's opening; Auto: 6 times the thickness up to 3 mm, 8 times up to 10 mm, 10 times above	Ancho de la abertura de la matriz en V; Auto: 6 veces el espesor hasta 3 mm, 8 veces hasta 10 mm, 10 veces por encima	Öffnungsweite der V-Matrize; Auto: 6-fache Dicke bis 3 mm, 8-fache bis 10 mm, darüber 10-fache	Largeur d’ouverture de la matrice en V ; Auto : 6 fois l’épaisseur jusqu’à 3 mm, 8 fois jusqu’à 10 mm, 10 fois au-delà	V 形下模开口宽度；自动：3 mm 以下为板厚 6 倍，10 mm 以下 8 倍，以上 10 倍
+Any	Sin límite	Beliebig	Sans limite	不限
+The longest bend it takes: the length of its tools	El pliegue más largo que admite: el largo de sus herramientas	Die längste Biegung, die sie aufnimmt: die Länge ihrer Werkzeuge	Le pli le plus long qu’elle accepte : la longueur de ses outils	可折弯的最大长度：模具长度
+The most force it presses with	La fuerza máxima con la que prensa	Die größte Kraft, mit der sie presst	La force maximale avec laquelle elle presse	最大压力
+The material's tensile strength (Rm): the force grows with it	La resistencia a tracción del material (Rm): la fuerza crece con ella	Die Zugfestigkeit des Werkstoffs (Rm): die Kraft wächst mit ihr	La résistance à la traction du matériau (Rm) : la force croît avec elle	材料抗拉强度 (Rm)：压力随之增大
+Inside radius of the bends; air bending leaves about a sixth of the V	Radio interior de los pliegues; el plegado al aire deja más o menos la sexta parte de la V	Innenradius der Biegungen; Luftbiegen ergibt etwa ein Sechstel des V	Rayon intérieur des plis ; le pliage en l’air laisse environ un sixième du V	折弯内半径；自由折弯约为 V 的六分之一
+From the V	Según la V	Aus dem V	D’après le V	按 V 计算
+Sets the radius air bending leaves over the V: V / 6	Pone el radio que deja el plegado al aire sobre esa V: V / 6	Setzt den Radius, den Luftbiegen über dem V ergibt: V / 6	Règle le rayon que laisse le pliage en l’air sur ce V : V / 6	设为该 V 下自由折弯的半径：V / 6
+Where the bend neither stretches nor shrinks, as a share of the thickness from the inside	Dónde el pliegue ni se estira ni se encoge, como fracción del espesor desde el interior	Wo sich die Biegung weder dehnt noch staucht, als Anteil der Dicke von innen	Là où le pli ne s’étire ni ne se comprime, en fraction de l’épaisseur depuis l’intérieur	折弯既不拉伸也不压缩的位置，以从内侧起的板厚比例表示
+Check each bend's length and force against it	Comprobar con ella el largo y la fuerza de cada pliegue	Länge und Kraft jeder Biegung damit prüfen	Vérifier la longueur et la force de chaque pli avec elle	据此检查每道折弯的长度和压力
+V opening	Abertura de la V	V-Öffnung	Ouverture du V	V 开口
+Longest bend	Pliegue más largo	Längste Biegung	Pli le plus long	最长折弯
+For the job's %1 mm sheet:	Para la chapa de %1 mm del trabajo:	Für das %1-mm-Blech des Auftrags:	Pour la tôle de %1 mm du travail :	对于本任务 %1 mm 板材：
+V of %1 mm · radius about %2 mm · flanges of at least %3 mm · %4 t a metre of bend	V de %1 mm · radio de unos %2 mm · alas de al menos %3 mm · %4 t por metro de pliegue	V von %1 mm · Radius etwa %2 mm · Schenkel mindestens %3 mm · %4 t je Meter Biegung	V de %1 mm · rayon d’environ %2 mm · ailes d’au moins %3 mm · %4 t par mètre de pli	V %1 mm · 半径约 %2 mm · 边至少 %3 mm · 每米折弯 %4 t
+At %1 t it bends up to %2 mm in one stroke	Con %1 t pliega hasta %2 mm de una vez	Mit %1 t biegt sie bis %2 mm in einem Hub	À %1 t elle plie jusqu’à %2 mm en une fois	以 %1 t 可一次折弯最长 %2 mm
+A V of 6 to 12 times the thickness is usual: this one may mark or crack the sheet, or need much more force	Lo habitual es una V de 6 a 12 veces el espesor: esta puede marcar o agrietar la chapa, o pedir mucha más fuerza	Üblich ist ein V von 6- bis 12-facher Dicke: dieses kann das Blech markieren oder reißen lassen oder viel mehr Kraft brauchen	Un V de 6 à 12 fois l’épaisseur est habituel : celui-ci peut marquer ou fissurer la tôle, ou demander beaucoup plus de force	通常 V 为板厚的 6 到 12 倍：此值可能压伤或开裂板材，或需要更大的压力
+A bend of %1 mm is longer than the press brake (Cut › Press brake).	Un pliegue de %1 mm es más largo que la plegadora (Corte › Plegadora).	Eine Biegung von %1 mm ist länger als die Abkantpresse (Schneiden › Abkantpresse).	Un pli de %1 mm est plus long que la presse plieuse (Coupe › Presse plieuse).	%1 mm 的折弯超过折弯机长度（切割 › 折弯机）。
+A bend needs %1 t, more than the press brake has (Cut › Press brake). A wider V needs less.	Un pliegue necesita %1 t, más de lo que tiene la plegadora (Corte › Plegadora). Una V más ancha pide menos.	Eine Biegung braucht %1 t, mehr als die Abkantpresse hat (Schneiden › Abkantpresse). Ein breiteres V braucht weniger.	Un pli demande %1 t, plus que n’en a la presse plieuse (Coupe › Presse plieuse). Un V plus large en demande moins.	一道折弯需要 %1 t，超过折弯机能力（切割 › 折弯机）。更宽的 V 需要的压力更小。
+bend too long	pliegue demasiado largo	Biegung zu lang	pli trop long	折弯过长
+bend too heavy	pliegue demasiado pesado	Biegung zu schwer	pli trop lourd	折弯压力过大
+%1 t at most · longest bend %2 mm	%1 t como máximo · pliegue más largo %2 mm	höchstens %1 t · längste Biegung %2 mm	%1 t au plus · pli le plus long %2 mm	最大 %1 t · 最长折弯 %2 mm
+Force of the heaviest bend over a V of %1 mm (Cut › Press brake)	Fuerza del pliegue más pesado sobre una V de %1 mm (Corte › Plegadora)	Kraft der schwersten Biegung über einem V von %1 mm (Schneiden › Abkantpresse)	Force du pli le plus lourd sur un V de %1 mm (Coupe › Presse plieuse)	在 %1 mm V 上最重折弯所需压力（切割 › 折弯机）
+%1 t a bend	%1 t por pliegue	%1 t je Biegung	%1 t par pli	每道折弯 %1 t
+&Bending sheet (PDF)…	Hoja de &plegado (PDF)…	&Biegeblatt (PDF)…	Fiche de &pliage (PDF)…	折弯单 (PDF)(&B)…
+No part has bend lines with an angle	Ninguna pieza tiene líneas de plegado con ángulo	Kein Teil hat Biegelinien mit Winkel	Aucune pièce n’a de ligne de pli avec un angle	没有零件含带角度的折弯线
+bending_sheet	hoja_plegado	Biegeblatt	fiche_pliage	折弯单
+_bending	_plegado	_Biegen	_pliage	_折弯
+Bending sheet saved in %1	Hoja de plegado guardada en %1	Biegeblatt gespeichert in %1	Fiche de pliage enregistrée dans %1	折弯单已保存到 %1
+Press brake…	Plegadora…	Abkantpresse…	Presse plieuse…	折弯机…
+Press brake saved	Plegadora guardada	Abkantpresse gespeichert	Presse plieuse enregistrée	折弯机已保存
+Steel S235	Acero S235	Stahl S235	Acier S235	钢 S235
+Steel S355	Acero S355	Stahl S355	Acier S355	钢 S355
+Galvanised steel DX51D	Acero galvanizado DX51D	Verzinkter Stahl DX51D	Acier galvanisé DX51D	镀锌钢 DX51D
+Stainless steel 304	Inoxidable 304	Edelstahl 304	Inox 304	不锈钢 304
+Aluminium 5754	Aluminio 5754	Aluminium 5754	Aluminium 5754	铝 5754
+Aluminium 1050	Aluminio 1050	Aluminium 1050	Aluminium 1050	铝 1050
+The press brake: V die, longest bend, force, material, inside radius and K factor	La plegadora: matriz en V, pliegue más largo, fuerza, material, radio interior y factor K	Die Abkantpresse: V-Matrize, längste Biegung, Kraft, Werkstoff, Innenradius und K-Faktor	La presse plieuse : matrice en V, pli le plus long, force, matériau, rayon intérieur et facteur K	折弯机：V 形下模、最长折弯、压力、材料、内半径和 K 因子
+PDF for the press brake: each part that bends with its bends numbered in order, angle, flanges, backgauge, length and force, and the part folded in 3D	PDF para la plegadora: cada pieza que se pliega con sus pliegues numerados por orden, ángulo, alas, tope, largo y fuerza, y la pieza plegada en 3D	PDF für die Abkantpresse: jedes Biegeteil mit nummerierten Biegungen in Reihenfolge, Winkel, Schenkeln, Anschlag, Länge und Kraft, und das Teil gebogen in 3D	PDF pour la presse plieuse : chaque pièce pliée avec ses plis numérotés dans l’ordre, angle, ailes, butée, longueur et force, et la pièce pliée en 3D	折弯机用 PDF：每个折弯件按顺序编号的折弯、角度、边长、挡料、长度和压力，以及 3D 折弯图

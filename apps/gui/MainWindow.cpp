@@ -29,6 +29,8 @@
 #include "SheetCompare.hpp"
 #include "SheetZones.hpp"
 #include "BentPart.hpp"
+#include "BendSheet.hpp"
+#include "PressBrake.hpp"
 #include "PartInfo.hpp"
 #include "PartCheckDialog.hpp"
 #include "ShieldDialog.hpp"
@@ -1614,6 +1616,22 @@ void MainWindow::buildMenus ()
       }
    });
    workshopAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+T")));
+   bendSheetAction_ = file->addAction (T ("&Bending sheet (PDF)…"), this, [this] {
+      if (std::none_of (parts_.begin (), parts_.end (), [] (const Part &p) { return !nestalis::foldingLines (p).empty (); })) {
+         statusBar ()->showMessage (T ("No part has bend lines with an angle"), 5000);
+         return;
+      }
+      const QString base = projectPath_.isEmpty () ? T ("bending_sheet") : QFileInfo (projectPath_).completeBaseName () + T ("_bending");
+      const QString path = QFileDialog::getSaveFileName (this, T ("Bending sheet"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      if (path.isEmpty ()) {
+         return;
+      }
+      if (exportBendSheet (path)) {
+         statusBar ()->showMessage (T ("Bending sheet saved in %1").arg (path), 6000);
+      } else {
+         QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+      }
+   });
    csvAction_ = file->addAction (T ("Part list and costs (&CSV, Excel)…"), this, [this] {
       if (layout_.items ().empty ()) {
          statusBar ()->showMessage (T ("There are no parts on the sheet"), 4000);
@@ -1869,6 +1887,13 @@ void MainWindow::buildMenus ()
    simAction_ = viewMenu->addAction (T ("&Simulate the cut"), this, [this] { simBar_->isVisible () ? stopSimulation () : startSimulation (); });
    simAction_->setShortcut (QKeySequence (Qt::Key_F6));
    machineAction_ = viewMenu->addAction (T ("Cutting machine…"), this, &MainWindow::onMachineSettings);
+   pressAction_ = viewMenu->addAction (T ("Press brake…"), this, [this] {
+      PressBrakeDialog dialog (Quoting::loadSettings ().material.thickness, this);
+      if (dialog.exec () == QDialog::Accepted) {
+         updatePartFlags ();
+         statusBar ()->showMessage (T ("Press brake saved"), 4000);
+      }
+   });
    viewMenu->addSeparator ();
    paletteAction_ = viewMenu->addAction (T ("&Find a command…"), this, &MainWindow::showCommandPalette);
    paletteAction_->setShortcuts ({QKeySequence (QStringLiteral ("Ctrl+K")), QKeySequence (QStringLiteral ("Ctrl+Shift+P"))});
@@ -1901,6 +1926,9 @@ void MainWindow::buildMenus ()
       {gcodeAction_, "code", "G-code…", "Cutting program for the machine"},
       {csvAction_, "doc", "CSV", "The part list with sizes, weight and costs, to open in Excel"},
       {labelsPdfAction_, "barcode", "Labels", "Adhesive labels with a barcode to identify each cut part"},
+      {bendSheetAction_, "bend", "Bending sheet", "PDF for the press brake: each part that bends with its bends numbered in order, angle, "
+                                            "flanges, backgauge, length and force, and the part folded in 3D"},
+      {pressAction_, "machine", "Press brake…", "The press brake: V die, longest bend, force, material, inside radius and K factor"},
       {workshopAction_, "workshop", "Shop", "PDF for the operator: each sheet drawn with the numbered parts, pierces, remnant and "
                                               "check boxes"},
       {quoteAction_, "doc", "Quote", "Material and machine cost, price per part and PDF for the customer"},
@@ -1971,6 +1999,7 @@ Ribbon *MainWindow::buildRibbon ()
    exportMenu->addAction (gcodeAction_);
    exportMenu->addAction (quoteAction_);
    exportMenu->addAction (workshopAction_);
+   exportMenu->addAction (bendSheetAction_);
    exportMenu->addAction (labelsPdfAction_);
    exportMenu->addAction (csvAction_);
    exportMenu->addSeparator ();
@@ -2010,6 +2039,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->addLarge (quoteAction_);
    r->addLarge (workshopAction_);
    r->addSmall ({labelsPdfAction_, csvAction_, logAction_});
+   r->addSmall ({bendSheetAction_, pressAction_});
 
    r->addStretch ();
    r->beginGroup (T ("Help"));
@@ -2744,9 +2774,10 @@ PartInfoInput MainWindow::partInfoInput (int row) const
    in.margin = toInternal (margin_->value ());
    in.rotations = allowedRotations ();
    in.sheetName = T ("%1 × %2 mm").arg (mm (sheetWidth_->value ()), mm (sheetHeight_->value ()));
-   const QSettings settings;
-   in.innerRadius = settings.value (QStringLiteral ("part3d/radius"), -1.0).toDouble ();
-   in.kFactor = settings.value (QStringLiteral ("part3d/k"), 0.33).toDouble ();
+   const PressBrakeSettings pressBrake = PressBrakeSettings::load ();
+   in.innerRadius = pressBrake.innerRadius;
+   in.kFactor = pressBrake.kFactor;
+   in.press = pressBrake.press;
    in.pricePerBend = Quoting::loadSettings ().pricePerBend;
    return in;
 }
@@ -2793,9 +2824,9 @@ std::vector<PartCheckRow> MainWindow::partCheckRows () const
    const std::vector<double> jobTurns = allowedRotations ();
    const double margin = margin_->value ();
    // The press brake's, as in the part editor's 3D view.
-   const QSettings settings;
-   const double bendRadius = settings.value (QStringLiteral ("part3d/radius"), -1.0).toDouble ();
-   const double bendK = settings.value (QStringLiteral ("part3d/k"), 0.33).toDouble ();
+   const PressBrakeSettings pressBrake = PressBrakeSettings::load ();
+   const double bendRadius = pressBrake.innerRadius;
+   const double bendK = pressBrake.kFactor;
    for (size_t i = 0; i < parts_.size (); ++i) {
       PartCheckRow r;
       r.part = parts_[i];
@@ -2804,6 +2835,8 @@ std::vector<PartCheckRow> MainWindow::partCheckRows () const
       r.params.kerf = cut.kerf;
       r.params.innerRadius = bendRadius;
       r.params.kFactor = bendK;
+      r.params.press = pressBrake.press;
+      r.params.usePress = pressBrake.check;
       r.params.sheetWidth = std::max (0.0, sheetWidth_->value () - 2.0 * margin);
       r.params.sheetHeight = std::max (0.0, sheetHeight_->value () - 2.0 * margin);
       // The turns it may take: the job's, within its own rule (or as drawn).
@@ -2843,7 +2876,8 @@ int MainWindow::partCheckSeverity (const Part &part, const PartCheckRow &row) co
       mix (std::hash<double> {} (a));
    }
    for (double v : {row.params.thickness, row.params.kerf, row.params.sheetWidth, row.params.sheetHeight, row.params.innerRadius,
-                    row.params.kFactor}) {
+                    row.params.kFactor, row.params.usePress ? 1.0 : 0.0, row.params.press.vOpening, row.params.press.length,
+                    row.params.press.maxForce, row.params.press.tensile}) {
       mix (std::hash<double> {} (v));
    }
    for (double a : row.params.rotations) {
@@ -5310,7 +5344,7 @@ void MainWindow::arrangeMenus ()
    QMenu *exports = file->addMenu (Theme::icon (QStringLiteral ("export")), T ("E&xport"));
    add (exports, {exportAction_, dxfAction_, gcodeAction_, nullptr, saveAction_});
    QMenu *docs = file->addMenu (Theme::icon (QStringLiteral ("doc")), T ("&Documents"));
-   add (docs, {quoteAction_, workshopAction_, labelsPdfAction_, csvAction_});
+   add (docs, {quoteAction_, workshopAction_, bendSheetAction_, labelsPdfAction_, csvAction_});
    add (file, {nullptr, quitAction_});
 
    QMenu *edit = bar->addMenu (T ("&Edit"));
@@ -5429,7 +5463,7 @@ void MainWindow::arrangeMenus ()
          break;
       }
    }
-   add (cut, {heatAction_, nullptr, sendAction_, machineAction_, compareAction_, postAction_, viewerAction_, connectAction_});
+   add (cut, {heatAction_, nullptr, sendAction_, machineAction_, pressAction_, compareAction_, postAction_, viewerAction_, connectAction_});
    // The cutting order, also as a menu: kept in step with the list in the Cut block.
    QMenu *order = cut->addMenu (T ("Cutting &order"));
    auto *orders = new QActionGroup (order);
@@ -5660,6 +5694,22 @@ bool MainWindow::exportWorkSheet (const QString &path)
       }
    }
    return WorkSheet::writePdf (path, in);
+}
+
+bool MainWindow::exportBendSheet (const QString &path)
+{
+   BendSheet::Input in;
+   const QuoteSettings quote = Quoting::loadSettings ();
+   for (const Part &p : parts_) {
+      in.parts.push_back ({p, std::max (1, p.copies)});
+   }
+   in.job = jobInfo_.name.isEmpty () && projectPath_.isEmpty () && !quote.job.isEmpty () ? quote.job : jobName ();
+   in.material = T ("%1 · %2 mm").arg (quote.material.name, QLocale ().toString (quote.material.thickness, 'f', 1));
+   in.thickness = quote.material.thickness;
+   in.press = PressBrakeSettings::load ();
+   in.order = jobInfo_.order;
+   in.customer = jobInfo_.customer;
+   return BendSheet::writePdf (path, in);
 }
 
 bool MainWindow::exportLabels (const QString &path, bool perPiece)

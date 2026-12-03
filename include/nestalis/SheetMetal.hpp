@@ -72,13 +72,52 @@ NESTALIS_API FlatPattern developProfile (const Profile &profile, const BendSetti
 NESTALIS_API FlatPattern developTray (double length, double width, double height, double relief, bool outside,
                                       const BendSettings &s, const std::string &name = "Tray");
 
+/**
+ * @brief The press brake: its V die, how long a bend it takes, how much force it has, and how
+ *        strong the material is. Air bending over a V of width V leaves an inside radius of about
+ *        V / 6 and needs flanges of at least about 0.7 · V; the force is 1.42 · Rm · t² · L / V.
+ */
+struct NESTALIS_API PressBrake {
+   double vOpening {0.0}; ///< mm; 0: the usual for the thickness (see vFor)
+   double length {3000.0}; ///< mm, the longest bend it takes (0: any)
+   double maxForce {100.0}; ///< tonnes (0: any)
+   double tensile {420.0}; ///< MPa, the material's tensile strength (S235 steel about 420, stainless 600, aluminium 200)
+
+   /// The V used for a sheet @p thickness thick: the one set, or 6 t up to 3 mm, 8 t up to 10, 10 t above.
+   double vFor (double thickness) const;
+};
+
+/// Tonnes to air-bend @p length mm of a sheet @p thickness thick over a V of @p v mm.
+NESTALIS_API double bendForce (double length, double thickness, double v, double tensile);
+/// Inside radius air bending leaves over a V of @p v mm: about V / 6.
+NESTALIS_API double airBendRadius (double v);
+/// Shortest flange a V of @p v mm bends: about 0.7 · V.
+NESTALIS_API double minFlangeFor (double v);
+
+/// One bend at the press brake (see bendSteps).
+struct NESTALIS_API BendStep {
+   int line {-1}; ///< index into Part::marks
+   int order {0}; ///< 1, 2, ...: the order suggested (shortest flanges first, from the edges in)
+   double angle {0.0}; ///< degrees, + up, − down
+   double length {0.0}; ///< mm of material along the line: how long the bend is
+   double force {0.0}; ///< tonnes
+   double flange {0.0}; ///< mm, the shorter flange (to the outside), against the backgauge
+   double otherFlange {0.0}; ///< mm, the other one
+   double backgauge {0.0}; ///< mm on the flat part, from the bend line to the edge of the shorter flange
+};
+
+/// The bends of @p part in the order suggested, each with its length, force and flanges.
+NESTALIS_API std::vector<BendStep> bendSteps (const Part &part, const BendSettings &s, const PressBrake &press);
+
 /// What the press brake will find hard in a part (see bendIssues).
 struct NESTALIS_API BendIssue {
    enum Kind {
       HoleNearBend, ///< a hole closer to a bend line than it may: it will be pulled out of shape
       ShortFlange, ///< a flange shorter than the die can bend
       BendThroughHole, ///< a bend line across a hole or a notch
-      BendsCross ///< two bend lines cross on the part: it cannot be bent like that
+      BendsCross, ///< two bend lines cross on the part: it cannot be bent like that
+      TooLong, ///< a bend longer than the press brake (size: its length, limit: the press brake's)
+      TooHeavy ///< a bend that needs more force than the press brake has (tonnes)
    };
    Kind kind {HoleNearBend};
    int line {-1}; ///< the bend line (index into Part::marks)
@@ -95,6 +134,8 @@ struct NESTALIS_API BendCheckParams {
    double minFlange {0.0};
    /// Closest a hole may be to a bend line, mm; 0: twice the thickness plus the inside radius.
    double holeDistance {0.0};
+   /// The press brake, to check each bend's length and force against (not checked when null).
+   const PressBrake *press {nullptr};
 };
 
 /**

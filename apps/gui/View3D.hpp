@@ -39,6 +39,8 @@ public:
 
    /// The picture at @p size (for checks and thumbnails), as on screen.
    QImage render (const QSize &size) const;
+   /// For print: a white background whatever the theme.
+   void setPaper (bool on) { paper_ = on; update (); }
 
    /// What the cursor is over: the point of the part (drawing X, Y and Z), if any.
    std::optional<nestalis::Point3> hovered () const { return hovered_; }
@@ -77,6 +79,7 @@ private:
    QPointF pan_;
    nestalis::Point3 centre_;
    bool fitted_ {false};
+   bool paper_ {false};
    bool touched_ {false}; ///< turned, moved or zoomed by hand since the last fit
    // Picking: the last frame's depth, at screen resolution.
    mutable std::vector<float> depth_;

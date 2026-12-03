@@ -1,5 +1,6 @@
 #include "BentPart.hpp"
 #include "DecimalSpinBox.hpp"
+#include "PressBrake.hpp"
 #include "I18n.hpp"
 #include "Theme.hpp"
 #include "View3D.hpp"
@@ -743,16 +744,36 @@ void BentPartDialog::update3D ()
          const Box3 b = solid.mesh.bounds ();
          text += QStringLiteral ("  ·  ") + T ("folded %1 × %2 × %3 mm").arg (num (b.size ().x), num (b.size ().y), num (b.size ().z));
       }
+      const PressBrakeSettings press = PressBrakeSettings::load ();
+      double force = 0.0;
+      for (const BendStep &st : bendSteps (pattern_.part, bs, press.press)) {
+         force = std::max (force, st.force);
+      }
+      if (force > 0.0) {
+         text += QStringLiteral ("  ·  ") + T ("%1 t a bend").arg (num (force, 1));
+      }
       text = text.toHtmlEscaped ();
       // What the press brake will find hard.
       BendCheckParams check;
       check.bend = bs;
+      check.press = press.check ? &press.press : nullptr;
       for (const BendIssue &issue : bendIssues (pattern_.part, check)) {
          if (issue.kind == BendIssue::ShortFlange) {
             text += QStringLiteral ("<br><span style='color:%1'>%2</span>")
                        .arg (c.warning.name (), T ("A flange of %1 mm is shorter than the %2 mm the die needs: it may slip into the V")
                                                     .arg (num (issue.size), num (issue.limit))
                                                     .toHtmlEscaped ());
+            break;
+         }
+      }
+      for (const BendIssue &issue : bendIssues (pattern_.part, check)) {
+         if (issue.kind == BendIssue::TooLong || issue.kind == BendIssue::TooHeavy) {
+            text += QStringLiteral ("<br><span style='color:%1'>%2</span>")
+                       .arg (c.danger.name (), (issue.kind == BendIssue::TooLong
+                                                      ? T ("A bend of %1 mm is longer than the press brake (Cut › Press brake).").arg (num (issue.size, 0))
+                                                      : T ("A bend needs %1 t, more than the press brake has (Cut › Press brake). A wider V needs less.")
+                                                              .arg (num (issue.size, 1)))
+                                                     .toHtmlEscaped ());
             break;
          }
       }

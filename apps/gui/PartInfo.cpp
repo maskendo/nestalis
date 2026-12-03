@@ -174,6 +174,15 @@ private:
 
 Solid3D PartInfoDialog::folded (const PartInfoInput &in)
 {
+   BendSettings b;
+   b.thickness = in.material.thickness;
+   b.innerRadius = in.innerRadius;
+   b.kFactor = in.kFactor;
+   return folded (in.part, b);
+}
+
+Solid3D PartInfoDialog::folded (const Part &part, const BendSettings &bend)
+{
    // As the part editor's 3D view: the model has Y up, the part's Y goes down on the screen.
    Polygon shape;
    auto flip = [] (const Ring &r) {
@@ -183,19 +192,19 @@ Solid3D PartInfoDialog::folded (const PartInfoInput &in)
       }
       return out;
    };
-   shape.outer = flip (in.part.shape.outer);
-   for (const Ring &h : in.part.shape.holes) {
+   shape.outer = flip (part.shape.outer);
+   for (const Ring &h : part.shape.holes) {
       shape.holes.push_back (flip (h));
    }
    std::vector<BendLine> lines;
-   for (size_t i : foldingLines (in.part)) {
-      const Ring &m = in.part.marks[i];
-      lines.push_back ({m.front ().x / kScale, -m.front ().y / kScale, m.back ().x / kScale, -m.back ().y / kScale, in.part.bendAngle (i)});
+   for (size_t i : foldingLines (part)) {
+      const Ring &m = part.marks[i];
+      lines.push_back ({m.front ().x / kScale, -m.front ().y / kScale, m.back ().x / kScale, -m.back ().y / kScale, part.bendAngle (i)});
    }
    FoldSettings fs;
-   fs.thickness = in.material.thickness;
-   fs.innerRadius = in.innerRadius;
-   fs.kFactor = in.kFactor;
+   fs.thickness = bend.thickness;
+   fs.innerRadius = bend.innerRadius;
+   fs.kFactor = bend.kFactor;
    return Model3D::fold (shape, lines, fs);
 }
 
@@ -219,6 +228,14 @@ PartFigures PartInfoDialog::figures (const PartInfoInput &in)
    f.bends = static_cast<int> (foldingLines (in.part).size ());
    f.bendingCost = f.bends * in.pricePerBend;
    if (f.bends > 0) {
+      BendSettings b;
+      b.thickness = in.material.thickness;
+      b.innerRadius = in.innerRadius;
+      b.kFactor = in.kFactor;
+      for (const BendStep &st : bendSteps (in.part, b, in.press)) {
+         f.bendForce = std::max (f.bendForce, st.force);
+         f.longestBend = std::max (f.longestBend, st.length);
+      }
       const Solid3D solid = folded (in);
       if (!solid.mesh.empty ()) {
          const Box3 b = solid.mesh.bounds ();
@@ -323,6 +340,10 @@ PartInfoDialog::PartInfoDialog (PartInfoInput input, QWidget *parent) : QDialog 
       if (f.folded[0] > 0.0) {
          add (T ("Folded"), T ("%1 × %2 × %3 mm").arg (num (f.folded[0], 1), num (f.folded[1], 1), num (f.folded[2], 1)),
               T ("Its size once bent, with a %1 mm inside radius").arg (num (in_.innerRadius >= 0.0 ? in_.innerRadius : in_.material.thickness, 1)));
+      }
+      if (f.bendForce > 0.0) {
+         add (T ("Press brake"), T ("%1 t at most · longest bend %2 mm").arg (num (f.bendForce, 1), num (f.longestBend, 0)),
+              T ("Force of the heaviest bend over a V of %1 mm (Cut › Press brake)").arg (num (in_.press.vFor (in_.material.thickness), 1)));
       }
       if (f.bendingCost > 0.0) {
          add (T ("Bending"), num (f.bendingCost, 2) + T (" €"), T ("%1 € a bend (as in the quote)").arg (num (in_.pricePerBend, 2)));

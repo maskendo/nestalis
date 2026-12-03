@@ -5,6 +5,7 @@
 #include "nestalis/Model3D.hpp"
 #include "nestalis/Part.hpp"
 #include "nestalis/Polygon.hpp"
+#include "nestalis/SheetMetal.hpp"
 #include "nestalis/io/SvgParser.hpp"
 
 #include <QColor>
@@ -29,6 +30,7 @@ struct PartInfoInput {
    double innerRadius {-1.0}; ///< the press brake's (below 0: the thickness), for the bends
    double kFactor {0.33};
    double pricePerBend {0.0}; ///< the quote's
+   nestalis::PressBrake press; ///< for the force of the bends
 };
 
 /// The figures of one part, as worked out for the card.
@@ -44,6 +46,8 @@ struct PartFigures {
    int bends {0}; ///< bend lines that fold
    double folded[3] {0.0, 0.0, 0.0}; ///< mm, its size folded (X, Y, Z), when it bends
    double bendingCost {0.0};
+   double bendForce {0.0}; ///< tonnes, of the heaviest bend
+   double longestBend {0.0}; ///< mm
 };
 
 /**
@@ -62,6 +66,7 @@ public:
    static PartFigures figures (const PartInfoInput &input);
    /// The part folded along its bend lines (Y up, as the 3D view takes it).
    static nestalis::Solid3D folded (const PartInfoInput &input);
+   static nestalis::Solid3D folded (const nestalis::Part &part, const nestalis::BendSettings &bend);
 
    /// Fills one sheet with copies; returns how many fit (also shown). Called by the button.
    int computePerSheet ();

@@ -33,6 +33,8 @@
 #include "PartEditor.hpp"
 #include "View3D.hpp"
 #include "BentPart.hpp"
+#include "BendSheet.hpp"
+#include "PressBrake.hpp"
 #include <QRadioButton>
 #include "PartCanvas.hpp"
 #include "PartGeometry.hpp"
@@ -2184,6 +2186,56 @@ static void bentPart (MainWindow &w)
    }
 }
 
+static void pressBrake (MainWindow &w)
+{
+   // The press brake's settings and what they give for 2 mm.
+   const PressBrakeSettings keep = PressBrakeSettings::load ();
+   {
+      PressBrakeDialog dlg (2.0, &w);
+      PressBrakeSettings s = keep;
+      s.press.vOpening = 0.0;
+      s.press.length = 3000.0;
+      s.press.maxForce = 100.0;
+      s.press.tensile = 420.0;
+      dlg.setSettings (s);
+      dlg.resize (560, 420);
+      dlg.show ();
+      pump (100);
+      auto *figures = dlg.findChild<QLabel *> ("pressFigures");
+      std::printf ("press: %s\n", figures ? figures->text ().toUtf8 ().constData () : "(none)");
+      CHECK (figures && figures->text ().contains ("12"));
+      dlg.grab ().save ("ui_91_press_brake.png");
+   }
+   // A press brake too weak for the bracket (a 120 mm bend of 2 mm: about 2.4 t).
+   PressBrakeSettings weak = keep;
+   weak.press.vOpening = 0.0;
+   weak.press.maxForce = 2.0;
+   weak.press.length = 3000.0;
+   weak.press.tensile = 420.0;
+   weak.check = true;
+   weak.save ();
+   const std::vector<PartCheckRow> rows = w.partCheckRows ();
+   bool heavy = false;
+   for (const PartCheckRow &r : rows) {
+      for (const PartIssue &i : nestalis::checkPart (r.part, r.params)) {
+         heavy = heavy || (r.part.id == "bracket" && i.kind == PartIssue::BendTooHeavy);
+      }
+   }
+   CHECK (heavy);
+   // The bending sheet: a page a part that bends.
+   PressBrakeSettings normal = keep;
+   normal.press.maxForce = 100.0;
+   normal.save ();
+   BendSheet::Input in;
+   for (const auto &p : w.partList ()) in.parts.push_back ({p, 1});
+   const int pages = BendSheet::pages (in);
+   std::printf ("press: bending sheet of %d pages\n", pages);
+   CHECK (pages == 2);
+   CHECK (w.exportBendSheet ("bent_sheet.pdf"));
+   CHECK (QFileInfo ("bent_sheet.pdf").size () > 20000);
+   keep.save ();
+}
+
 static void part3D (MainWindow &w)
 {
    auto seg = [] (QPointF a, QPointF b) {
@@ -2983,6 +3035,7 @@ int main (int argc, char **argv)
       sheetZones (w);
       part3D (w);
       bentPart (w);
+      pressBrake (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -4172,6 +4225,7 @@ int main (int argc, char **argv)
    sheetZones (w);
    part3D (w);
    bentPart (w);
+   pressBrake (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

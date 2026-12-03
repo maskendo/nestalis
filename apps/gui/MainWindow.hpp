@@ -180,6 +180,8 @@ public:
    /// Writes the work sheet for the operator (A4 landscape PDF): job, machine, sheets, parts and
    /// one page per sheet with the drawing, the pierce points and a check list.
    bool exportWorkSheet (const QString &path);
+   /// The bending sheet of the parts that bend; false when none bends or it cannot be written.
+   bool exportBendSheet (const QString &path);
    /// Sticker labels with barcodes (A4, 3 x 8 of 70 x 37 mm): one per unit cut, or one per kind.
    bool exportLabels (const QString &path, bool perPiece);
    /// Writes the quote of the layout on screen as PDF, with the last material and margin used.
@@ -564,6 +566,8 @@ private:
    int partCheckSeverity (const nestalis::Part &part, const struct PartCheckRow &row) const;
    QPushButton *clearSheetsButton_ {nullptr};
    QAction *workshopAction_ {nullptr};
+   QAction *bendSheetAction_ {nullptr};
+   QAction *pressAction_ {nullptr};
    QAction *labelsPdfAction_ {nullptr};
    QAction *csvAction_ {nullptr};
    QTimer *autosaveTimer_ {nullptr};
