@@ -27,27 +27,10 @@ namespace
       double fold {0.0}; ///< on a bend layer: how it folds (Part::bendAngles), 0 for a marking one
    };
 
-   /// How a line on @p layer folds: 90 (up) on a bend layer, -90 if its name says down
-   /// (BEND_DOWN, PLIEGUE_ABAJO...), 0 on a marking layer.
+   /// How a line on @p layer folds (see layerBendAngle).
    double layerFold (const std::string &layer)
    {
-      std::string l;
-      for (unsigned char c : layer) {
-         l += static_cast<char> (std::tolower (c));
-      }
-      bool bend = false;
-      for (const char *w : {"bend", "fold", "pleg", "dobl", "bieg", "kant", "pliage", "\xe6\x8a\x98\xe5\xbc\xaf" /* 折弯 */}) {
-         bend = bend || l.find (w) != std::string::npos;
-      }
-      if (!bend) {
-         return 0.0;
-      }
-      for (const char *w : {"down", "abajo", "unten", "bas", "dn", "\xe4\xb8\x8b" /* 下 */}) {
-         if (l.find (w) != std::string::npos) {
-            return -90.0;
-         }
-      }
-      return 90.0;
+      return layerBendAngle (layer);
    }
 
    /// A layer for bend lines or marking, by its name (any language, any case).
@@ -57,7 +40,7 @@ namespace
       for (unsigned char c : layer) {
          l += static_cast<char> (std::tolower (c));
       }
-      for (const char *w : {"bend", "fold", "pleg", "dobl", "bieg", "kant", "pliage", "mark", "marcad", "marquag", "grab", "engrav", "grav",
+      for (const char *w : {"bend", "fold", "pleg", "plieg", "dobl", "bieg", "kant", "pliage", "mark", "marcad", "marquag", "grab", "engrav", "grav",
                             "scribe", "etch", "\xe6\x8a\x98\xe5\xbc\xaf" /* 折弯 */}) {
          if (l.find (w) != std::string::npos) {
             return true;
@@ -406,9 +389,13 @@ DxfImportResult DxfImport::fromEntities (const std::vector<DxfEntityPtr> &entiti
          }
          chains.push_back (std::move (ch));
       } else if (auto *t = dynamic_cast<const DxfText *> (e.get ())) {
-         labels.push_back ({{t->x, t->y}, t->text});
+         if (layerBendAngle (e->layer) == 0.0) { // a note on a bend line ("UP 90°") is not the part's name
+            labels.push_back ({{t->x, t->y}, t->text});
+         }
       } else if (auto *t = dynamic_cast<const DxfMText *> (e.get ())) {
-         labels.push_back ({{t->x, t->y}, t->text});
+         if (layerBendAngle (e->layer) == 0.0) {
+            labels.push_back ({{t->x, t->y}, t->text});
+         }
       } else if (dynamic_cast<const DxfInsert *> (e.get ())) {
          ++result.blocks;
       }
@@ -670,6 +657,82 @@ DxfImportResult DxfImport::fromEntities (const std::vector<DxfEntityPtr> &entiti
    return result;
 }
 
+// ---------------------------------------------------------------------------------- bend layers
+
+double layerBendAngle (const std::string &layer)
+{
+   std::string l;
+   for (unsigned char c : layer) {
+      l += static_cast<char> (std::tolower (c));
+   }
+   bool bend = false;
+   for (const char *w : {"bend", "fold", "pleg", "plieg", "dobl", "bieg", "kant", "pliage", "\xe6\x8a\x98\xe5\xbc\xaf" /* 折弯 */}) {
+      bend = bend || l.find (w) != std::string::npos;
+   }
+   if (!bend) {
+      return 0.0;
+   }
+   bool down = false, up = false;
+   for (const char *w : {"down", "abajo", "unten", "bas", "dn", "\xe4\xb8\x8b" /* 下 */}) {
+      down = down || l.find (w) != std::string::npos;
+   }
+   for (const char *w : {"up", "arriba", "oben", "haut", "\xe4\xb8\x8a" /* 上 */}) {
+      up = up || l.find (w) != std::string::npos;
+   }
+   // The angle, when the name gives it: BEND_UP_45, PLIEGUE_ABAJO_135, FOLD 30DEG... A bare number
+   // (BEND2) may be a count, so it is taken only with a direction or a unit after it.
+   double angle = 90.0;
+   auto digit = [&l] (size_t k) { return k < l.size () && std::isdigit (static_cast<unsigned char> (l[k])); };
+   for (size_t i = 0; i < l.size ();) {
+      if (!digit (i)) {
+         ++i;
+         continue;
+      }
+      std::string digits;
+      while (digit (i)) {
+         digits += l[i++];
+      }
+      if (i + 1 < l.size () && (l[i] == '.' || l[i] == ',') && digit (i + 1)) {
+         digits += '.';
+         ++i;
+         while (digit (i)) {
+            digits += l[i++];
+         }
+      }
+      size_t u = i;
+      while (u < l.size () && l[u] == ' ') {
+         ++u;
+      }
+      const std::string rest = l.substr (u, 4);
+      const bool unit = rest.rfind ("deg", 0) == 0 || rest.rfind ("grad", 0) == 0 || rest.rfind ("\xc2\xb0", 0) == 0
+                        || rest.rfind ("\xc2\xba", 0) == 0
+                        || (rest.rfind ("d", 0) == 0 && !(u + 1 < l.size () && std::isalpha (static_cast<unsigned char> (l[u + 1]))));
+      if (!(down || up || unit)) {
+         continue;
+      }
+      const double v = std::atof (digits.c_str ());
+      if (v > 0.0 && v < 180.0) {
+         angle = v;
+      }
+   }
+   return down ? -angle : angle;
+}
+
+std::string bendLayerName (double angle)
+{
+   if (angle == 0.0) {
+      return "MARK";
+   }
+   char buf[48];
+   const double a = std::round (std::fabs (angle) * 10.0) / 10.0;
+   if (a == std::floor (a)) {
+      std::snprintf (buf, sizeof buf, "BEND_%s_%.0f", angle > 0.0 ? "UP" : "DOWN", a);
+   } else {
+      std::snprintf (buf, sizeof buf, "BEND_%s_%.1f", angle > 0.0 ? "UP" : "DOWN", a);
+   }
+   return buf;
+}
+
 // ---------------------------------------------------------------------------------------- writer
 
 void DxfWriter::addLayer (const std::string &name, int color)
@@ -716,6 +779,137 @@ std::string DxfWriter::str () const
    out += "0\nENDTAB\n0\nENDSEC\n";
    out += "0\nSECTION\n2\nENTITIES\n" + entities_ + "0\nENDSEC\n0\nEOF\n";
    return out;
+}
+
+} // namespace nestalis
+
+// ------------------------------------------------------------------------------- flat patterns
+
+namespace nestalis
+{
+
+std::string flatPatternsDxf (const std::vector<Part> &parts, const FlatPatternDxfOptions &options)
+{
+   const double S = static_cast<double> (Config::SCALE);
+   DxfWriter dxf;
+   dxf.addLayer ("CUT", 7);
+   dxf.addLayer ("HOLES", 4);
+   if (options.names) {
+      dxf.addLayer ("NAMES", 3);
+   }
+   std::vector<std::string> layers;
+   for (const Part &p : parts) {
+      for (size_t i = 0; i < p.marks.size (); ++i) {
+         const std::string name = bendLayerName (p.bendAngle (i));
+         if (std::find (layers.begin (), layers.end (), name) == layers.end ()) {
+            layers.push_back (name);
+            dxf.addLayer (name, p.bendAngle (i) > 0.0 ? 1 : p.bendAngle (i) < 0.0 ? 5 : 2);
+         }
+      }
+   }
+   double ox = 0.0;
+   for (const Part &p : parts) {
+      if (p.shape.outer.size () < 3) {
+         continue;
+      }
+      const Box b = Geometry::boundingBox (p.shape.outer);
+      const double w = static_cast<double> (b.max_x - b.min_x) / S, h = static_cast<double> (b.max_y - b.min_y) / S;
+      // Y up, as in CAD: the part looks as on the screen.
+      auto at = [&] (const Point &q) {
+         return std::make_pair (ox + static_cast<double> (q.x - b.min_x) / S, static_cast<double> (b.max_y - q.y) / S);
+      };
+      auto pts = [&] (const Ring &r) {
+         std::vector<std::pair<double, double>> out;
+         for (size_t i = 0; i < r.size (); ++i) {
+            if (i + 1 == r.size () && r.size () > 1 && r[i] == r.front ()) {
+               break;
+            }
+            out.push_back (at (r[i]));
+         }
+         return out;
+      };
+      const auto outer = pts (p.shape.outer);
+      dxf.addPolyline ("CUT", outer);
+      std::vector<std::vector<std::pair<double, double>>> rings {outer};
+      for (const Ring &hole : p.shape.holes) {
+         rings.push_back (pts (hole));
+         dxf.addPolyline ("HOLES", rings.back ());
+      }
+      for (size_t i = 0; i < p.marks.size (); ++i) {
+         const Ring &m = p.marks[i];
+         if (m.size () < 2) {
+            continue;
+         }
+         const std::string layer = bendLayerName (p.bendAngle (i));
+         dxf.addPolyline (layer, pts (m), m.size () > 2 && m.front () == m.back ());
+         const double angle = p.bendAngle (i);
+         if (options.notes && angle != 0.0) {
+            const auto a = at (m.front ()), c = at (m.back ());
+            double rot = std::atan2 (c.second - a.second, c.first - a.first) * 180.0 / M_PI;
+            if (rot > 90.0) {
+               rot -= 180.0;
+            } else if (rot <= -90.0) {
+               rot += 180.0;
+            }
+            char text[64];
+            std::snprintf (text, sizeof text, "%s %g%%%%d", angle > 0.0 ? "UP" : "DOWN", std::round (std::fabs (angle) * 10.0) / 10.0);
+            const double th = std::clamp (0.03 * std::max (w, h), 2.0, 8.0);
+            const double r = rot * M_PI / 180.0;
+            // Just beside the line's middle, along it.
+            const double mx = (a.first + c.first) / 2.0 - std::sin (r) * th * 0.4, my = (a.second + c.second) / 2.0 + std::cos (r) * th * 0.4;
+            dxf.addText (layer, mx, my, th, text, rot);
+         }
+      }
+      if (options.names && !p.id.empty ()) {
+         // Where there is most room on the part: the point of a grid farthest from its edges.
+         auto inRing = [] (const std::vector<std::pair<double, double>> &r, double x, double y) {
+            bool in = false;
+            for (size_t i = 0, j = r.size () - 1; i < r.size (); j = i++) {
+               if (((r[i].second > y) != (r[j].second > y))
+                   && (x < (r[j].first - r[i].first) * (y - r[i].second) / (r[j].second - r[i].second) + r[i].first)) {
+                  in = !in;
+               }
+            }
+            return in;
+         };
+         double bestRoom = -1.0, bx = 0.0, by = 0.0;
+         for (int gx = 1; gx < 24; ++gx) {
+            for (int gy = 1; gy < 24; ++gy) {
+               const double x = ox + w * gx / 24.0, y = h * gy / 24.0;
+               bool material = inRing (outer, x, y);
+               for (size_t k = 1; k < rings.size () && material; ++k) {
+                  material = !inRing (rings[k], x, y);
+               }
+               if (!material) {
+                  continue;
+               }
+               double room = 1e300;
+               for (const auto &r : rings) {
+                  for (size_t i = 0, j = r.size () - 1; i < r.size (); j = i++) {
+                     const double ex = r[i].first - r[j].first, ey = r[i].second - r[j].second;
+                     const double len2 = ex * ex + ey * ey;
+                     const double t = len2 > 0.0 ? std::clamp (((x - r[j].first) * ex + (y - r[j].second) * ey) / len2, 0.0, 1.0) : 0.0;
+                     room = std::min (room, std::hypot (x - r[j].first - t * ex, y - r[j].second - t * ey));
+                  }
+               }
+               if (room > bestRoom) {
+                  bestRoom = room;
+                  bx = x;
+                  by = y;
+               }
+            }
+         }
+         if (bestRoom > 0.5) {
+            const std::string name = p.copies > 1 ? p.id + " x" + std::to_string (p.copies) : p.id;
+            const double len = static_cast<double> (std::max<size_t> (1, name.size ()));
+            const double th = std::clamp (std::min (bestRoom * 0.8, 1.6 * bestRoom / (0.6 * len)), 0.5, 20.0);
+            // The insertion point (its bottom left) stays on the part.
+            dxf.addText ("NAMES", bx - std::min (0.3 * th * len, 0.9 * bestRoom), by - std::min (0.5 * th, 0.9 * bestRoom), th, name);
+         }
+      }
+      ox += w + options.gap;
+   }
+   return dxf.str ();
 }
 
 } // namespace nestalis

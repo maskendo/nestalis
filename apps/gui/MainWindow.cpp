@@ -1595,6 +1595,27 @@ void MainWindow::buildMenus ()
    exportAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+E")));
    dxfAction_ = file->addAction (T ("Export result (&DXF)…"), this, &MainWindow::onExportDxf);
    dxfAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+E")));
+   flatDxfAction_ = file->addAction (T ("Export &flat patterns (DXF)…"), this, [this] {
+      if (parts_.empty ()) {
+         statusBar ()->showMessage (T ("There are no parts in the list"), 4000);
+         return;
+      }
+      QSettings settings;
+      const QString base = projectPath_.isEmpty () ? T ("flat_patterns") : QFileInfo (projectPath_).completeBaseName () + T ("_flat");
+      const QString folder = QFileInfo (settings.value (QStringLiteral ("export/lastFlatDxf")).toString ()).absolutePath ();
+      const QString path = QFileDialog::getSaveFileName (this, T ("Export flat patterns"),
+                                                         settings.contains (QStringLiteral ("export/lastFlatDxf")) ? folder + QLatin1Char ('/') + base + T (".dxf") : base + T (".dxf"),
+                                                         T ("DXF drawing (*.dxf)"));
+      if (path.isEmpty ()) {
+         return;
+      }
+      settings.setValue (QStringLiteral ("export/lastFlatDxf"), path);
+      if (exportFlatPatterns (path)) {
+         statusBar ()->showMessage (T ("Flat patterns saved in %1 (bend lines on BEND_UP_90, BEND_DOWN_45... layers)").arg (path), 8000);
+      } else {
+         QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+      }
+   });
    gcodeAction_ = file->addAction (T ("Export &cutting program (G-code)…"), this, &MainWindow::onExportGcode);
    gcodeAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+G")));
    quoteAction_ = file->addAction (T ("&Quote (PDF)…"), this, &MainWindow::onQuote);
@@ -1923,6 +1944,8 @@ void MainWindow::buildMenus ()
       {saveAsAction_, "save", "As…", "Saves the project under another name"},
       {exportAction_, "export", "SVG…", "Saves the sheets with the placed parts as SVG, in mm"},
       {dxfAction_, "export", "DXF…", "Saves the sheets as a DXF drawing for any CAD program"},
+      {flatDxfAction_, "export", "Flat patterns…", "The parts of the list, flat, in a DXF for any CAD or another shop: each with its name and copies, "
+                                                   "and its bend lines on layers that say their direction and angle (BEND_UP_90, BEND_DOWN_45)"},
       {gcodeAction_, "code", "G-code…", "Cutting program for the machine"},
       {csvAction_, "doc", "CSV", "The part list with sizes, weight and costs, to open in Excel"},
       {labelsPdfAction_, "barcode", "Labels", "Adhesive labels with a barcode to identify each cut part"},
@@ -1995,6 +2018,7 @@ Ribbon *MainWindow::buildRibbon ()
    auto *exportMenu = new QMenu (r);
    exportMenu->addAction (exportAction_);
    exportMenu->addAction (dxfAction_);
+   exportMenu->addAction (flatDxfAction_);
    exportMenu->addSeparator ();
    exportMenu->addAction (gcodeAction_);
    exportMenu->addAction (quoteAction_);
@@ -5342,7 +5366,7 @@ void MainWindow::arrangeMenus ()
    programSlot->setObjectName (QStringLiteral ("programSlot"));
    add (file, {nullptr, saveProjectAction_, saveAsAction_, nullptr});
    QMenu *exports = file->addMenu (Theme::icon (QStringLiteral ("export")), T ("E&xport"));
-   add (exports, {exportAction_, dxfAction_, gcodeAction_, nullptr, saveAction_});
+   add (exports, {exportAction_, dxfAction_, flatDxfAction_, gcodeAction_, nullptr, saveAction_});
    QMenu *docs = file->addMenu (Theme::icon (QStringLiteral ("doc")), T ("&Documents"));
    add (docs, {quoteAction_, workshopAction_, bendSheetAction_, labelsPdfAction_, csvAction_});
    add (file, {nullptr, quitAction_});
@@ -5694,6 +5718,19 @@ bool MainWindow::exportWorkSheet (const QString &path)
       }
    }
    return WorkSheet::writePdf (path, in);
+}
+
+bool MainWindow::exportFlatPatterns (const QString &path)
+{
+   if (parts_.empty ()) {
+      return false;
+   }
+   QFile file (path);
+   if (!file.open (QIODevice::WriteOnly | QIODevice::Truncate)) {
+      return false;
+   }
+   const std::string data = nestalis::flatPatternsDxf (parts_);
+   return file.write (data.data (), static_cast<qint64> (data.size ())) == static_cast<qint64> (data.size ());
 }
 
 bool MainWindow::exportBendSheet (const QString &path)
@@ -6343,8 +6380,18 @@ bool MainWindow::exportDxf (const QString &path)
    if (!remnants.empty ()) {
       dxf.addLayer ("REMNANT", 3);
    }
-   if (std::any_of (layout_.parts ().begin (), layout_.parts ().end (), [] (const Part &p) { return !p.marks.empty (); })) {
-      dxf.addLayer ("BEND", 1); // bend and marking lines: read back as such
+   // Bend lines on the layer of their angle (BEND_UP_90, BEND_DOWN_45), marking ones on MARK: read back as such.
+   {
+      std::vector<std::string> bendLayers;
+      for (const Part &p : layout_.parts ()) {
+         for (size_t k = 0; k < p.marks.size (); ++k) {
+            const std::string name = nestalis::bendLayerName (p.bendAngle (k));
+            if (std::find (bendLayers.begin (), bendLayers.end (), name) == bendLayers.end ()) {
+               bendLayers.push_back (name);
+               dxf.addLayer (name, p.bendAngle (k) > 0.0 ? 1 : p.bendAngle (k) < 0.0 ? 5 : 2);
+            }
+         }
+      }
    }
    // Sheets side by side along X; Y up, as in CAD.
    auto pts = [&] (const Ring &ring, double ox, i64 tx, i64 ty) {
@@ -6383,8 +6430,13 @@ bool MainWindow::exportDxf (const QString &path)
       for (const Ring &hole : shape.holes) {
          dxf.addPolyline ("HOLES", pts (hole, ox, it.tx, it.ty));
       }
-      for (const Ring &mk : layout_.marks (it.partIndex, it.rotationDeg)) {
-         dxf.addPolyline ("BEND", pts (mk, ox, it.tx, it.ty), mk.size () > 2 && mk.front () == mk.back ());
+      {
+         const Part &part = layout_.parts ()[static_cast<size_t> (it.partIndex)];
+         const std::vector<Ring> marks = layout_.marks (it.partIndex, it.rotationDeg);
+         for (size_t k = 0; k < marks.size (); ++k) {
+            const Ring &mk = marks[k];
+            dxf.addPolyline (nestalis::bendLayerName (part.bendAngle (k)), pts (mk, ox, it.tx, it.ty), mk.size () > 2 && mk.front () == mk.back ());
+         }
       }
       const auto key = std::make_pair (it.partIndex, std::lround (it.rotationDeg * 1000.0));
       auto found = spots.find (key);

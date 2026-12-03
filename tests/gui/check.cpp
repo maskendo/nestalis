@@ -35,6 +35,7 @@
 #include "BentPart.hpp"
 #include "BendSheet.hpp"
 #include "PressBrake.hpp"
+#include "nestalis/io/DxfImport.hpp"
 #include <QRadioButton>
 #include "PartCanvas.hpp"
 #include "PartGeometry.hpp"
@@ -2057,6 +2058,18 @@ static void bentPart (MainWindow &w)
       const nestalis::Part p = dlg.part ();
       CHECK (p.bendAngles.size () == 2 && p.bendAngles[0] == 90.0 && QString::fromStdString (p.id).startsWith (I18n::text ("Channel") + " 30×60×30"));
       dlg.grab ().save ("ui_84_bent_channel.png");
+      // Holes on the base: four of 10 mm, 25 mm from the ends; too many are refused.
+      dlg.setHoles (1, 10.0, 4, 25.0);
+      pump (100);
+      std::printf ("bent: %zu holes, %s\n", dlg.pattern ().part.shape.holes.size (), dlg.pattern ().problem.c_str ());
+      CHECK (dlg.pattern ().problem.empty () && dlg.pattern ().part.shape.holes.size () == 4);
+      dlg.grab ().save ("ui_93_bent_holes.png");
+      dlg.setHoles (1, 10.0, 40, 25.0);
+      pump (50);
+      CHECK (!dlg.pattern ().problem.empty ());
+      dlg.setHoles (1, 10.0, 0, 25.0);
+      pump (50);
+      CHECK (dlg.pattern ().problem.empty () && dlg.pattern ().part.shape.holes.empty ());
       // A hat, and a tray.
       dlg.setKind (BentPartDialog::Hat);
       dlg.setSizes ({20.0, 30.0, 40.0});
@@ -2232,6 +2245,15 @@ static void pressBrake (MainWindow &w)
    std::printf ("press: bending sheet of %d pages\n", pages);
    CHECK (pages == 2);
    CHECK (w.exportBendSheet ("bent_sheet.pdf"));
+   CHECK (w.exportFlatPatterns ("flat_patterns.dxf"));
+   {
+      const nestalis::DxfImportResult back = nestalis::DxfImport::fromFile ("flat_patterns.dxf", "p");
+      size_t bends = 0, before = 0;
+      for (const auto &p : back.parts) bends += nestalis::foldingLines (p).size ();
+      for (const auto &p : w.partList ()) before += nestalis::foldingLines (p).size ();
+      std::printf ("press: flat patterns read back: %zu parts, %zu bends (of %zu)\n", back.parts.size (), bends, before);
+      CHECK (back.parts.size () == w.partList ().size () && bends == before);
+   }
    CHECK (QFileInfo ("bent_sheet.pdf").size () > 20000);
    keep.save ();
 }
@@ -2253,6 +2275,28 @@ static void part3D (MainWindow &w)
    d.marks << seg (QPointF (50, -10), QPointF (50, 60));
    d.bends << 90.0;
    ed.canvas ()->setDrawing (d, false);
+   pump (100);
+   // The 3D button of the sidebar: its icon and text centred.
+   if (auto *b = ed.findChild<QPushButton *> ("view3d")) {
+      const QImage img = b->grab ().toImage ();
+      b->grab ().save ("ui_92_view3d_button.png");
+      // Where the text is: the columns that differ from the button's background, left and right.
+      const QRgb bg = img.pixel (img.width () / 2, 2);
+      int first = img.width (), last = -1;
+      for (int x = 3; x < img.width () - 3; ++x) {
+         for (int y = 4; y < img.height () - 4; ++y) {
+            if (qAbs (qGray (img.pixel (x, y)) - qGray (bg)) > 60) {
+               first = std::min (first, x);
+               last = std::max (last, x);
+            }
+         }
+      }
+      const double offset = (first + last) / 2.0 - img.width () / 2.0;
+      std::printf ("3D button: content %d..%d of %d, off centre by %.1f px\n", first, last, img.width (), offset);
+      CHECK (last > first && std::abs (offset) < 0.08 * img.width ());
+   } else {
+      CHECK (false);
+   }
    ed.show3D (true);
    pump (200);
    CHECK (ed.is3DShown () && ed.view3D () != nullptr);

@@ -182,6 +182,8 @@ public:
    bool exportWorkSheet (const QString &path);
    /// The bending sheet of the parts that bend; false when none bends or it cannot be written.
    bool exportBendSheet (const QString &path);
+   /// The parts of the list, flat, in a DXF: bend lines on the layers of their angles.
+   bool exportFlatPatterns (const QString &path);
    /// Sticker labels with barcodes (A4, 3 x 8 of 70 x 37 mm): one per unit cut, or one per kind.
    bool exportLabels (const QString &path, bool perPiece);
    /// Writes the quote of the layout on screen as PDF, with the last material and margin used.
@@ -650,6 +652,7 @@ private:
    QAction *openAction_ {nullptr};
    QAction *saveAction_ {nullptr};
    QAction *dxfAction_ {nullptr};
+   QAction *flatDxfAction_ {nullptr};
    QAction *quoteAction_ {nullptr};
    QAction *drawAction_ {nullptr};
    QAction *textAction_ {nullptr};

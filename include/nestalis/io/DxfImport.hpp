@@ -62,6 +62,31 @@ struct NESTALIS_API DxfImport {
  *
  * Closed polylines and texts on named layers, coordinates in mm with Y up.
  */
+/**
+ * @brief How a line drawn on @p layer folds, for Part::bendAngles: 0 when the layer is not a bend
+ *        layer (marking, cutting...); else the angle in its name (BEND_UP_45, PLIEGUE_ABAJO_135,
+ *        FOLD 30DEG), 90 if it gives none; negative when it says down (DOWN, ABAJO, UNTEN, BAS...).
+ */
+NESTALIS_API double layerBendAngle (const std::string &layer);
+
+/// The layer a line folding @p angle degrees is written on: BEND_UP_90, BEND_DOWN_45, BEND_UP_22.5;
+/// MARK for a marking line (0). layerBendAngle reads it back.
+NESTALIS_API std::string bendLayerName (double angle);
+
+/// How flatPatternsDxf lays the parts out.
+struct NESTALIS_API FlatPatternDxfOptions {
+   double gap {20.0}; ///< mm between parts, in a row
+   bool notes {true}; ///< "UP 90°" beside each bend line (on its own layer)
+   bool names {true}; ///< each part's name (and "x4" for 4 copies) inside it
+};
+
+/**
+ * @brief The parts flat, side by side along X (Y up, as in CAD): outlines on CUT, holes on HOLES,
+ *        each bend line on the layer of its angle (bendLayerName), marking lines on MARK, names on
+ *        NAMES. DxfImport reads it back with the same parts, copies, bend lines and angles.
+ */
+NESTALIS_API std::string flatPatternsDxf (const std::vector<Part> &parts, const FlatPatternDxfOptions &options = {});
+
 class NESTALIS_API DxfWriter
 {
 public:

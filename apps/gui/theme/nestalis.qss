@@ -246,6 +246,7 @@ QFrame#reportPanel { background: @card; border: 1px solid @borderStrong; border-
 QPushButton#reportButton { background: @card; border: 1px solid @border; border-radius: 12px; padding: 0; text-align: left; }
 QPushButton#reportButton:hover { border-color: @borderStrong; background: @card; }
 QPushButton#reportButton:checked { border-color: @accent; background: @selection; }
+QPushButton#view3d:checked { background: @selectionStrong; border-color: @accent; color: @checkedText; }
 QPushButton#reportButton[attention="true"] { border-color: @warning; }
 QLabel#reportTitle { font-weight: 600; }
 QLabel#reportSubtitle { color: @muted; font-size: 8.5pt; }

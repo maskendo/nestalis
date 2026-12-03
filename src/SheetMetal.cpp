@@ -104,6 +104,7 @@ FlatPattern developProfile (const Profile &profile, const BendSettings &s, const
          f.problem = "A leg is shorter than its bends take";
          return f;
       }
+      f.legSpans.emplace_back (x, x + straight);
       x += straight;
       if (i + 1 < n) {
          const double ba = bendAllowance (profile.angles[i], s);
@@ -120,6 +121,47 @@ FlatPattern developProfile (const Profile &profile, const BendSettings &s, const
       f.part.bendAngles.push_back (profile.angles[i]);
    }
    return f;
+}
+
+bool addLegHoles (FlatPattern &f, size_t leg, double diameter, int count, double fromEnds, std::string *why)
+{
+   auto fail = [why] (const char *text) {
+      if (why) {
+         *why = text;
+      }
+      return false;
+   };
+   if (count <= 0) {
+      return true;
+   }
+   if (leg >= f.legSpans.size () || diameter <= 0.0) {
+      return fail ("Choose a leg and the holes' diameter");
+   }
+   const auto [x0, x1] = f.legSpans[leg];
+   if (diameter >= x1 - x0) {
+      return fail ("The holes are wider than the flat part of their leg");
+   }
+   const double depth = f.height;
+   if (fromEnds < diameter / 2.0 || depth - 2.0 * fromEnds < (count > 1 ? 0.0 : -1e-9)) {
+      return fail ("The holes do not fit along the profile so far from its ends");
+   }
+   const double step = count > 1 ? (depth - 2.0 * fromEnds) / (count - 1) : 0.0;
+   if (count > 1 && step <= diameter) {
+      return fail ("The holes overlap: fewer holes, or smaller ones");
+   }
+   const double cx = (x0 + x1) / 2.0, r = diameter / 2.0;
+   const int segments = std::clamp (static_cast<int> (std::ceil (M_PI * diameter / 0.8)), 24, 96);
+   for (int k = 0; k < count; ++k) {
+      const double cy = count > 1 ? fromEnds + k * step : depth / 2.0;
+      Ring hole;
+      for (int s = 0; s < segments; ++s) {
+         const double a = -2.0 * M_PI * s / segments; // clockwise: a hole
+         hole.push_back ({units (cx + r * std::cos (a)), units (cy + r * std::sin (a))});
+      }
+      hole.push_back (hole.front ());
+      f.part.shape.holes.push_back (std::move (hole));
+   }
+   return true;
 }
 
 FlatPattern developTray (double length, double width, double height, double relief, bool outside, const BendSettings &s,

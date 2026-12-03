@@ -270,3 +270,69 @@ TEST (DxfImport, BendLinesBecomeMarksOfTheirPart)
    EXPECT_NEAR (xs[0], 50.0, 1e-6);
    EXPECT_NEAR (xs[1], 150.0, 1e-6);
 }
+
+TEST (DxfImport, BendLayersSayTheAngle)
+{
+   EXPECT_DOUBLE_EQ (layerBendAngle ("BEND"), 90.0);
+   EXPECT_DOUBLE_EQ (layerBendAngle ("bend_down"), -90.0);
+   EXPECT_DOUBLE_EQ (layerBendAngle ("BEND_UP_45"), 45.0);
+   EXPECT_DOUBLE_EQ (layerBendAngle ("PLIEGUE_ABAJO_135"), -135.0);
+   EXPECT_DOUBLE_EQ (layerBendAngle ("Pliegue arriba 22,5"), 22.5);
+   EXPECT_DOUBLE_EQ (layerBendAngle ("FOLD 30DEG"), 30.0);
+   EXPECT_DOUBLE_EQ (layerBendAngle ("BEND2"), 90.0); // a count, not an angle
+   EXPECT_DOUBLE_EQ (layerBendAngle ("MARKING"), 0.0);
+   EXPECT_DOUBLE_EQ (layerBendAngle ("CUT"), 0.0);
+   for (double a : {90.0, -90.0, 45.0, -135.0, 22.5, 0.0}) {
+      EXPECT_DOUBLE_EQ (layerBendAngle (bendLayerName (a)), a) << bendLayerName (a);
+   }
+   EXPECT_EQ (bendLayerName (-22.5), "BEND_DOWN_22.5");
+}
+
+TEST (DxfImport, FlatPatternsGoAndComeBackWithTheirBends)
+{
+   const std::int64_t S = Config::SCALE;
+   auto rect = [S] (double x, double y, double w, double h) {
+      return Ring {{std::llround (x * S), std::llround (y * S)}, {std::llround ((x + w) * S), std::llround (y * S)},
+                   {std::llround ((x + w) * S), std::llround ((y + h) * S)}, {std::llround (x * S), std::llround ((y + h) * S)}};
+   };
+   auto line = [S] (double x0, double y0, double x1, double y1) {
+      return Ring {{std::llround (x0 * S), std::llround (y0 * S)}, {std::llround (x1 * S), std::llround (y1 * S)}};
+   };
+   Part a;
+   a.id = "bracket";
+   a.copies = 4;
+   a.shape.outer = rect (0, 0, 120, 80);
+   a.shape.holes.push_back (rect (50, 30, 20, 20));
+   a.marks = {line (20, 0, 20, 80), line (100, 0, 100, 80), line (40, 10, 80, 10)};
+   a.bendAngles = {90.0, -45.0, 0.0}; // the last one only marked
+   Part b;
+   b.id = "plate";
+   b.shape.outer = rect (0, 0, 60, 40);
+   const std::string text = flatPatternsDxf ({a, b});
+   EXPECT_NE (text.find ("BEND_UP_90"), std::string::npos);
+   EXPECT_NE (text.find ("BEND_DOWN_45"), std::string::npos);
+   EXPECT_NE (text.find ("UP 90%%d"), std::string::npos);
+   const std::string path = writeTemp ("flat.dxf", text);
+   const DxfImportResult r = DxfImport::fromFile (path, "p");
+   ASSERT_EQ (r.parts.size (), 2u);
+   const Part *back = nullptr;
+   for (const Part &p : r.parts) {
+      if (p.id == "bracket") back = &p;
+   }
+   ASSERT_NE (back, nullptr); // named by its text, not by the "UP 90°" notes
+   EXPECT_EQ (back->copies, 4);
+   EXPECT_EQ (back->shape.holes.size (), 1u);
+   ASSERT_EQ (back->marks.size (), 3u);
+   std::vector<double> angles (back->bendAngles.begin (), back->bendAngles.end ());
+   std::sort (angles.begin (), angles.end ());
+   ASSERT_EQ (angles.size (), 3u);
+   EXPECT_DOUBLE_EQ (angles[0], -45.0);
+   EXPECT_DOUBLE_EQ (angles[1], 0.0);
+   EXPECT_DOUBLE_EQ (angles[2], 90.0);
+   // Where they are: the +90 line stays 20 mm from the left edge.
+   for (size_t i = 0; i < back->marks.size (); ++i) {
+      if (back->bendAngle (i) == 90.0) {
+         EXPECT_NEAR (back->marks[i].front ().x / static_cast<double> (S), 20.0, 1e-3);
+      }
+   }
+}

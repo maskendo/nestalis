@@ -762,6 +762,9 @@ void DxfParser::parseTEXT (DxfReader &r)
          case 30:
             e->z = to_double (p->value);
             break;
+         case 8: // layer
+            e->layer = p->value;
+            break;
          case 10:
             e->x = to_double (p->value);
             gotX = true;
@@ -828,6 +831,9 @@ void DxfParser::parseMTEXT (DxfReader &r)
             break;
          case 30:
             e->z = to_double (p->value);
+            break;
+         case 8: // layer
+            e->layer = p->value;
             break;
          case 10:
             e->x = to_double (p->value);

@@ -164,12 +164,10 @@ PartEditor::PartEditor (QWidget *parent)
    side->addWidget (gridBox);
    side->addWidget (randomButton);
    // The part in 3D, beside the drawing (here, so the bar over the drawing stays as narrow).
-   view3dButton_ = new QToolButton;
+   // A push button, as Undo and Clear all below it: its icon and text centred.
+   view3dButton_ = new QPushButton (Theme::icon (QStringLiteral ("cube")), T ("See in 3D"));
    view3dButton_->setObjectName (QStringLiteral ("view3d"));
-   view3dButton_->setText (T ("See in 3D"));
-   view3dButton_->setIcon (Theme::icon (QStringLiteral ("cube")));
    view3dButton_->setIconSize (QSize (18, 18));
-   view3dButton_->setToolButtonStyle (Qt::ToolButtonTextBesideIcon);
    view3dButton_->setSizePolicy (QSizePolicy::Expanding, QSizePolicy::Fixed);
    view3dButton_->setMinimumHeight (32);
    view3dButton_->setCheckable (true);
@@ -356,7 +354,7 @@ PartEditor::PartEditor (QWidget *parent)
       // The drawing lies on the sheet's bottom face: Z 0 (the 3D view shows the rest).
       coords_->setText (T ("X %1   Y %2   Z %3 mm").arg (QLocale ().toString (x, 'f', 1), QLocale ().toString (y, 'f', 1), QLocale ().toString (0.0, 'f', 1)));
    });
-   connect (view3dButton_, &QToolButton::toggled, this, &PartEditor::show3D);
+   connect (view3dButton_, &QPushButton::toggled, this, &PartEditor::show3D);
    connect (canvas_, &PartCanvas::changed, this, [this] {
       if (panel3d_->isVisible ()) {
          rebuild3dTimer_->start ();

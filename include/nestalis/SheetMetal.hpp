@@ -53,6 +53,8 @@ struct NESTALIS_API FlatPattern {
    Part part; ///< outline, bend lines (Part::marks) and their angles (Part::bendAngles)
    double width {0.0}, height {0.0}; ///< mm, of the flat pattern
    std::vector<double> bendAt; ///< mm from the start, where each bend line is drawn (the middle of its strip)
+   /// A profile's legs on the flat pattern: where the straight part of each starts and ends (mm along X).
+   std::vector<std::pair<double, double>> legSpans;
    std::string problem; ///< empty, or why it cannot be made (in English, for I18n::text)
 };
 
@@ -62,6 +64,14 @@ struct NESTALIS_API FlatPattern {
  *        bend's strip. The legs run along X.
  */
 NESTALIS_API FlatPattern developProfile (const Profile &profile, const BendSettings &s, const std::string &name = "Profile");
+
+/**
+ * @brief Adds a row of @p count round holes of @p diameter along leg @p leg of a profile's flat
+ *        pattern: in the middle of the leg's straight part, spread along the profile from
+ *        @p fromEnds mm of one end to as far from the other (one hole: in the middle).
+ * @return false, with the reason in @p why (in English, for I18n::text), when they do not fit.
+ */
+NESTALIS_API bool addLegHoles (FlatPattern &f, size_t leg, double diameter, int count, double fromEnds, std::string *why = nullptr);
 
 /**
  * @brief The flat pattern of an open tray: a base of @p length × @p width with a side of

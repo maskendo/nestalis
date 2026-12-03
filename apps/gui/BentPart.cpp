@@ -8,6 +8,7 @@
 #include "nestalis/Config.hpp"
 #include "nestalis/Model3D.hpp"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -419,6 +420,56 @@ BentPartDialog::BentPartDialog (double thickness, double density, QWidget *paren
    right->setStretchFactor (1, 2);
    right->setChildrenCollapsible (false);
 
+   // Holes: a row of round ones along a leg (bolts, rivets, fixings).
+   holes_ = new QCheckBox (T ("Holes"));
+   holes_->setObjectName (QStringLiteral ("bentHoles"));
+   holes_->setToolTip (T ("A row of round holes along a leg, in the middle of its flat part"));
+   holeLeg_ = new QComboBox;
+   holeLeg_->setObjectName (QStringLiteral ("bentHoleLeg"));
+   holeLeg_->setToolTip (T ("The leg the holes go on"));
+   holeDiameter_ = spin (0.5, 500.0, 2, T (" mm"));
+   holeDiameter_->setPrefix (QStringLiteral ("Ø "));
+   holeDiameter_->setValue (QSettings ().value (QStringLiteral ("bentpart/holeDiameter"), 9.0).toDouble ());
+   holeCount_ = new QSpinBox;
+   holeCount_->setRange (1, 500);
+   holeCount_->setSuffix (T (" holes"));
+   holeCount_->setAlignment (Qt::AlignRight);
+   holeCount_->setKeyboardTracking (false);
+   holeCount_->setValue (QSettings ().value (QStringLiteral ("bentpart/holeCount"), 4).toInt ());
+   holeEnds_ = spin (0.5, 20000.0, 1, T (" mm"));
+   holeEnds_->setToolTip (T ("From each end of the profile to the middle of the first and the last hole"));
+   holeEnds_->setValue (QSettings ().value (QStringLiteral ("bentpart/holeEnds"), 25.0).toDouble ());
+   holesRow_ = new QWidget;
+   auto *holesLayout = new QHBoxLayout (holesRow_);
+   holesLayout->setContentsMargins (0, 0, 0, 0);
+   holesLayout->addWidget (holes_);
+   holesLayout->addWidget (new QLabel (T ("on")));
+   holesLayout->addWidget (holeLeg_);
+   holesLayout->addWidget (holeDiameter_);
+   holesLayout->addWidget (holeCount_);
+   holesLayout->addWidget (new QLabel (T ("from the ends")));
+   holesLayout->addWidget (holeEnds_);
+   holesLayout->addStretch ();
+   for (QWidget *wgt : std::initializer_list<QWidget *> {holeLeg_, holeDiameter_, holeCount_, holeEnds_}) {
+      wgt->setEnabled (false);
+   }
+   connect (holes_, &QCheckBox::toggled, this, [this] (bool on) {
+      for (QWidget *wgt : std::initializer_list<QWidget *> {holeLeg_, holeDiameter_, holeCount_, holeEnds_}) {
+         wgt->setEnabled (on);
+      }
+      update3D ();
+   });
+   connect (holeLeg_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, [this] { update3D (); });
+   connect (holeCount_, QOverload<int>::of (&QSpinBox::valueChanged), this, [this] { update3D (); });
+   for (DecimalSpinBox *b : {holeDiameter_, holeEnds_}) {
+      connect (b, QOverload<double>::of (&QDoubleSpinBox::valueChanged), this, [this] { update3D (); });
+   }
+   auto *rightBox = new QWidget;
+   auto *rightLayout = new QVBoxLayout (rightBox);
+   rightLayout->setContentsMargins (0, 0, 0, 0);
+   rightLayout->addWidget (right, 1);
+   rightLayout->addWidget (holesRow_);
+
    summary_ = new QLabel;
    summary_->setObjectName (QStringLiteral ("bentSummary"));
    summary_->setWordWrap (true);
@@ -436,7 +487,7 @@ BentPartDialog::BentPartDialog (double thickness, double density, QWidget *paren
 
    auto *body = new QHBoxLayout;
    body->addWidget (left);
-   body->addWidget (right, 1);
+   body->addWidget (rightBox, 1);
    auto *layout = new QVBoxLayout (this);
    layout->addWidget (intro);
    layout->addLayout (body, 1);
@@ -701,6 +752,32 @@ void BentPartDialog::update3D ()
    } else {
       pattern_ = developProfile (p, bs, id);
    }
+   // The legs the holes can go on (a profile's; not a tray's).
+   holesRow_->setEnabled (k != Tray);
+   {
+      QStringList legs;
+      for (size_t i = 0; i < p.legs.size () && k != Tray; ++i) {
+         legs << QStringLiteral ("%1 · %2").arg (i + 1).arg (i < names.size () ? names[i] : letter (static_cast<int> (i)));
+      }
+      QStringList shown;
+      for (int i = 0; i < holeLeg_->count (); ++i) {
+         shown << holeLeg_->itemText (i);
+      }
+      if (shown != legs) {
+         const QSignalBlocker block (holeLeg_);
+         const int was = holeLeg_->currentIndex ();
+         holeLeg_->clear ();
+         holeLeg_->addItems (legs);
+         holeLeg_->setCurrentIndex (was >= 0 && was < legs.size () ? was : std::min<int> (1, legs.size () - 1));
+      }
+   }
+   if (k != Tray && holes_->isChecked () && pattern_.problem.empty () && holeLeg_->currentIndex () >= 0) {
+      std::string why;
+      if (!addLegHoles (pattern_, static_cast<size_t> (holeLeg_->currentIndex ()), holeDiameter_->value (), holeCount_->value (),
+                        holeEnds_->value (), &why)) {
+         pattern_.problem = why;
+      }
+   }
    if (!nameTouched_) {
       name_->setText (autoName ());
    }
@@ -767,6 +844,17 @@ void BentPartDialog::update3D ()
          }
       }
       for (const BendIssue &issue : bendIssues (pattern_.part, check)) {
+         if (issue.kind == BendIssue::HoleNearBend || issue.kind == BendIssue::BendThroughHole) {
+            text += QStringLiteral ("<br><span style='color:%1'>%2</span>")
+                       .arg (c.warning.name (), (issue.kind == BendIssue::HoleNearBend
+                                                       ? T ("Holes %1 mm from a bend: the bend will pull them out of shape (keep them %2 mm away)")
+                                                               .arg (num (issue.size), num (issue.limit))
+                                                       : T ("A bend runs across the holes: they will not stay round"))
+                                                      .toHtmlEscaped ());
+            break;
+         }
+      }
+      for (const BendIssue &issue : bendIssues (pattern_.part, check)) {
          if (issue.kind == BendIssue::TooLong || issue.kind == BendIssue::TooHeavy) {
             text += QStringLiteral ("<br><span style='color:%1'>%2</span>")
                        .arg (c.danger.name (), (issue.kind == BendIssue::TooLong
@@ -806,4 +894,23 @@ void BentPartDialog::remember () const
    s.setValue (QStringLiteral ("bentpart/k%1/depth").arg (k), depth_->value ());
    s.setValue (QStringLiteral ("part3d/radius"), radius_->value ());
    s.setValue (QStringLiteral ("part3d/k"), kFactor_->value ());
+   s.setValue (QStringLiteral ("bentpart/holeDiameter"), holeDiameter_->value ());
+   s.setValue (QStringLiteral ("bentpart/holeCount"), holeCount_->value ());
+   s.setValue (QStringLiteral ("bentpart/holeEnds"), holeEnds_->value ());
+}
+
+void BentPartDialog::setHoles (int leg, double diameter, int count, double fromEnds)
+{
+   loading_ = true;
+   holeDiameter_->setValue (diameter);
+   holeCount_->setValue (std::max (1, count));
+   holeEnds_->setValue (fromEnds);
+   loading_ = false;
+   update3D (); // the legs of the shape chosen
+   if (leg >= 0 && leg < holeLeg_->count ()) {
+      const QSignalBlocker block (holeLeg_);
+      holeLeg_->setCurrentIndex (leg);
+   }
+   holes_->setChecked (count > 0);
+   update3D ();
 }

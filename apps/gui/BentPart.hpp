@@ -47,6 +47,8 @@ public:
    void setOutside (bool outside);
    /// Your own profile: the legs and the bend after each one (one fewer).
    void setCustom (const std::vector<double> &legs, const std::vector<double> &angles);
+   /// A row of round holes on leg @p leg (0 = A): diameter, how many, mm from each end; count 0: none.
+   void setHoles (int leg, double diameter, int count, double fromEnds);
    View3D *view3D () const { return view_; }
 
 private:
@@ -78,6 +80,11 @@ private:
    View3D *view_ {nullptr};
    FlatSketch *flat_ {nullptr};
    QLabel *summary_ {nullptr};
+   QCheckBox *holes_ {nullptr};
+   QComboBox *holeLeg_ {nullptr};
+   DecimalSpinBox *holeDiameter_ {nullptr}, *holeEnds_ {nullptr};
+   QSpinBox *holeCount_ {nullptr};
+   QWidget *holesRow_ {nullptr};
    QPushButton *ok_ {nullptr};
    nestalis::FlatPattern pattern_;
    bool loading_ {true};

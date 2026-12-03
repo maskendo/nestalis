@@ -101,7 +101,7 @@ private:
    QLabel *target_ {nullptr};
    class QToolButton *dimsButton_ {nullptr};
    // 3D
-   class QToolButton *view3dButton_ {nullptr};
+   class QPushButton *view3dButton_ {nullptr};
    QWidget *panel3d_ {nullptr};
    class QSplitter *split_ {nullptr};
    QVector<class QToolButton *> barTexts_; ///< buttons of the bar with a text: icons only while the 3D is shown

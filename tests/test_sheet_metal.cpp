@@ -1,4 +1,5 @@
 #include "nestalis/Config.hpp"
+#include "nestalis/Geometry.hpp"
 #include "nestalis/Model3D.hpp"
 #include "nestalis/SheetMetal.hpp"
 
@@ -275,4 +276,41 @@ TEST (SheetMetal, BendStepsGoFromTheEdgesInWithTheirLengthAndForce)
       EXPECT_NE (i.kind, BendIssue::TooLong);
       EXPECT_NE (i.kind, BendIssue::TooHeavy);
    }
+}
+
+TEST (SheetMetal, HolesGoInTheMiddleOfTheirLeg)
+{
+   BendSettings s;
+   s.thickness = 2.0;
+   s.innerRadius = 2.0;
+   Profile u;
+   u.legs = {30.0, 60.0, 30.0};
+   u.angles = {90.0, 90.0};
+   u.depth = 200.0;
+   FlatPattern f = developProfile (u, s, "U");
+   ASSERT_EQ (f.legSpans.size (), 3u);
+   EXPECT_NEAR (f.legSpans[0].first, 0.0, 1e-9);
+   EXPECT_NEAR (f.legSpans[0].second, 30.0 - bendSetback (90.0, s), 1e-9);
+   EXPECT_NEAR (f.legSpans[2].second, f.width, 1e-9);
+   std::string why;
+   ASSERT_TRUE (addLegHoles (f, 1, 10.0, 4, 20.0, &why)) << why;
+   ASSERT_EQ (f.part.shape.holes.size (), 4u);
+   // The first one: centred on the base, 20 mm from the end.
+   const Box b = Geometry::boundingBox (f.part.shape.holes[0]);
+   const double mid = (f.legSpans[1].first + f.legSpans[1].second) / 2.0;
+   EXPECT_NEAR ((b.min_x + b.max_x) / 2.0 / S, mid, 1e-3);
+   EXPECT_NEAR ((b.min_y + b.max_y) / 2.0 / S, 20.0, 0.01);
+   EXPECT_NEAR ((b.max_x - b.min_x) / static_cast<double> (S), 10.0, 0.01);
+   // It still folds, and the holes are far from the bends.
+   const auto z = sizes (folded (f, s));
+   EXPECT_NEAR (z[0], 60.0, 0.05);
+   BendCheckParams c;
+   c.bend = s;
+   EXPECT_TRUE (bendIssues (f.part, c).empty ());
+   // What does not fit is refused.
+   EXPECT_FALSE (addLegHoles (f, 0, 30.0, 1, 50.0, &why));
+   EXPECT_FALSE (addLegHoles (f, 1, 10.0, 40, 20.0, &why));
+   EXPECT_FALSE (addLegHoles (f, 1, 10.0, 2, 2.0, &why));
+   EXPECT_FALSE (addLegHoles (f, 7, 10.0, 2, 20.0, &why));
+   EXPECT_EQ (f.part.shape.holes.size (), 4u);
 }
