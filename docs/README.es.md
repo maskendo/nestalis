@@ -493,6 +493,14 @@ También abre el DXF por chapa (sin tiempo: el orden y las velocidades los pone 
 
 El lector está en el motor (`include/nestalis/ProgramReader.hpp`, `src/ProgramReader.cpp`): es la otra mitad del postprocesador. El visor está en `apps/gui/ProgramViewer.*`.
 
+### Chapas cortadas, gráfico del registro y planos de piezas
+
+**Chapas cortadas** (Corte › *Marcar la siguiente chapa como cortada*, Ctrl+Mayús+C, o clic derecho sobre una chapa): para seguir el trabajo en el taller. Una chapa marcada se ve en gris con un sello «✓ CORTADA»; la cifra *Chapas* dice «✓ 3 / 7» y su ayuda, las piezas cortadas. Las marcas se guardan en el proyecto (`chapasCortadas`), así que el trabajo se puede cerrar y retomar; un anidado nuevo las borra. Al marcar la última chapa, el trabajo pasa al registro de trabajos («Todas las chapas marcadas como cortadas»), una sola vez.
+
+**Gráfico del registro**: el registro de trabajos muestra los últimos 12 meses, con las horas de máquina de cada mes (barras) y su coste (línea).
+
+**Planos de piezas (PDF)…** (Archivo › Exportar, Documentos, o clic derecho en una pieza › *Plano de esta pieza*): un plano acotado de cada pieza en una hoja A4, para el cliente, para calidad o para el archivo. La pieza va a una escala normalizada (1:1, 1:2, 1:5, 2:1…) que llena la hoja, con su ancho y alto totales, sus agujeros numerados con una **tabla de posiciones** desde la esquina inferior izquierda y sus diámetros (los redondos se reconocen como tales: «4 × Ø9»), sus líneas de plegado con sus ángulos y un **cajetín** con la pieza, el material, el espesor, la cantidad, el pedido, el cliente, el peso, la longitud de corte, la medida, el área, la fecha, la escala y la hoja.
+
 ### Registro de trabajos
 
 **Archivo › Documentos › Registro de trabajos…** (Ctrl+Mayús+J, o el botón Registro). Cada trabajo que sale hacia la máquina se apunta solo:

@@ -101,6 +101,9 @@ public:
    void setLabelsVisible (bool on);
    /// Remnant lines: per sheet, the X (mm) where the reusable remnant starts, or < 0 for none.
    void setRemnants (std::vector<double> xs);
+   /// Sheets already cut (index → true): drawn greyed with a «CUT» stamp.
+   void setCutSheets (std::vector<bool> cut);
+   const std::vector<bool> &cutSheets () const { return cutSheets_; }
    bool labelsVisible () const { return showLabels_; }
 
    /// Draws a cutting machine (bed, rails, gantry and head) on the sheet being cut.
@@ -168,6 +171,8 @@ signals:
    void selectionChanged (int item);
    void message (const QString &text);
    void measuringChanged (bool on);
+   /// Right click on a sheet: what to do with it (mark it cut...), at @p global.
+   void sheetMenuRequested (int sheet, const QPoint &global);
 
 protected:
    void wheelEvent (QWheelEvent *event) override;
@@ -181,6 +186,7 @@ protected:
    void dragMoveEvent (QDragMoveEvent *event) override;
    void dragLeaveEvent (QDragLeaveEvent *event) override;
    void dropEvent (QDropEvent *event) override;
+   void contextMenuEvent (QContextMenuEvent *event) override;
 
 private:
    void render ();
@@ -316,6 +322,9 @@ private:
    size_t heatStep_ {0};
    QGraphicsPixmapItem *heatItem_ {nullptr};
    void drawRemnants ();
+   void drawCutSheets ();
+   std::vector<bool> cutSheets_;
+   std::vector<QGraphicsItem *> cutItems_;
    std::vector<double> remnants_;
    std::vector<QGraphicsItem *> remnantItems_;
    int kind_ {0};

@@ -2134,3 +2134,42 @@ Press brake: %1 bends · %2 · %3	Plegadora: %1 pliegues · %2 · %3	Abkantpress
 %1 s a piece	%1 s por pieza	%1 s je Teil	%1 s par pièce	每件 %1 秒
 %1 s a bend at %2 €/h, and %3 € a bend (as in the quote); the set-up is shared in the quote	%1 s por pliegue a %2 €/h, y %3 € por pliegue (como en el presupuesto); la preparación se reparte en el presupuesto	%1 s je Biegung zu %2 €/h und %3 € je Biegung (wie in der Kalkulation); das Einrichten wird in der Kalkulation verteilt	%1 s par pli à %2 €/h, et %3 € par pli (comme dans le devis) ; la préparation est répartie dans le devis	每道折弯 %1 秒，每小时 %2 €，另每道 %3 €（与报价一致）；准备时间在报价中分摊
 About %1 min at the press brake (set-up %2 min, %3 s a bend)	Unos %1 min en la plegadora (preparación %2 min, %3 s por pliegue)	Etwa %1 min an der Abkantpresse (Einrichten %2 min, %3 s je Biegung)	Environ %1 min à la presse plieuse (préparation %2 min, %3 s par pli)	折弯机约 %1 分钟（准备 %2 分钟，每道 %3 秒）
+✓ CUT	✓ CORTADA	✓ GESCHNITTEN	✓ DÉCOUPÉE	✓ 已切割
+✓ %1 / %2	✓ %1 / %2	✓ %1 / %2	✓ %1 / %2	✓ %1 / %2
+Mark the next sheet as &cut	Marcar la siguiente chapa como &cortada	Nächstes Blech als &geschnitten markieren	Marquer la tôle suivante comme &découpée	将下一张板标记为已切割(&C)
+Production: the first sheet not cut yet is marked as cut (greyed, with a stamp). Right click on a sheet to mark any one. When all are cut, the job goes into the job log.	Producción: la primera chapa aún sin cortar se marca como cortada (en gris, con un sello). Clic derecho en una chapa para marcar cualquiera. Cuando están todas, el trabajo pasa al registro.	Produktion: das erste noch nicht geschnittene Blech wird als geschnitten markiert (grau, mit Stempel). Rechtsklick auf ein Blech markiert ein beliebiges. Wenn alle geschnitten sind, kommt der Auftrag ins Protokoll.	Production : la première tôle pas encore découpée est marquée comme découpée (grisée, avec un tampon). Clic droit sur une tôle pour en marquer une autre. Quand toutes le sont, le travail entre au journal.	生产：将第一张尚未切割的板标记为已切割（变灰并加印章）。在板上右键可标记任意一张。全部切完后，任务记入作业日志。
+All the sheets are marked as cut	Todas las chapas están marcadas como cortadas	Alle Bleche sind als geschnitten markiert	Toutes les tôles sont marquées comme découpées	所有板都已标记为已切割
+Clear the sheets cut	Desmarcar las chapas cortadas	Markierungen „geschnitten“ entfernen	Effacer les tôles découpées	清除已切割标记
+%1 of %2 sheets cut (%3 of %4 pieces)	%1 de %2 chapas cortadas (%3 de %4 piezas)	%1 von %2 Blechen geschnitten (%3 von %4 Teilen)	%1 tôles découpées sur %2 (%3 pièces sur %4)	已切割 %1/%2 张板（%3/%4 件）
+Workshop	Taller	Werkstatt	Atelier	车间
+All sheets marked as cut	Todas las chapas marcadas como cortadas	Alle Bleche als geschnitten markiert	Toutes les tôles marquées comme découpées	所有板已标记为已切割
+Job done: all %1 sheets cut. It is in the job log (Ctrl+Shift+J).	Trabajo terminado: las %1 chapas cortadas. Está en el registro de trabajos (Ctrl+Mayús+J).	Auftrag fertig: alle %1 Bleche geschnitten. Er steht im Auftragsprotokoll (Strg+Umschalt+J).	Travail terminé : les %1 tôles sont découpées. Il est dans le journal des travaux (Ctrl+Maj+J).	任务完成：%1 张板已全部切割。已记入作业日志 (Ctrl+Shift+J)。
+%1 of %2 sheets cut · %3 of %4 pieces	%1 de %2 chapas cortadas · %3 de %4 piezas	%1 von %2 Blechen geschnitten · %3 von %4 Teilen	%1 tôles découpées sur %2 · %3 pièces sur %4	已切割 %1/%2 张板 · %3/%4 件
+Sheet %1 cut	Chapa %1 cortada	Blech %1 geschnitten	Tôle %1 découpée	第 %1 张板已切割
+All sheets cut	Todas las chapas cortadas	Alle Bleche geschnitten	Toutes les tôles découpées	所有板已切割
+Last 12 months: machine hours (bars) and their cost (line)	Últimos 12 meses: horas de máquina (barras) y su coste (línea)	Letzte 12 Monate: Maschinenstunden (Balken) und ihre Kosten (Linie)	12 derniers mois : heures machine (barres) et leur coût (ligne)	最近 12 个月：机器工时（柱）及其成本（线）
+ h	 h	 h	 h	 小时
+Part drawings · %1	Planos de piezas · %1	Teilezeichnungen · %1	Plans des pièces · %1	零件图 · %1
+UP %1°	ARRIBA %1°	OBEN %1°	HAUT %1°	向上 %1°
+DOWN %1°	ABAJO %1°	UNTEN %1°	BAS %1°	向下 %1°
+Holes (from the lower left corner)	Agujeros (desde la esquina inferior izquierda)	Löcher (ab der linken unteren Ecke)	Trous (depuis le coin inférieur gauche)	孔（自左下角起）
+… and %1 more	… y %1 más	… und %1 weitere	… et %1 de plus	……另有 %1 个
+Dimensions in mm. Unless stated: ISO 2768-m.	Cotas en mm. Salvo indicación: ISO 2768-m.	Maße in mm. Allgemeintoleranzen: ISO 2768-m.	Cotes en mm. Sauf indication : ISO 2768-m.	尺寸单位 mm。未注公差：ISO 2768-m。
+Flat pattern: bend lines dash-dotted (blue up, orange down), %1 bends.	Desarrollo: líneas de plegado de trazo y punto (azul hacia arriba, naranja hacia abajo), %1 pliegues.	Abwicklung: Biegelinien strichpunktiert (blau nach oben, orange nach unten), %1 Biegungen.	Développé : lignes de pli en trait mixte (bleu vers le haut, orange vers le bas), %1 plis.	展开图：折弯线为点划线（蓝色向上，橙色向下），共 %1 道折弯。
+Thickness · quantity	Espesor · cantidad	Dicke · Menge	Épaisseur · quantité	厚度 · 数量
+%1 mm · %2 pcs	%1 mm · %2 uds.	%1 mm · %2 Stk.	%1 mm · %2 pcs	%1 mm · %2 件
+Order · customer	Pedido · cliente	Auftrag · Kunde	Commande · client	订单 · 客户
+Weight · cut length	Peso · longitud de corte	Gewicht · Schnittlänge	Poids · longueur de coupe	重量 · 切割长度
+%1 kg · %2 mm	%1 kg · %2 mm	%1 kg · %2 mm	%1 kg · %2 mm	%1 kg · %2 mm
+Size · area	Medida · área	Größe · Fläche	Taille · surface	尺寸 · 面积
+%1 × %2 mm · %3 cm²	%1 × %2 mm · %3 cm²	%1 × %2 mm · %3 cm²	%1 × %2 mm · %3 cm²	%1 × %2 mm · %3 cm²
+Date · drawn by	Fecha · dibujado por	Datum · gezeichnet von	Date · dessiné par	日期 · 绘制
+Scale · sheet	Escala · hoja	Maßstab · Blatt	Échelle · feuille	比例 · 页
+Part &drawings (PDF)…	&Planos de piezas (PDF)…	Teile&zeichnungen (PDF)…	&Plans des pièces (PDF)…	零件图 (PDF)(&D)…
+part_drawings	planos_piezas	Teilezeichnungen	plans_pieces	零件图
+_drawings	_planos	_Zeichnungen	_plans	_图纸
+Part drawings	Planos de piezas	Teilezeichnungen	Plans des pièces	零件图
+Part drawings saved in %1	Planos de piezas guardados en %1	Teilezeichnungen gespeichert in %1	Plans des pièces enregistrés dans %1	零件图已保存到 %1
+Drawing of this part (PDF)…	Plano de esta pieza (PDF)…	Zeichnung dieses Teils (PDF)…	Plan de cette pièce (PDF)…	此零件的图纸 (PDF)…
+Drawings	Planos	Zeichnungen	Plans	图纸
+A dimensioned drawing of each part in PDF: standard scale, overall size, holes numbered with a table of positions and diameters, bend lines, and a title block with material, quantity, order, weight and cut length	Un plano acotado de cada pieza en PDF: escala normalizada, medidas totales, agujeros numerados con una tabla de posiciones y diámetros, líneas de plegado y un cajetín con material, cantidad, pedido, peso y longitud de corte	Eine bemaßte Zeichnung jedes Teils als PDF: Normmaßstab, Gesamtmaße, nummerierte Löcher mit Tabelle der Lagen und Durchmesser, Biegelinien und ein Schriftfeld mit Werkstoff, Menge, Auftrag, Gewicht und Schnittlänge	Un plan coté de chaque pièce en PDF : échelle normalisée, cotes d’encombrement, trous numérotés avec un tableau des positions et diamètres, lignes de pli et un cartouche avec matériau, quantité, commande, poids et longueur de coupe	每个零件的标注图纸 (PDF)：标准比例、外形尺寸、编号孔及位置和直径表、折弯线，以及含材料、数量、订单、重量和切割长度的标题栏

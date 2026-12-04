@@ -182,8 +182,17 @@ public:
    bool exportWorkSheet (const QString &path);
    /// The bending sheet of the parts that bend; false when none bends or it cannot be written.
    bool exportBendSheet (const QString &path);
+   /// A dimensioned drawing of each part of the list (or only @p row's), with a title block.
+   bool exportPartDrawings (const QString &path, int row = -1);
    /// The parts of the list, flat, in a DXF: bend lines on the layers of their angles.
    bool exportFlatPatterns (const QString &path);
+   /// Production: sheet @p sheet marked as cut (or not). When all are, the job goes into the log.
+   void setSheetCut (int sheet, bool cut);
+   void setAllSheetsCut (bool cut);
+   /// Marks the first sheet not cut yet; false when all are.
+   bool markNextSheetCut ();
+   int sheetsCut () const;
+   const std::vector<bool> &cutSheets () const { return cutSheets_; }
    /// Sticker labels with barcodes (A4, 3 x 8 of 70 x 37 mm): one per unit cut, or one per kind.
    bool exportLabels (const QString &path, bool perPiece);
    /// Writes the quote of the layout on screen as PDF, with the last material and margin used.
@@ -569,6 +578,7 @@ private:
    QPushButton *clearSheetsButton_ {nullptr};
    QAction *workshopAction_ {nullptr};
    QAction *bendSheetAction_ {nullptr};
+   QAction *drawingsAction_ {nullptr};
    QAction *pressAction_ {nullptr};
    QAction *labelsPdfAction_ {nullptr};
    QAction *csvAction_ {nullptr};
@@ -653,6 +663,12 @@ private:
    QAction *saveAction_ {nullptr};
    QAction *dxfAction_ {nullptr};
    QAction *flatDxfAction_ {nullptr};
+   QAction *nextCutAction_ {nullptr};
+   QAction *noneCutAction_ {nullptr};
+   std::vector<bool> cutSheets_; ///< production: the sheets already cut
+   bool cutLogged_ {false}; ///< the job went into the log when its last sheet was marked
+   void applyCutSheets (bool justMarked = false);
+   void showSheetMenu (int sheet, const QPoint &global);
    QAction *quoteAction_ {nullptr};
    QAction *drawAction_ {nullptr};
    QAction *textAction_ {nullptr};

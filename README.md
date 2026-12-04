@@ -217,7 +217,11 @@ In a workshop the program is rarely streamed while the machine cuts: it goes to 
 
 ### Job log
 
-Every program that leaves for the machine is recorded: exported, left in the machine's folder, or sent (with how it ended). Date, job, material, machine, postprocessor, sheets, parts, machine time and cost; filters by month, search, totals and export to CSV.
+Every program that leaves for the machine is recorded: exported, left in the machine's folder, or sent (with how it ended). Date, job, material, machine, postprocessor, sheets, parts, machine time and cost; filters by month, search, totals and export to CSV. A **chart of the last 12 months** shows the machine hours of each month (bars) and their cost (line).
+
+**Sheets cut** (Cut › *Mark the next sheet as cut*, Ctrl+Shift+C, or right click on a sheet): follow the job in the workshop. A sheet marked as cut is greyed with a «✓ CUT» stamp; the *Sheets* figure reads «✓ 3 / 7» and its tooltip the pieces cut. The marks are kept in the project (`chapasCortadas`), so the job can be closed and taken up again; a new nesting clears them. When the last sheet is marked, the job goes into the job log («All sheets marked as cut»), once.
+
+**Part drawings (PDF)…** (File › Export, Documents, or right click on a part › *Drawing of this part*): a dimensioned drawing of each part on an A4 page, for the customer, inspection or the archive: the part at a standard scale (1:1, 1:2, 1:5, 2:1…) chosen to fill the page, its overall width and height, its holes numbered with a **table of their positions** from the lower left corner and their diameters (round holes recognised as such, «4 × Ø9»), its bend lines with their angles, and a **title block** with the part, material, thickness, quantity, order, customer, weight, cut length, size, area, date, scale and sheet.
 
 ### Command line (no window)
 

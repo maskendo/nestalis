@@ -8,6 +8,7 @@
 #include "nestalis/Geometry.hpp"
 #include "nestalis/RotationPolicy.hpp"
 
+#include <QContextMenuEvent>
 #include <QDragEnterEvent>
 #include <QGraphicsEllipseItem>
 #include <QGraphicsRectItem>
@@ -211,6 +212,7 @@ void NestView::render ()
    dimItems_.clear ();
    measureItems_.clear ();
    remnantItems_.clear ();
+   cutItems_.clear ();
    labelSpots_.clear (); // the part indices may mean other parts now
    scene_->clear ();
    sheetLabels_.clear ();
@@ -268,7 +270,83 @@ void NestView::render ()
    drawMeasure ();
    drawDimensions ();
    drawLiveHead ();
+   drawCutSheets ();
    updateSceneRect ();
+}
+
+// --------------------------------------------------------------------------------- sheets cut
+
+void NestView::setCutSheets (std::vector<bool> cut)
+{
+   if (cut == cutSheets_) {
+      return;
+   }
+   cutSheets_ = std::move (cut);
+   drawCutSheets ();
+}
+
+void NestView::drawCutSheets ()
+{
+   for (QGraphicsItem *item : cutItems_) {
+      scene_->removeItem (item);
+      delete item;
+   }
+   cutItems_.clear ();
+   if (!layout_) {
+      return;
+   }
+   const Theme::Palette &c = Theme::colors ();
+   for (int s = 0; s < layout_->sheetCount () && s < static_cast<int> (cutSheets_.size ()); ++s) {
+      if (!cutSheets_[static_cast<size_t> (s)]) {
+         continue;
+      }
+      const QRectF r = sheetRect (s);
+      // A veil over the sheet, and a stamp across it: done.
+      QColor veil = c.canvas;
+      veil.setAlpha (150);
+      auto *cover = scene_->addRect (r, Qt::NoPen, veil);
+      cover->setZValue (900);
+      cover->setAcceptedMouseButtons (Qt::NoButton);
+      cutItems_.push_back (cover);
+      QColor ink = c.success;
+      auto *stamp = scene_->addSimpleText (tr8 ("✓ CUT"));
+      QFont f = font ();
+      f.setBold (true);
+      f.setPointSizeF (10.0);
+      stamp->setFont (f);
+      stamp->setBrush (ink);
+      const QRectF tb = stamp->boundingRect ();
+      const double scale = std::min (r.width () * 0.5 / std::max (1.0, tb.width ()), r.height () * 0.3 / std::max (1.0, tb.height ()));
+      stamp->setScale (scale);
+      stamp->setTransformOriginPoint (0, 0);
+      stamp->setPos (r.center () - QPointF (tb.width () * scale / 2.0, tb.height () * scale / 2.0));
+      stamp->setZValue (901);
+      stamp->setAcceptedMouseButtons (Qt::NoButton);
+      cutItems_.push_back (stamp);
+      auto *frame = scene_->addRect (r.adjusted (2, 2, -2, -2), QPen (ink, 0.0), Qt::NoBrush);
+      QPen pen (ink, 3.0);
+      pen.setCosmetic (true);
+      frame->setPen (pen);
+      frame->setZValue (901);
+      frame->setAcceptedMouseButtons (Qt::NoButton);
+      cutItems_.push_back (frame);
+   }
+}
+
+void NestView::contextMenuEvent (QContextMenuEvent *event)
+{
+   if (!layout_ || layout_->sheetCount () == 0) {
+      QGraphicsView::contextMenuEvent (event);
+      return;
+   }
+   const QPointF at = mapToScene (event->pos ());
+   const int sheet = sheetAt (at);
+   if (sheet >= 0 && sheetRect (sheet).adjusted (-20, -60, 20, 20).contains (at)) {
+      emit sheetMenuRequested (sheet, event->globalPos ());
+      event->accept ();
+      return;
+   }
+   QGraphicsView::contextMenuEvent (event);
 }
 
 namespace

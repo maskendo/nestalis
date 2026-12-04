@@ -52,6 +52,7 @@ struct ProjectData {
    bool headShield {false}; ///< keep the head away from pieces that may tip
    bool layoutLost {false}; ///< the placement was damaged: only the list of parts could be read
    JobInfo job;
+   std::vector<int> cutSheets; ///< the sheets marked as cut (production), by index
 };
 
 namespace Project

@@ -17,6 +17,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -183,11 +184,99 @@ QByteArray JobLog::csv (const std::vector<JobRecord> &records)
 
 // =========================================================================== dialog
 
+/// The last twelve months: machine hours a month (bars) and their cost (a line).
+class JobLogChart : public QWidget
+{
+public:
+   JobLogChart ()
+   {
+      setObjectName (QStringLiteral ("jobLogChart"));
+      setMinimumHeight (140);
+      connect (Theme::notifier (), &Theme::Notifier::changed, this, [this] { update (); });
+   }
+
+   void set (const std::vector<JobRecord> &records)
+   {
+      hours_.assign (12, 0.0);
+      cost_.assign (12, 0.0);
+      jobs_.assign (12, 0);
+      const QDate now = QDate::currentDate ();
+      for (const JobRecord &r : records) {
+         const QDate d = r.when.date ();
+         const int back = (now.year () - d.year ()) * 12 + now.month () - d.month ();
+         if (back >= 0 && back < 12) {
+            hours_[static_cast<size_t> (11 - back)] += r.seconds / 3600.0;
+            cost_[static_cast<size_t> (11 - back)] += r.cost;
+            ++jobs_[static_cast<size_t> (11 - back)];
+         }
+      }
+      update ();
+   }
+
+   const std::vector<double> &hours () const { return hours_; }
+
+protected:
+   void paintEvent (QPaintEvent *) override
+   {
+      QPainter p (this);
+      p.setRenderHint (QPainter::Antialiasing);
+      const Theme::Palette &c = Theme::colors ();
+      p.setPen (Qt::NoPen);
+      p.setBrush (c.canvas);
+      p.drawRoundedRect (rect (), 10, 10);
+      p.setPen (c.muted);
+      p.drawText (QRectF (rect ()).adjusted (12, 6, -12, 0), Qt::AlignLeft | Qt::AlignTop,
+                  T ("Last 12 months: machine hours (bars) and their cost (line)"));
+      if (hours_.empty ()) {
+         return;
+      }
+      const QRectF area = QRectF (rect ()).adjusted (16, 40, -16, -22);
+      const double maxH = std::max (0.1, *std::max_element (hours_.begin (), hours_.end ()));
+      const double maxC = std::max (0.01, *std::max_element (cost_.begin (), cost_.end ()));
+      const double slot = area.width () / 12.0;
+      const QDate now = QDate::currentDate ();
+      QPolygonF line;
+      for (int i = 0; i < 12; ++i) {
+         const double v = hours_[static_cast<size_t> (i)];
+         const double h = v / maxH * area.height ();
+         const QRectF bar (area.left () + i * slot + slot * 0.2, area.bottom () - h, slot * 0.6, h);
+         QColor fill = c.accent;
+         fill.setAlpha (i == 11 ? 235 : 150);
+         p.setPen (Qt::NoPen);
+         p.setBrush (fill);
+         p.drawRoundedRect (bar, 3, 3);
+         if (v > 0.0) {
+            p.setPen (c.text);
+            p.drawText (QRectF (bar.left () - 14, bar.top () - 15, bar.width () + 28, 14), Qt::AlignCenter,
+                        QLocale ().toString (v, 'f', v < 10.0 ? 1 : 0) + T (" h"));
+         }
+         p.setPen (c.muted);
+         p.drawText (QRectF (area.left () + i * slot, area.bottom () + 3, slot, 16), Qt::AlignCenter,
+                     QLocale ().standaloneMonthName (now.addMonths (i - 11).month (), QLocale::ShortFormat));
+         line << QPointF (area.left () + (i + 0.5) * slot, area.bottom () - cost_[static_cast<size_t> (i)] / maxC * area.height () * 0.9);
+      }
+      if (*std::max_element (cost_.begin (), cost_.end ()) > 0.0) {
+         p.setPen (QPen (c.warning, 2.0));
+         p.setBrush (Qt::NoBrush);
+         p.drawPolyline (line);
+         p.setBrush (c.warning);
+         p.setPen (Qt::NoPen);
+         for (const QPointF &q : line) {
+            p.drawEllipse (q, 3.0, 3.0);
+         }
+      }
+   }
+
+private:
+   std::vector<double> hours_, cost_;
+   std::vector<int> jobs_;
+};
+
 JobLogDialog::JobLogDialog (std::function<void (const QString &)> openProject, QWidget *parent)
    : QDialog (parent), openProject_ (std::move (openProject))
 {
    setWindowTitle (T ("Job log"));
-   resize (1180, 560);
+   resize (1180, 700);
    auto *root = new QVBoxLayout (this);
    auto *intro = new QLabel (T ("Every job that goes to the machine is recorded here: when the program is exported, "
                                 "left in the machine’s folder or sent by USB or network (with how it ended). It tells "
@@ -205,6 +294,8 @@ JobLogDialog::JobLogDialog (std::function<void (const QString &)> openProject, Q
    filter_->setClearButtonEnabled (true);
    filters->addWidget (filter_, 1);
    root->addLayout (filters);
+   chart_ = new JobLogChart;
+   root->addWidget (chart_);
 
    table_ = new QTableWidget (0, 12);
    table_->setHorizontalHeaderLabels ({T ("Date"), T ("WO"), T ("Customer"), T ("Job"), T ("Material"), T ("Machine"), T ("Sheets"), T ("Parts"), T ("Time"),
@@ -347,6 +438,7 @@ void JobLogDialog::refresh ()
    const QLocale loc;
    const auto &c = Theme::colors ();
    rows_ = shown ();
+   chart_->set (records_);
    table_->setRowCount (static_cast<int> (rows_.size ()));
    int sheets = 0, finished = 0, stopped = 0;
    double seconds = 0.0, cost = 0.0;

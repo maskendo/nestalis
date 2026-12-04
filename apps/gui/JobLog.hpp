@@ -70,6 +70,7 @@ private:
    QLineEdit *filter_ {nullptr};
    QTableWidget *table_ {nullptr};
    QLabel *totals_ {nullptr};
+   class JobLogChart *chart_ {nullptr};
    QPushButton *open_ {nullptr};
    QPushButton *remove_ {nullptr};
    std::vector<int> rows_; ///< record index of each table row

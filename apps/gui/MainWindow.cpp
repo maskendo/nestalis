@@ -30,6 +30,7 @@
 #include "SheetZones.hpp"
 #include "BentPart.hpp"
 #include "BendSheet.hpp"
+#include "PartDrawings.hpp"
 #include "PressBrake.hpp"
 #include "PartInfo.hpp"
 #include "PartCheckDialog.hpp"
@@ -1176,6 +1177,7 @@ QWidget *MainWindow::buildWorkspace ()
    connect (labelsButton_, &QPushButton::toggled, this, &MainWindow::setLabelsVisible);
    connect (view_, &NestView::layoutEdited, this, &MainWindow::onLayoutEdited);
    connect (view_, &NestView::selectionChanged, this, [this] (int) { updateSelectionTools (); });
+   connect (view_, &NestView::sheetMenuRequested, this, &MainWindow::showSheetMenu);
    connect (view_, &NestView::message, this, [this] (const QString &text) { statusBar ()->showMessage (text, 5000); });
    connect (view_, &NestView::mouseMoved, this, [this] (double x, double y, int sheet) {
       coords_->setText (sheet >= 0 ? T ("Sheet %1   X %2   Y %3 mm").arg (sheet + 1).arg (QLocale ().toString (x, 'f', 1)).arg (QLocale ().toString (y, 'f', 1)) : QString ());
@@ -1637,6 +1639,22 @@ void MainWindow::buildMenus ()
       }
    });
    workshopAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+T")));
+   drawingsAction_ = file->addAction (T ("Part &drawings (PDF)…"), this, [this] {
+      if (parts_.empty ()) {
+         statusBar ()->showMessage (T ("There are no parts in the list"), 4000);
+         return;
+      }
+      const QString base = projectPath_.isEmpty () ? T ("part_drawings") : QFileInfo (projectPath_).completeBaseName () + T ("_drawings");
+      const QString path = QFileDialog::getSaveFileName (this, T ("Part drawings"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      if (path.isEmpty ()) {
+         return;
+      }
+      if (exportPartDrawings (path)) {
+         statusBar ()->showMessage (T ("Part drawings saved in %1").arg (path), 6000);
+      } else {
+         QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+      }
+   });
    bendSheetAction_ = file->addAction (T ("&Bending sheet (PDF)…"), this, [this] {
       if (std::none_of (parts_.begin (), parts_.end (), [] (const Part &p) { return !nestalis::foldingLines (p).empty (); })) {
          statusBar ()->showMessage (T ("No part has bend lines with an angle"), 5000);
@@ -1949,6 +1967,9 @@ void MainWindow::buildMenus ()
       {gcodeAction_, "code", "G-code…", "Cutting program for the machine"},
       {csvAction_, "doc", "CSV", "The part list with sizes, weight and costs, to open in Excel"},
       {labelsPdfAction_, "barcode", "Labels", "Adhesive labels with a barcode to identify each cut part"},
+      {drawingsAction_, "workshop", "Drawings", "A dimensioned drawing of each part in PDF: standard scale, overall size, holes numbered "
+                                                 "with a table of positions and diameters, bend lines, and a title block with material, "
+                                                 "quantity, order, weight and cut length"},
       {bendSheetAction_, "bend", "Bending sheet", "PDF for the press brake: each part that bends with its bends numbered in order, angle, "
                                             "flanges, backgauge, length and force, and the part folded in 3D"},
       {pressAction_, "machine", "Press brake…", "The press brake: V die, longest bend, force, material, inside radius and K factor"},
@@ -2023,6 +2044,7 @@ Ribbon *MainWindow::buildRibbon ()
    exportMenu->addAction (gcodeAction_);
    exportMenu->addAction (quoteAction_);
    exportMenu->addAction (workshopAction_);
+   exportMenu->addAction (drawingsAction_);
    exportMenu->addAction (bendSheetAction_);
    exportMenu->addAction (labelsPdfAction_);
    exportMenu->addAction (csvAction_);
@@ -2063,7 +2085,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->addLarge (quoteAction_);
    r->addLarge (workshopAction_);
    r->addSmall ({labelsPdfAction_, csvAction_, logAction_});
-   r->addSmall ({bendSheetAction_, pressAction_});
+   r->addSmall ({drawingsAction_, bendSheetAction_, pressAction_});
 
    r->addStretch ();
    r->beginGroup (T ("Help"));
@@ -2972,6 +2994,17 @@ void MainWindow::showPartsMenu (const QPoint &pos)
    QMenu menu (this);
    menu.addAction (Theme::icon (QStringLiteral ("dims")), T ("Details and how many fit…"), this, [this, row] { showPartInfo (row); });
    menu.addAction (Theme::icon (QStringLiteral ("edit")), T ("Edit…"), this, [this, row] { editPart (row); });
+   menu.addAction (Theme::icon (QStringLiteral ("workshop")), T ("Drawing of this part (PDF)…"), this, [this, row] {
+      const QString base = QString::fromStdString (parts_[static_cast<size_t> (row)].id).replace (QRegularExpression (QStringLiteral ("[\\\\/:*?\"<>|]")), QStringLiteral ("_"));
+      const QString path = QFileDialog::getSaveFileName (this, T ("Part drawings"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      if (!path.isEmpty ()) {
+         if (exportPartDrawings (path, row)) {
+            statusBar ()->showMessage (T ("Part drawings saved in %1").arg (path), 6000);
+         } else {
+            QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+         }
+      }
+   });
    if (manualMode_) {
       menu.addAction (Theme::icon (QStringLiteral ("target")), T ("Place on the sheet"), this, &MainWindow::onPlaceSelected);
       menu.addAction (fillAction_);
@@ -3285,6 +3318,8 @@ void MainWindow::startNesting ()
    }
    firstUsed_ = -1.0;
    firstBins_ = 0;
+   cutSheets_.clear (); // a new layout: none of its sheets is cut yet
+   cutLogged_ = false;
    pendingSignature_ = inputSignature ();
    job_ = new NestJob (parts_, currentBin (), currentConfig (), this);
    progress_->setRange (0, std::max (1, totalCopies ()));
@@ -3654,6 +3689,7 @@ void MainWindow::updateResultPanel ()
       statPlaced_->style ()->polish (statPlaced_);
    }
    statSheets_->setText (QString::number (sol.binsUsed));
+   applyCutSheets ();
    statDensity_->setText (T ("%1 %").arg (QLocale ().toString (sol.density * 100.0, 'f', 1)));
 
    const Box box = layout_.sheetBox ();
@@ -5368,7 +5404,7 @@ void MainWindow::arrangeMenus ()
    QMenu *exports = file->addMenu (Theme::icon (QStringLiteral ("export")), T ("E&xport"));
    add (exports, {exportAction_, dxfAction_, flatDxfAction_, gcodeAction_, nullptr, saveAction_});
    QMenu *docs = file->addMenu (Theme::icon (QStringLiteral ("doc")), T ("&Documents"));
-   add (docs, {quoteAction_, workshopAction_, bendSheetAction_, labelsPdfAction_, csvAction_});
+   add (docs, {quoteAction_, workshopAction_, drawingsAction_, bendSheetAction_, labelsPdfAction_, csvAction_});
    add (file, {nullptr, quitAction_});
 
    QMenu *edit = bar->addMenu (T ("&Edit"));
@@ -5447,6 +5483,17 @@ void MainWindow::arrangeMenus ()
          openProgram (path);
       }
    });
+   nextCutAction_ = new QAction (T ("Mark the next sheet as &cut"), this);
+   nextCutAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+C")));
+   nextCutAction_->setToolTip (T ("Production: the first sheet not cut yet is marked as cut (greyed, with a stamp). Right click on a "
+                                  "sheet to mark any one. When all are cut, the job goes into the job log."));
+   connect (nextCutAction_, &QAction::triggered, this, [this] {
+      if (!markNextSheetCut ()) {
+         statusBar ()->showMessage (T ("All the sheets are marked as cut"), 4000);
+      }
+   });
+   noneCutAction_ = new QAction (T ("Clear the sheets cut"), this);
+   connect (noneCutAction_, &QAction::triggered, this, [this] { setAllSheetsCut (false); });
    logAction_ = new QAction (T ("Job &log…"), this);
    logAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+J")));
    Ribbon::setIcon (logAction_, QStringLiteral ("log"));
@@ -5519,7 +5566,7 @@ void MainWindow::arrangeMenus ()
       }
    });
    connect (skeletonChip_, &QWidget::customContextMenuRequested, this, [this, pieces] (const QPoint &at) { pieces->exec (skeletonChip_->mapToGlobal (at)); });
-   add (cut, {nullptr, gcodeAction_});
+   add (cut, {nullptr, gcodeAction_, nullptr, nextCutAction_, noneCutAction_});
 
    QMenu *help = bar->addMenu (T ("&Help"));
    shortcutsAction_ = new QAction (T ("&Keyboard shortcuts"), this);
@@ -5720,6 +5767,106 @@ bool MainWindow::exportWorkSheet (const QString &path)
    return WorkSheet::writePdf (path, in);
 }
 
+// ------------------------------------------------------------------------------ sheets cut
+
+int MainWindow::sheetsCut () const
+{
+   int n = 0;
+   for (size_t s = 0; s < cutSheets_.size () && static_cast<int> (s) < layout_.sheetCount (); ++s) {
+      n += cutSheets_[s] ? 1 : 0;
+   }
+   return n;
+}
+
+void MainWindow::setSheetCut (int sheet, bool cut)
+{
+   if (sheet < 0 || sheet >= layout_.sheetCount ()) {
+      return;
+   }
+   cutSheets_.resize (static_cast<size_t> (layout_.sheetCount ()), false);
+   if (cutSheets_[static_cast<size_t> (sheet)] == cut) {
+      return;
+   }
+   cutSheets_[static_cast<size_t> (sheet)] = cut;
+   applyCutSheets (cut);
+}
+
+void MainWindow::setAllSheetsCut (bool cut)
+{
+   cutSheets_.assign (static_cast<size_t> (std::max (0, layout_.sheetCount ())), cut);
+   if (!cut) {
+      cutLogged_ = false;
+   }
+   applyCutSheets (cut);
+}
+
+bool MainWindow::markNextSheetCut ()
+{
+   cutSheets_.resize (static_cast<size_t> (std::max (0, layout_.sheetCount ())), false);
+   for (size_t s = 0; s < cutSheets_.size (); ++s) {
+      if (!cutSheets_[s]) {
+         setSheetCut (static_cast<int> (s), true);
+         view_->showSheet (static_cast<int> (std::min (s + 1, cutSheets_.size () - 1)));
+         return true;
+      }
+   }
+   return false;
+}
+
+void MainWindow::applyCutSheets (bool justMarked)
+{
+   const int sheets = layout_.sheetCount ();
+   if (static_cast<int> (cutSheets_.size ()) > sheets) {
+      cutSheets_.resize (static_cast<size_t> (std::max (0, sheets)));
+   }
+   view_->setCutSheets (cutSheets_);
+   const int cut = sheetsCut ();
+   int piecesCut = 0;
+   for (const auto &it : layout_.items ()) {
+      piecesCut += it.binIndex >= 0 && static_cast<size_t> (it.binIndex) < cutSheets_.size () && cutSheets_[static_cast<size_t> (it.binIndex)] ? 1 : 0;
+   }
+   if (statSheets_ && sheets > 0) {
+      statSheets_->setText (cut > 0 ? T ("✓ %1 / %2").arg (cut).arg (sheets) : QString::number (sheets));
+      statSheets_->setToolTip (cut > 0 ? T ("%1 of %2 sheets cut (%3 of %4 pieces)").arg (cut).arg (sheets).arg (piecesCut).arg (layout_.items ().size ())
+                                       : QString ());
+   }
+   if (nextCutAction_) {
+      nextCutAction_->setEnabled (sheets > 0 && cut < sheets);
+      noneCutAction_->setEnabled (cut > 0);
+   }
+   if (justMarked && sheets > 0) {
+      if (cut == sheets && !cutLogged_) {
+         // The whole job is cut: into the log, as a program sent would be.
+         JobLog::append (jobRecord (T ("Workshop"), T ("All sheets marked as cut")));
+         cutLogged_ = true;
+         statusBar ()->showMessage (T ("Job done: all %1 sheets cut. It is in the job log (Ctrl+Shift+J).").arg (sheets), 8000);
+      } else {
+         statusBar ()->showMessage (T ("%1 of %2 sheets cut · %3 of %4 pieces").arg (cut).arg (sheets).arg (piecesCut).arg (layout_.items ().size ()), 5000);
+      }
+   }
+   updateWindowTitle ();
+}
+
+void MainWindow::showSheetMenu (int sheet, const QPoint &global)
+{
+   if (sheet < 0 || sheet >= layout_.sheetCount ()) {
+      return;
+   }
+   QMenu menu (this);
+   QAction *one = menu.addAction (T ("Sheet %1 cut").arg (sheet + 1));
+   one->setCheckable (true);
+   one->setChecked (static_cast<size_t> (sheet) < cutSheets_.size () && cutSheets_[static_cast<size_t> (sheet)]);
+   connect (one, &QAction::toggled, this, [this, sheet] (bool on) { setSheetCut (sheet, on); });
+   menu.addSeparator ();
+   QAction *all = menu.addAction (T ("All sheets cut"));
+   connect (all, &QAction::triggered, this, [this] { setAllSheetsCut (true); });
+   all->setEnabled (sheetsCut () < layout_.sheetCount ());
+   menu.addAction (noneCutAction_);
+   menu.addSeparator ();
+   menu.addAction (logAction_);
+   menu.exec (global);
+}
+
 bool MainWindow::exportFlatPatterns (const QString &path)
 {
    if (parts_.empty ()) {
@@ -5731,6 +5878,28 @@ bool MainWindow::exportFlatPatterns (const QString &path)
    }
    const std::string data = nestalis::flatPatternsDxf (parts_);
    return file.write (data.data (), static_cast<qint64> (data.size ())) == static_cast<qint64> (data.size ());
+}
+
+bool MainWindow::exportPartDrawings (const QString &path, int row)
+{
+   PartDrawings::Input in;
+   if (row >= 0 && row < static_cast<int> (parts_.size ())) {
+      in.parts.push_back (parts_[static_cast<size_t> (row)]);
+   } else {
+      in.parts = parts_;
+   }
+   if (in.parts.empty ()) {
+      return false;
+   }
+   const QuoteSettings quote = Quoting::loadSettings ();
+   in.job = jobName ();
+   in.order = jobInfo_.order;
+   in.customer = jobInfo_.customer;
+   in.batch = jobInfo_.batch;
+   in.material = quote.material.name;
+   in.thickness = quote.material.thickness;
+   in.density = quote.material.density;
+   return PartDrawings::writePdf (path, in);
 }
 
 bool MainWindow::exportBendSheet (const QString &path)
@@ -5958,6 +6127,11 @@ ProjectData MainWindow::projectData () const
    d.commonLine = commonLine_;
    d.headShield = headShield_;
    d.job = jobInfo_;
+   for (size_t s = 0; s < cutSheets_.size () && static_cast<int> (s) < layout_.sheetCount (); ++s) {
+      if (cutSheets_[s]) {
+         d.cutSheets.push_back (static_cast<int> (s));
+      }
+   }
    return d;
 }
 
@@ -6096,6 +6270,8 @@ bool MainWindow::newProject (bool force)
    fromNest_ = editedByHand_ = nestCancelled_ = false;
    nestSignature_.clear ();
    jobInfo_ = JobInfo ();
+   cutSheets_.clear ();
+   cutLogged_ = false;
    undo_.clear ();
    redo_.clear ();
    haveCurrent_ = false;
@@ -6161,6 +6337,14 @@ bool MainWindow::loadProject (const QString &path, bool recovered)
       }
    }
    jobInfo_ = d.job;
+   cutSheets_.clear ();
+   for (int s : d.cutSheets) {
+      if (s >= 0 && s < 100000) {
+         cutSheets_.resize (std::max (cutSheets_.size (), static_cast<size_t> (s) + 1), false);
+         cutSheets_[static_cast<size_t> (s)] = true;
+      }
+   }
+   cutLogged_ = false; // decided once the placement is back (below)
    view_->setMachineKind (static_cast<int> (machine_.kind));
    remnant_ = d.remnant;
    if (remnantAction_) {
@@ -6194,6 +6378,8 @@ bool MainWindow::loadProject (const QString &path, bool recovered)
    updateCutPanel ();
    recordState ();
    updateUndoActions ();
+   // A job saved with all its sheets cut was logged then.
+   cutLogged_ = layout_.sheetCount () > 0 && sheetsCut () == layout_.sheetCount ();
    if (recovered) {
       // Back under its own name (or none), with its changes still unsaved.
       projectPath_ = QSettings ().value (QStringLiteral ("recuperacion/proyecto")).toString ();

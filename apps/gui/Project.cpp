@@ -229,6 +229,13 @@ QByteArray toJson (const ProjectData &d)
       job[QStringLiteral ("colada")] = d.job.batch;
       root[QStringLiteral ("trabajo")] = job;
    }
+   if (!d.cutSheets.empty ()) {
+      QJsonArray cut; // production: the sheets already cut
+      for (int s : d.cutSheets) {
+         cut.append (s);
+      }
+      root[QStringLiteral ("chapasCortadas")] = cut;
+   }
 
    QJsonObject view;
    view[QStringLiteral ("retal")] = d.remnant;
@@ -377,6 +384,11 @@ bool fromJson (const QByteArray &json, ProjectData &d, QString *error)
    out.job.due = QDate::fromString (job.value (QStringLiteral ("entrega")).toString (), Qt::ISODate);
    out.job.notes = job.value (QStringLiteral ("notas")).toString ();
    out.job.batch = job.value (QStringLiteral ("colada")).toString ();
+   for (const QJsonValue &v : root.value (QStringLiteral ("chapasCortadas")).toArray ()) {
+      if (v.toInt (-1) >= 0) {
+         out.cutSheets.push_back (v.toInt ());
+      }
+   }
    out.remnant = root.value (QStringLiteral ("vista")).toObject ().value (QStringLiteral ("retal")).toBool (false);
    out.skeleton = std::clamp (root.value (QStringLiteral ("vista")).toObject ().value (QStringLiteral ("esqueleto")).toDouble (0.0), 0.0, 5000.0);
    out.commonLine = root.value (QStringLiteral ("vista")).toObject ().value (QStringLiteral ("lineaComun")).toBool (false);

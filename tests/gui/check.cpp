@@ -34,6 +34,7 @@
 #include "View3D.hpp"
 #include "BentPart.hpp"
 #include "BendSheet.hpp"
+#include "PartDrawings.hpp"
 #include "PressBrake.hpp"
 #include "nestalis/io/DxfImport.hpp"
 #include <QRadioButton>
@@ -2450,6 +2451,66 @@ static void bentExamples (MainWindow &w)
    CHECK (w.exportWorkSheet ("bent_examples_shop.pdf"));
 }
 
+// ---- production: sheets marked as cut, the job log's chart, part drawings
+static void production (MainWindow &w)
+{
+   // The bent parts job (from bentExamples): two sheets.
+   const int sheets = w.manualLayout ().sheetCount ();
+   std::printf ("production: %d sheets\n", sheets);
+   CHECK (sheets >= 2);
+   if (sheets < 2) return;
+   w.setAllSheetsCut (false);
+   const size_t logged = JobLog::load ().size ();
+   w.setSheetCut (0, true);
+   pump (100);
+   CHECK (w.sheetsCut () == 1 && w.cutSheets ().size () >= 1 && w.cutSheets ()[0]);
+   w.grab ().save ("ui_98_sheets_cut.png");
+   // Kept in the project.
+   CHECK (w.saveProject ("production.nestalis"));
+   CHECK (w.newProject (true));
+   CHECK (w.sheetsCut () == 0);
+   CHECK (w.openProject ("production.nestalis"));
+   pump (200);
+   std::printf ("production: after reopening, %d of %d cut\n", w.sheetsCut (), w.manualLayout ().sheetCount ());
+   CHECK (w.sheetsCut () == 1);
+   // The rest, one after the other: the job goes into the log once, when the last one is cut.
+   while (w.markNextSheetCut ()) {
+   }
+   pump (50);
+   const std::vector<JobRecord> records = JobLog::load ();
+   std::printf ("production: %d of %d cut, sheet count %d, log at %s\n", w.sheetsCut (), sheets, w.manualLayout ().sheetCount (), JobLog::path ().toUtf8 ().constData ());
+   std::printf ("production: log %zu -> %zu, last «%s»\n", logged, records.size (), records.empty () ? "" : records.back ().result.toUtf8 ().constData ());
+   CHECK (w.sheetsCut () == sheets && records.size () == logged + 1);
+   w.setAllSheetsCut (true);
+   CHECK (JobLog::load ().size () == logged + 1); // not twice
+   {
+      JobLogDialog log ([] (const QString &) {}, &w);
+      log.show ();
+      pump (100);
+      CHECK (log.findChild<QWidget *> ("jobLogChart") != nullptr);
+      log.grab ().save ("ui_99_job_log_chart.png");
+   }
+   w.setAllSheetsCut (false);
+   CHECK (w.sheetsCut () == 0);
+
+   // Part drawings: holes found and measured, a standard scale, a page a part.
+   CHECK (std::abs (PartDrawings::scaleFor (300, 200, 200, 150) - 0.5) < 1e-12);
+   CHECK (PartDrawings::scaleText (0.5) == "1:2" && PartDrawings::scaleText (2.0) == "2:1");
+   const std::vector<nestalis::Part> parts = w.partList ();
+   bool channel = false;
+   for (const auto &p : parts) {
+      if (p.id.rfind ("Channel", 0) != 0) continue;
+      const auto holes = PartDrawings::holes (p);
+      std::printf ("production: %s: %zu holes, the first Ø%.2f at %.2f, %.2f\n", p.id.c_str (), holes.size (), holes.empty () ? 0.0 : holes[0].diameter,
+                   holes.empty () ? 0.0 : holes[0].x, holes.empty () ? 0.0 : holes[0].y);
+      channel = holes.size () == 4 && std::abs (holes[0].diameter - 9.0) < 0.05;
+   }
+   CHECK (channel);
+   CHECK (w.exportPartDrawings ("part_drawings.pdf"));
+   CHECK (QFileInfo ("part_drawings.pdf").size () > 20000);
+   CHECK (w.exportPartDrawings ("one_drawing.pdf", 1));
+}
+
 static void part3D (MainWindow &w)
 {
    auto seg = [] (QPointF a, QPointF b) {
@@ -3282,6 +3343,7 @@ int main (int argc, char **argv)
       bentPart (w);
       pressBrake (w);
       bentExamples (w);
+      production (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -4473,6 +4535,7 @@ int main (int argc, char **argv)
    bentPart (w);
    pressBrake (w);
    bentExamples (w);
+   production (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;
