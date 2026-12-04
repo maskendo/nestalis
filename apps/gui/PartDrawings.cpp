@@ -181,7 +181,7 @@ bool writePdf (const QString &path, const Input &in)
       const double tableW = table ? 74.0 : 0.0;
       // Two places for it: wide, above the title block; or tall, to its left (down to the notes).
       const QRectF wide (m + 22.0, m + 16.0, pageW - 2 * m - 30.0 - tableW, pageH - 2 * m - tbH - 30.0);
-      const QRectF tall (m + 22.0, m + 16.0, pageW - 2 * m - 30.0 - std::max (tableW, tbW), pageH - 2 * m - 16.0 - 30.0);
+      const QRectF tall (m + 22.0, m + 12.0, pageW - 2 * m - 30.0 - std::max (tableW, tbW), pageH - 2 * m - 12.0 - 24.0);
       const double wideScale = scaleFor (w, h, wide.width (), wide.height ()), tallScale = scaleFor (w, h, tall.width (), tall.height ());
       const QRectF room = tallScale > wideScale ? tall : wide;
       const double scale = std::max (wideScale, tallScale);
@@ -222,11 +222,24 @@ bool writePdf (const QString &path, const Input &in)
          }
          p.drawPolyline (line);
          if (angle != 0.0) {
+            // Along the line, a quarter or three quarters of the way (one line and the next), so
+            // the angles of near lines do not run into each other.
             font (7, true);
             p.setPen (angle > 0.0 ? accent : orange);
-            const QPointF mid = (line.first () + line.last ()) / 2.0;
-            p.drawText (QRectF (mid.x () - u (12), mid.y () - u (5.5), u (24), u (4.5)), Qt::AlignCenter,
-                        (angle > 0.0 ? T ("UP %1°") : T ("DOWN %1°")).arg (num (std::fabs (angle), 1)));
+            const QPointF a = line.first (), b = line.last ();
+            const double t = k % 2 == 0 ? 0.25 : 0.75;
+            const QPointF spot = a + (b - a) * t;
+            double deg = std::atan2 (b.y () - a.y (), b.x () - a.x ()) * 180.0 / M_PI;
+            if (deg > 90.0) {
+               deg -= 180.0;
+            } else if (deg <= -90.0) {
+               deg += 180.0;
+            }
+            p.save ();
+            p.translate (spot);
+            p.rotate (deg);
+            p.drawText (QRectF (-u (14), -u (5.2), u (28), u (4.5)), Qt::AlignCenter, (angle > 0.0 ? T ("UP %1°") : T ("DOWN %1°")).arg (num (std::fabs (angle), 1)));
+            p.restore ();
          }
       }
       // Hole centres: crosses and numbers.
@@ -342,7 +355,7 @@ bool writePdf (const QString &path, const Input &in)
       if (!bends.empty ()) {
          notes << T ("Flat pattern: bend lines dash-dotted (blue up, orange down), %1 bends.").arg (bends.size ());
       }
-      text (m + 3.0, pageH - m - 10.0, pageW - 2 * m - tbW - 6.0, 8.0, notes.join (QStringLiteral ("  ")), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap);
+      text (m + 3.0, pageH - m - 9.0, pageW - 2 * m - tbW - 6.0, 8.0, notes.join (QStringLiteral ("  ")), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap);
 
       // ---- title block contents
       const double rows[] = {tbY, tbY + 13.0, tbY + 21.0, tbY + 29.0, tbY + 37.0, tbY + tbH};
