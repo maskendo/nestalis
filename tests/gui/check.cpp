@@ -2513,9 +2513,47 @@ static void production (MainWindow &w)
    CHECK (w.exportPartDrawings ("one_drawing.pdf", 1));
 }
 
+// Every option added lately must be reachable from the menus (and so from Ctrl+K): an action used in
+// a menu before it was made would leave a hole there and no error.
+static void menusHaveEverything (MainWindow &w)
+{
+   QStringList texts;
+   std::function<void (const QList<QAction *> &)> walk = [&] (const QList<QAction *> &actions) {
+      for (QAction *a : actions) {
+         if (a->menu ()) {
+            walk (a->menu ()->actions ());
+         } else if (!a->isSeparator ()) {
+            texts << a->text ();
+         }
+      }
+   };
+   walk (w.menuBar ()->actions ());
+   const char *wanted[] = {"&Bent part…",        "Press brake…",           "&Bending sheet (PDF)…", "Export &flat patterns (DXF)…",
+                           "Part &drawings (PDF)…", "Mark the next sheet as &cut", "Clear the sheets cut", "&What's new",
+                           "&Report a problem…", "Translate Nestalis…",    "Job &log…",             "&About Nestalis"};
+   int missing = 0;
+   for (const char *t : wanted) {
+      if (!texts.contains (I18n::text (t))) {
+         std::printf ("menus: «%s» is not in the menus\n", t);
+         ++missing;
+      }
+   }
+   std::printf ("menus: %d options, %d of the newest missing\n", int (texts.size ()), missing);
+   CHECK (missing == 0);
+   // The Language button of the ribbon opens the same menu, with Translate at its foot.
+   QMenu *languages = nullptr;
+   for (QMenu *m : w.findChildren<QMenu *> ()) {
+      for (QAction *a : m->actions ()) {
+         if (a->text () == I18n::text ("Translate Nestalis…")) languages = m;
+      }
+   }
+   CHECK (languages != nullptr && languages->actions ().size () >= 7);
+}
+
 // ---- for the community: a problem report, what's new, translations from a file
 static void community (MainWindow &w)
 {
+   menusHaveEverything (w);
    const QString info = Community::systemInfo ();
    std::printf ("community: %s\n", info.left (60).toUtf8 ().constData ());
    CHECK (info.startsWith ("Nestalis") && info.contains ("Qt "));

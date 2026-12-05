@@ -5438,6 +5438,13 @@ void MainWindow::arrangeMenus ()
       a->setData (l.code);
       languageGroup->addAction (a);
    }
+   // Made here, before it goes into the menu (the Help actions come later).
+   translateAction_ = new QAction (T ("Translate Nestalis…"), this);
+   translateAction_->setToolTip (T ("How far each language goes, and a file to translate Nestalis into yours"));
+   connect (translateAction_, &QAction::triggered, this, [this] {
+      TranslateDialog dialog (this);
+      dialog.exec ();
+   });
    languages->addSeparator ();
    languages->addAction (translateAction_);
    languageAction_ = new QAction (T ("Language…"), this);
@@ -5596,12 +5603,6 @@ void MainWindow::arrangeMenus ()
             QMessageBox::warning (&dialog, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
          }
       });
-      dialog.exec ();
-   });
-   translateAction_ = new QAction (T ("Translate Nestalis…"), this);
-   translateAction_->setToolTip (T ("How far each language goes, and a file to translate Nestalis into yours"));
-   connect (translateAction_, &QAction::triggered, this, [this] {
-      TranslateDialog dialog (this);
       dialog.exec ();
    });
    aboutAction_ = new QAction (T ("&About Nestalis"), this);
