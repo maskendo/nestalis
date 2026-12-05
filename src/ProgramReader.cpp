@@ -260,6 +260,7 @@ ProgramReader::Result readHpgl (const std::vector<std::string> &lines, const Pro
                   ++rd.r.ignitions;
                   if (pen == 1) {
                      rd.r.pierces.push_back (ProgramReader::Pierce {pos, rd.sheet, line});
+                     rd.r.switchOns.push_back (ProgramReader::Pierce {pos, rd.sheet, line});
                   }
                }
                down = d;
@@ -360,6 +361,7 @@ ProgramReader::Result readDxf (const std::vector<std::string> &lines, const Prog
       ++rd.r.ignitions;
       if (!mark) {
          rd.r.pierces.push_back (ProgramReader::Pierce {sh.pts.front (), rd.sheet, sh.line});
+         rd.r.switchOns.push_back (ProgramReader::Pierce {sh.pts.front (), rd.sheet, sh.line});
       }
       std::vector<CutPoint> pts = sh.pts;
       if (sh.closed) {
@@ -467,6 +469,280 @@ bool looksLikeHpgl (const std::vector<std::string> &lines)
    }
    return false;
 }
+
+/// A code of the options ("M71", "M03 S{power}", "7") as a word: its letter (0 for an ESSI number) and value.
+struct Code {
+   char letter {0};
+   double value {0.0};
+};
+
+std::vector<Code> codes (const std::vector<std::string> &texts)
+{
+   std::vector<Code> out;
+   for (const std::string &t : texts) {
+      std::string first;
+      for (char c : t) {
+         if (std::isspace (static_cast<unsigned char> (c))) {
+            if (!first.empty ()) {
+               break;
+            }
+         } else {
+            first += c;
+         }
+      }
+      const size_t brace = first.find ('{');
+      if (brace != std::string::npos) {
+         first.erase (brace);
+      }
+      if (first.empty ()) {
+         continue;
+      }
+      if (std::isdigit (static_cast<unsigned char> (first[0]))) {
+         out.push_back (Code {0, std::strtod (first.c_str (), nullptr)}); // ESSI
+         continue;
+      }
+      std::vector<Word> ws;
+      if (words (stripComments (first), ws) && !ws.empty ()) {
+         out.push_back (Code {ws.front ().letter, ws.front ().value});
+      }
+   }
+   return out;
+}
+
+bool matches (const std::vector<Code> &list, char letter, double value)
+{
+   return std::any_of (list.begin (), list.end (), [&] (const Code &c) { return c.letter == letter && std::fabs (c.value - value) < 1e-9; });
+}
+
+/// ESSI: after "%", lines that start with a sign (moves) or a digit (codes), nothing with letters
+/// (but in a comment, between the codes 3 and 4).
+bool looksLikeEssi (const std::vector<std::string> &lines)
+{
+   bool comment = false, moves = false;
+   int checked = 0;
+   for (const std::string &l : lines) {
+      std::string s;
+      for (char c : l) {
+         if (!std::isspace (static_cast<unsigned char> (c))) {
+            s += c;
+         }
+      }
+      if (s.empty () || s == "%") {
+         continue;
+      }
+      if (comment) {
+         comment = s != "4";
+         continue;
+      }
+      if (s == "3") {
+         comment = true;
+         continue;
+      }
+      if (std::any_of (s.begin (), s.end (), [] (char c) { return std::isalpha (static_cast<unsigned char> (c)); })) {
+         return false;
+      }
+      if (s[0] == '+' || s[0] == '-') {
+         moves = true;
+      } else if (!std::isdigit (static_cast<unsigned char> (s[0]))) {
+         return false;
+      }
+      if (++checked > 400) {
+         break;
+      }
+   }
+   return moves;
+}
+
+ProgramReader::Result readEssi (const std::vector<std::string> &lines, const ProgramReader::Options &options)
+{
+   Reader rd (options);
+   rd.r.essi = true;
+   rd.r.lines = static_cast<int> (lines.size ());
+   const double unit = options.essiUnit > 0.0 ? options.essiUnit : 0.1;
+   const std::vector<Code> on = codes (options.beamOn), off = codes (options.beamOff), markOn = codes (options.markOn), markOff = codes (options.markOff);
+   CutPoint pos;
+   bool absolute = false, rapid = false, beam = false, marking = false, comment = false, ended = false;
+   double feed = options.feed;
+   struct Ignition {
+      CutPoint at;
+      int sheet, line;
+      bool afterRapid, dwell, decided, cuts;
+   };
+   std::vector<Ignition> ignitions;
+   bool pending = false, rapidSinceOff = true;
+   auto switchOn = [&] (int line, bool mark) {
+      if (!beam) {
+         ++rd.r.ignitions;
+         ignitions.push_back (Ignition {pos, rd.sheet, line, rapidSinceOff, false, false, false});
+         pending = true;
+      }
+      beam = true;
+      marking = mark;
+   };
+   for (size_t li = 0; li < lines.size (); ++li) {
+      const int line = static_cast<int> (li);
+      std::string s;
+      for (char c : lines[li]) {
+         if (!std::isspace (static_cast<unsigned char> (c))) {
+            s += c;
+         }
+      }
+      if (ended || s.empty () || s == "%") {
+         rd.r.lineEnd.push_back (rd.t);
+         continue;
+      }
+      if (comment) {
+         comment = s != "4";
+         rd.r.lineEnd.push_back (rd.t);
+         continue;
+      }
+      if (s[0] == '+' || s[0] == '-') {
+         // Signed numbers; a sign with nothing after it at the end is the direction of an arc.
+         std::vector<double> n;
+         char direction = 0;
+         size_t i = 0;
+         bool bad = false;
+         while (i < s.size ()) {
+            const char sign = s[i++];
+            if (sign != '+' && sign != '-') {
+               bad = true;
+               break;
+            }
+            size_t j = i;
+            while (j < s.size () && (std::isdigit (static_cast<unsigned char> (s[j])) || s[j] == '.')) {
+               ++j;
+            }
+            if (j == i) {
+               if (j == s.size ()) {
+                  direction = sign;
+               } else {
+                  bad = true;
+               }
+               break;
+            }
+            const double v = std::strtod (s.substr (i, j - i).c_str (), nullptr);
+            n.push_back (sign == '-' ? -v : v);
+            i = j;
+         }
+         if (bad || (n.size () != 2 && n.size () != 4)) {
+            rd.warn (line, "essi", "\u201c" + lines[li] + "\u201d is not understood");
+            rd.r.lineEnd.push_back (rd.t);
+            continue;
+         }
+         ProgramMove m;
+         m.from = pos;
+         m.to = absolute ? CutPoint {n[0] * unit, n[1] * unit} : CutPoint {pos.x + n[0] * unit, pos.y + n[1] * unit};
+         m.line = line;
+         m.kind = rapid ? ProgramMove::Rapid : !beam ? ProgramMove::Bridge : marking ? ProgramMove::Mark : ProgramMove::Cut;
+         if (n.size () == 4) {
+            m.arc = direction == '-' ? 2 : 3;
+            m.centre = CutPoint {pos.x + n[2] * unit, pos.y + n[3] * unit};
+            if (direction == 0) {
+               rd.warn (line, "essiArc", "an arc without its direction: taken as anticlockwise");
+            }
+         }
+         if (m.kind == ProgramMove::Rapid) {
+            rapidSinceOff = true;
+         }
+         if (pending && beam && m.kind != ProgramMove::Rapid && !ignitions.empty ()) {
+            ignitions.back ().decided = true;
+            ignitions.back ().cuts = m.kind == ProgramMove::Cut;
+            pending = false;
+         }
+         rd.add (m, rapid ? options.rapid : feed);
+         pos = m.to;
+         if (beam && m.kind != ProgramMove::Rapid) {
+            rapidSinceOff = false;
+         }
+         rd.r.lineEnd.push_back (rd.t);
+         continue;
+      }
+      // A code, perhaps with a value: "7", "41+500", "39+3000".
+      size_t j = 0;
+      while (j < s.size () && std::isdigit (static_cast<unsigned char> (s[j]))) {
+         ++j;
+      }
+      if (j == 0) {
+         rd.warn (line, "essi", "\u201c" + lines[li] + "\u201d is not understood");
+         rd.r.lineEnd.push_back (rd.t);
+         continue;
+      }
+      const int code = std::atoi (s.substr (0, j).c_str ());
+      const bool hasValue = j < s.size ();
+      const double value = hasValue ? std::strtod (s.substr (j).c_str (), nullptr) : 0.0;
+      if (matches (markOn, 0, code)) {
+         switchOn (line, true);
+      } else if (matches (markOff, 0, code) || matches (off, 0, code)) {
+         beam = false;
+         marking = false;
+         pending = false;
+      } else if (matches (on, 0, code)) {
+         switchOn (line, false);
+      } else {
+         switch (code) {
+         case 0: rd.stop (); break; // a stop: the next sheet (or the end)
+         case 63:
+         case 64:
+         case 90: ended = true; break;
+         case 3: comment = true; break;
+         case 4: break;
+         case 5: rapid = true; break;
+         case 6: rapid = false; break;
+         case 7:
+         case 53: switchOn (line, false); break;
+         case 8:
+         case 54:
+         case 10:
+            beam = false;
+            marking = false;
+            pending = false;
+            break;
+         case 9: switchOn (line, true); break;
+         case 29:
+         case 30: rd.r.machineKerf = true; break;
+         case 38:
+         case 40:
+         case 45:
+         case 46:
+         case 47:
+         case 48:
+         case 51:
+         case 52:
+         case 83: break;
+         case 39:
+            if (value > 0.0) {
+               feed = value;
+            }
+            break;
+         case 41:
+            if (hasValue && value > 0.0) {
+               rd.t += value / 1000.0;
+               rd.r.dwellSeconds += value / 1000.0;
+            }
+            if (pending && !ignitions.empty ()) {
+               ignitions.back ().dwell = true;
+            }
+            break;
+         case 81: absolute = false; break;
+         case 82: absolute = true; break;
+         default: rd.warn (line, "essi" + std::to_string (code), "code " + std::to_string (code) + " is unknown: it has been ignored");
+         }
+      }
+      rd.r.lineEnd.push_back (rd.t);
+   }
+   const bool dwells = std::any_of (ignitions.begin (), ignitions.end (), [] (const Ignition &ig) { return ig.dwell; });
+   for (const Ignition &ig : ignitions) {
+      if (ig.decided && ig.cuts) {
+         rd.r.switchOns.push_back (ProgramReader::Pierce {ig.at, ig.sheet, ig.line});
+         if (dwells ? ig.dwell : ig.afterRapid) {
+            rd.r.pierces.push_back (ProgramReader::Pierce {ig.at, ig.sheet, ig.line});
+         }
+      }
+   }
+   rd.r.beamOnAtEnd = beam;
+   rd.finish ();
+   return rd.r;
+}
 } // namespace
 
 void ProgramReader::Bounds::add (const CutPoint &p)
@@ -519,12 +795,19 @@ ProgramReader::Result ProgramReader::read (const std::string &text, const Option
    if (looksLikeDxf (lines)) {
       return readDxf (lines, options);
    }
+   if (looksLikeEssi (lines)) {
+      return readEssi (lines, options);
+   }
+   const std::vector<Code> onCodes = codes (options.beamOn), offCodes = codes (options.beamOff), markOnCodes = codes (options.markOn),
+                           markOffCodes = codes (options.markOff);
 
    // A first look: torch codes (M7/M8 without M3/M5), the Z axis, the power and depth used.
    std::vector<std::string> clean;
    clean.reserve (lines.size ());
    bool m345 = false, anyZ = false;
    double maxS = 0.0, minZ = 0.0;
+   bool zAbsolute = true; // the heights, not the words: G91 makes Z a step from the height before
+   double zNow = 1e9, zScale = 1.0; // in mm, as the reading goes (G20/G70: inches)
    for (const std::string &l : lines) {
       clean.push_back (stripComments (l));
       std::vector<Word> ws;
@@ -536,9 +819,14 @@ ProgramReader::Result ProgramReader::read (const std::string &text, const Option
             m345 = true;
          } else if (w.letter == 'S') {
             maxS = std::max (maxS, w.value);
+         } else if (w.letter == 'G' && (w.value == 90 || w.value == 91)) {
+            zAbsolute = w.value == 90;
+         } else if (w.letter == 'G' && (w.value == 20 || w.value == 70 || w.value == 21 || w.value == 71)) {
+            zScale = w.value == 20 || w.value == 70 ? 25.4 : 1.0;
          } else if (w.letter == 'Z') {
             anyZ = true;
-            minZ = std::min (minZ, w.value);
+            zNow = zAbsolute || zNow > 1e8 ? w.value * zScale : zNow + w.value * zScale;
+            minZ = std::min (minZ, zNow);
          }
       }
    }
@@ -588,6 +876,22 @@ ProgramReader::Result ProgramReader::read (const std::string &text, const Option
       bool dwellMs = false;
       const bool wasCutting = cutting ();
       for (const Word &w : ws) {
+         // The postprocessor's own codes first (marking before cutting: a marker has its own).
+         if (matches (markOnCodes, w.letter, w.value)) {
+            beam = true;
+            marking = true;
+            continue;
+         }
+         if (matches (markOffCodes, w.letter, w.value) || matches (offCodes, w.letter, w.value)) {
+            beam = false;
+            marking = false;
+            continue;
+         }
+         if (matches (onCodes, w.letter, w.value)) {
+            beam = true;
+            marking = false;
+            continue;
+         }
          if (w.letter == 'G') {
             const double g = w.value;
             if (g == 0 || g == 1 || g == 2 || g == 3) {
@@ -632,6 +936,7 @@ ProgramReader::Result ProgramReader::read (const std::string &text, const Option
          } else if (w.letter == 'X' || w.letter == 'Y') {
             if (dwellBlock && w.letter == 'X') {
                dwellValue = w.value; // Fanuc: G04 X seconds
+               dwellMs = options.dwellUnit == 2;
                continue;
             }
             hasXY = true;
@@ -654,14 +959,19 @@ ProgramReader::Result ProgramReader::read (const std::string &text, const Option
          } else if (w.letter == 'F') {
             if (dwellBlock) {
                dwellValue = w.value; // Sinumerik: G4 F seconds
+               dwellMs = options.dwellUnit == 2;
             } else if (w.value > 0) {
                feed = w.value * scale;
             }
          } else if (w.letter == 'P') {
             if (dwellBlock) {
                dwellValue = w.value;
-               dwellMs = w.text.find ('.') == std::string::npos && w.value >= 50; // Fanuc: P in ms
+               dwellMs = options.dwellUnit == 2 || (options.dwellUnit == 0 && w.text.find ('.') == std::string::npos && w.value >= 50); // Fanuc: P in ms
             }
+         } else if (w.letter == 'K' && dwellBlock) {
+            // Fagor 8055: G04 K in hundredths of a second
+            dwellValue = options.dwellUnit == 1 || options.dwellUnit == 2 ? w.value : w.value / 100.0;
+            dwellMs = options.dwellUnit == 2;
          } else if (w.letter == 'S') {
             power = w.value;
          } else if (w.letter == 'N' || w.letter == 'T' || w.letter == 'D' || w.letter == 'H' || w.letter == 'K' || w.letter == 'Q' || w.letter == 'L'
@@ -735,7 +1045,7 @@ ProgramReader::Result ProgramReader::read (const std::string &text, const Option
                   m.centre = CutPoint {mid.x + side * h * left.x, mid.y + side * h * left.y};
                }
             } else {
-               m.centre = CutPoint {m.from.x + i, m.from.y + j};
+               m.centre = options.absoluteArcCentres ? CutPoint {i, j} : CutPoint {m.from.x + i, m.from.y + j};
                const double r0 = dist (m.centre, m.from), r1 = dist (m.centre, m.to);
                if (std::fabs (r0 - r1) > std::max (0.01, 0.002 * r0)) {
                   rd.warn (line, "radius", "the arc starts " + format (r0) + " mm from the centre and ends at " + format (r1) + " mm");
@@ -776,7 +1086,11 @@ ProgramReader::Result ProgramReader::read (const std::string &text, const Option
       if (ig.decided && ig.cuts && (dwells ? ig.dwell : ig.afterRapid)) {
          r.pierces.push_back (Pierce {ig.at, ig.sheet, ig.line});
       }
+      if (ig.decided && ig.cuts) {
+         r.switchOns.push_back (Pierce {ig.at, ig.sheet, ig.line});
+      }
    }
+   r.beamOnAtEnd = cutting ();
    rd.finish ();
    return r;
 }

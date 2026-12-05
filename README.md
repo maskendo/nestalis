@@ -193,10 +193,22 @@ Each CNC control wants the program its own way. The postprocessor turns the cutt
 | Fanuc · industrial laser | .nc | `%` and program number `O1000`, line numbers, `G04 X` in seconds, fixed decimals. |
 | Siemens Sinumerik | .mpf | `;` comments, `G71`, dwell with `G4 F`. |
 | CNC router (with Z axis) | .nc | Spindle, safe Z, cutting depth, **micro-joints as bridges** at a shallower depth. |
+| ESSI · plasma and oxy-fuel (Esab, Messer, Burny, Koike…) | .esi | Not G-code: ISO 6582 numeric codes (7/8 torch, 29/38 kerf on the control, 5/6 rapid) and incremental moves in tenths of a mm, arcs `+dx+dy+i+j±`, one file per sheet. |
+| EIA plasma · Fangling, Start and similar | .cnc | M07/M08, G41/G40 on the control, G02/G03, no comments and no dwell (the control pierces). |
+| MASSO · plasma | .nc | M03/M05, `G04 P` in milliseconds, arcs. |
+| Fagor 8055 | .nc | `;` comments, line numbers up to N9999, `G71`, `G04 K` in hundredths of a second, arcs. |
+| Marlin · laser | .gcode | `M3 S…` from 0 to 255, M5 off, `;` comments. |
 | DXF per sheet · CypCut and controls with their own CAM | .dxf | Not G-code: one drawing per sheet with the placed parts, without lead-ins, on layers PARTS, HOLES, ENGRAVING and REMNANT. |
 | HP-GL · plotter and knife | .plt | `IN;SP1;PU…;PD…;` in 1/40 mm, pen 2 engraves, one file per sheet. |
 
-Everything can be adjusted: extension, line numbers, comments, decimals, codes, start and end, how the beam is switched on (with `{power}`), engraving, dwell (`{s}`, `{ms}`), G2/G3 arcs with their tolerance, compensation on the control, sheet change, one file per sheet and the Z axis. Built-in ones are not edited: **Duplicate** makes an editable copy, which can be exported and imported as `.json`. A project carries its own postprocessor with it.
+**Any machine.** Two ways in, at the top of the window:
+
+- **Find my machine…**: type the maker of the machine or of its control (46 makers and controls: Bystronic, Trumpf, Bodor, Hypertherm, ESAB, Messer, Fangling, Fagor, Fanuc, Siemens, GRBL, Ruida, OMAX, Weihong, Zünd…) and see which postprocessor suits it and how the program gets there. Machines programmed only with their maker's software get the DXF of each sheet, and the window says so.
+- **Learn from a program…**: open a program that the machine already runs (from its maker, another CAM or written by hand) and Nestalis makes a postprocessor that writes the same way: comments, line numbers (N0010, wrap at N9999), decimals, trailing zeros and decimal points, two-digit codes, spaces, units, absolute or incremental, arcs with I J from the start, I J absolute or R, the codes that switch the beam on and off and the lines around them (lowering a torch, a gas), engraving, the dwell (seconds, milliseconds or hundredths), the kerf on the control, start, setup and end, the stop between sheets, and for routers the Z axis. ESSI, HP-GL and DXF programs too. It lists what it found and what the program did not show.
+
+Every program is **checked**: Nestalis writes it, reads it back as the machine would and compares it with the cutting plan (every contour switched on where it starts, the same length cut and engraved, in the same place, the beam off at the end, a stop between sheets). The window shows the result live, in green or red, and *Export G-code* warns before writing a program that fails.
+
+Everything can be adjusted, in tabs: **Format** (extension, line numbers with digits and wrap, comments, decimals, trailing zeros, decimal point, two-digit codes, spaces, CR LF line ends), **Moves** (mm or inches, absolute or incremental, G2/G3 arcs with their tolerance and centre as I J relative, I J absolute or R, modal G codes and coordinates, ESSI unit), **Beam** (on, off and power `{power}`, engraving and its own off code, pierce dwell `{s}` `{ms}` `{cs}`, compensation on the control), **Program** (start, number, setup, end, between sheets, one file per sheet), **Events** (lines at the start and end of each sheet, before switching on and after switching off, for holes apart, slower small holes; with variables such as `{material}`, `{thickness}`, `{sheet}`, `{part}`, `{x}` `{y}`) and **Z axis**. Built-in ones are not edited: **Duplicate** makes an editable copy, which can be exported and imported as `.json`. A project carries its own postprocessor with it. The full reference is in [docs/POSTPROCESSORS.md](docs/POSTPROCESSORS.md).
 
 The program comments (header, sheets, parts, sheet change) are written in the language of the interface, in plain ASCII because older controls refuse anything else; in English when the interface is in Chinese.
 

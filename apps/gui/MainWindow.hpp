@@ -430,6 +430,8 @@ public:
    /// The cutting plans of the sheets on screen with these settings (remnant line and engraving
    /// as chosen). `itemsOf` (optional): per sheet, the item of each part.
    std::vector<nestalis::CutSheetPlan> planFor (const nestalis::CutParams &params, std::vector<std::vector<int>> *itemsOf = nullptr) const;
+   /// The job's program with @p post, read back and compared with the cutting plan (no job: 0 contours).
+   nestalis::PostProcessor::Check checkPost (const nestalis::PostProcessor &post) const;
    /// The settings the plans use: the machine's, with the lead-in clamped to the spacing, the
    /// cutting order and common lines as chosen.
    nestalis::CutParams effectiveCutParams () const;

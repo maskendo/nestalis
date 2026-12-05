@@ -771,7 +771,7 @@ bool ProgramViewer::send (QString *error)
 void ProgramViewer::read ()
 {
    play (false);
-   ProgramReader::Options options;
+   ProgramReader::Options options = hooks_.reading ? hooks_.reading () : ProgramReader::Options {};
    if (hooks_.rapid) {
       options.rapid = std::max (1.0, hooks_.rapid ());
    }
@@ -809,12 +809,15 @@ void ProgramViewer::updateSummary ()
    const ProgramReader::Result &r = result_;
    if (text_.isEmpty ()) {
       title_->setText (T ("<b>No program open</b>"));
-      summary_->setText (T ("Open a program from any machine (G-code or HP-GL) to see it, measure it and check it "
+      summary_->setText (T ("Open a program from any machine (G-code, ESSI or HP-GL) to see it, measure it and check it "
                             "before cutting, or press <b>This job’s program</b> to see the one it would make now."));
       warnings_->hide ();
       return;
    }
-   QStringList format {r.hpgl ? T ("HP-GL") : r.dxf ? T ("DXF: drawing for the machine’s CAM (no lead-ins)") : T ("G-code")};
+   QStringList format {r.hpgl   ? T ("HP-GL")
+                       : r.dxf  ? T ("DXF: drawing for the machine’s CAM (no lead-ins)")
+                       : r.essi ? T ("ESSI (plasma and oxy-fuel)")
+                                : T ("G-code")};
    if (r.inches) {
       format << T ("in inches");
    }

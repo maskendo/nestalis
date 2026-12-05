@@ -4776,6 +4776,17 @@ void MainWindow::onExportGcode ()
    }
    QSettings settings;
    const nestalis::PostProcessor post = currentPost ();
+   // The program read back: a postprocessor of one's own that loses the parts must not reach the machine unnoticed.
+   const nestalis::PostProcessor::Check check = checkPost (post);
+   if (check.contours > 0 && !check.ok
+       && QMessageBox::warning (this, T ("Export G-code"),
+                                Posts::checkSummary (check) + QStringLiteral ("\n\n")
+                                      + T ("Postprocessor: %1. Look at it in Machine › Postprocessors.\nExport anyway?")
+                                              .arg (QString::fromStdString (post.name)),
+                                QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                != QMessageBox::Yes) {
+      return;
+   }
    const QString ext = QString::fromStdString (post.extension);
    QString last = settings.value (QStringLiteral ("machine/lastGcode"), T ("program.nc")).toString ();
    last = QFileInfo (last).dir ().filePath (QFileInfo (last).completeBaseName () + QLatin1Char ('.') + ext);
@@ -4845,19 +4856,47 @@ std::vector<std::pair<QString, QByteArray>> MainWindow::programs (const nestalis
       plans = planFor (exact);
    }
    const double height = box.max_y / kScale;
+   // What the postprocessor's templates may ask for: {material} {thickness} {width} {height} {date} {sheet}…
+   nestalis::PostProcessor::JobInfo info;
+   {
+      const QuoteSettings quote = Quoting::loadSettings ();
+      info.material = ascii (quote.material.name);
+      info.thickness = quote.material.thickness;
+      info.sheetWidth = (box.max_x - box.min_x) / kScale;
+      info.sheetHeight = (box.max_y - box.min_y) / kScale;
+      info.totalSheets = static_cast<int> (plans.size ());
+      info.date = QDate::currentDate ().toString (Qt::ISODate).toStdString ();
+   }
    if (post.filePerSheet && plans.size () > 1) {
       for (size_t s = 0; s < plans.size (); ++s) {
          if (plans[s].contours.empty ()) {
             continue;
          }
          const std::vector<std::vector<std::string>> one {names[s]};
-         const std::string text = post.write ({plans[s]}, params, height, title + ascii (I18n::comment (" - sheet %1").arg (s + 1)), &one);
+         nestalis::PostProcessor::JobInfo sheet = info;
+         sheet.firstSheet = static_cast<int> (s) + 1;
+         const std::string text = post.write ({plans[s]}, params, height, title + ascii (I18n::comment (" - sheet %1").arg (s + 1)), &one, &sheet);
          out.emplace_back (I18n::comment ("_sheet%1").arg (s + 1), QByteArray::fromStdString (text));
       }
    } else {
-      out.emplace_back (QString (), QByteArray::fromStdString (post.write (plans, params, height, title, &names)));
+      out.emplace_back (QString (), QByteArray::fromStdString (post.write (plans, params, height, title, &names, &info)));
    }
    return out;
+}
+
+nestalis::PostProcessor::Check MainWindow::checkPost (const nestalis::PostProcessor &post) const
+{
+   if (cutPlans_.empty () || layout_.items ().empty ()) {
+      return {};
+   }
+   CutParams params = effectiveCutParams ();
+   std::vector<CutSheetPlan> plans = cutPlans_;
+   if (post.machineKerf && params.kerf > 0.0) {
+      CutParams exact = params;
+      exact.kerf = 0.0;
+      plans = planFor (exact);
+   }
+   return post.check (plans, params, layout_.sheetBox ().max_y / kScale);
 }
 
 bool MainWindow::exportGcode (const QString &path)
@@ -5128,6 +5167,7 @@ ProgramViewer *MainWindow::showProgramViewer ()
          return true;
       };
       hooks.rapid = [this] { return effectiveCutParams ().rapid; };
+      hooks.reading = [this] { return currentPost ().readerOptions (); };
       hooks.sheet = [this] {
          const auto box = layout_.sheetBox ();
          return QSizeF ((box.max_x - box.min_x) / kScale, (box.max_y - box.min_y) / kScale);
@@ -5372,6 +5412,7 @@ void MainWindow::showPostprocessors ()
       const auto files = programs (post);
       return files.empty () ? QString () : QString::fromUtf8 (files.front ().second);
    }, this);
+   dialog.setChecker ([this] (const nestalis::PostProcessor &post) { return checkPost (post); });
    if (dialog.exec () == QDialog::Accepted && !dialog.chosen ().isEmpty ()) {
       MachineProfile m = machine_;
       m.post = dialog.chosen ();

@@ -82,6 +82,8 @@ add_executable(nestalis_gui WIN32
   ShieldDialog.cpp
   PostDialog.hpp
   PostDialog.cpp
+  MachineFinder.hpp
+  MachineFinder.cpp
   ProgramViewer.cpp
   JobLog.cpp
   JobDialog.cpp

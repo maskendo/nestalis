@@ -2,6 +2,26 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.3.0
+
+Postprocessors for any machine: find yours by its maker, learn it from one of its programs, and every program checked against the cutting plan.
+
+### New
+
+- **Learn from a program** (Cut › Postprocessors): open a program that the machine already runs, from its maker, another CAM or written by hand, and Nestalis makes a postprocessor that writes the same way: comments, line numbers (padded, wrapping), decimals, trailing zeros and decimal points, two-digit codes, spaces, units, absolute or incremental moves, arcs (I J from the start, I J absolute or R), the codes that switch the beam on and off and the lines around them, engraving, the dwell, the kerf on the control, start, setup and end, the stop between sheets, the Z axis of routers; ESSI, HP-GL and DXF programs too. It shows what it found and what the program did not show. Engine: `PostLearner`.
+- **Find my machine** (Cut › Postprocessors): 46 makers and controls of lasers, plasma and oxy-fuel tables, waterjets, routers and knife cutters, with the postprocessor that suits each one and how the program gets there; machines programmed only with their maker's software get the DXF of each sheet, and it says so.
+- **Every program checked**: Nestalis writes the program, reads it back as the machine would and compares it with the plan: every contour switched on where it starts, the same length cut and engraved, in the same place, the beam off at the end, a stop between sheets. Shown live in the postprocessor window; *Export G-code* warns before writing a program that fails. Engine: `PostProcessor::check`, `readerOptions`.
+- **New postprocessors**: ESSI (ISO 6582) for Esab, Messer, Burny, Koike and other plasma and oxy-fuel controls; EIA plasma for Fangling, Start and similar; MASSO plasma; Fagor 8055 (`G04 K` in hundredths); Marlin laser. Engine: `PostProcessor::Dialect::Essi`.
+- **Postprocessor options for any control**, in tabs: inches, incremental moves, arc centres absolute or as R, no spaces between words, modal G codes and coordinates, always a decimal point (`X10.`), padded and wrapping line numbers, CR LF line ends, the ESSI unit, its own code to end an engraving stroke, and **events**: lines at the start and end of each sheet, before switching on and after switching off, for holes apart, with variables (`{material}`, `{thickness}`, `{sheet}`, `{part}`, `{x}`, `{y}`, `{feed}`…), and small holes cut slower. Built-in postprocessors write the same programs as before.
+- **The program viewer** reads programs with the codes of the machine's postprocessor (M71, M102…), its arcs and its units.
+- **A form for machines** on GitHub (*A machine or a control*), and docs/POSTPROCESSORS.md with every setting, variable and the `.json` format.
+
+### Fixed
+
+- With *No comments*, the comment lines (title, sheets, parts) were written into the program as bare text; now nothing is written.
+- Hypertherm: the marker is switched off with M10 after each engraving stroke (it was M08, the torch's code).
+- The program viewer took engraving for micro-joints in router programs written in inches or with incremental Z.
+
 ## 0.2.1
 
 The part editor gets the drawing tools it was missing.

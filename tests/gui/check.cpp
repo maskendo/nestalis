@@ -19,6 +19,7 @@
 #include "PartLibrary.hpp"
 #include "MachineCompare.hpp"
 #include "PostDialog.hpp"
+#include "MachineFinder.hpp"
 #include "MachineLink.hpp"
 #include "ConnectionDialog.hpp"
 #include "ProgramViewer.hpp"
@@ -85,6 +86,7 @@
 #include "NestView.hpp"
 #include "I18n.hpp"
 #include <QTabWidget>
+#include <QMessageBox>
 #include <QTabBar>
 #include <QLabel>
 #include <QAbstractButton>
@@ -439,14 +441,20 @@ static void viewerAndLog (MainWindow &w)
    int read = 0;
    CHECK (w.openProgram ("posts/program_iso.nc"));
    const double isoCut = pv->result ().cutLength;
+   double essiCut = 0.0; // ESSI: one file per sheet, added up
+   int essiFiles = 0;
    for (const QString &f : QDir ("posts").entryList (QDir::Files)) {
-      if ((f.contains ("hpgl_chapa") && !f.contains ("chapa1.")) || f.endsWith (".dxf")) {
+      if ((f.contains ("hpgl_chapa") && !f.contains ("chapa1.")) || f.endsWith (".dxf") || !f.startsWith ("program_")) {
          continue;
       }
       CHECK (w.openProgram (QDir ("posts").filePath (f)));
       pump (50);
       const auto &p = pv->result ();
-      if (!f.contains ("hpgl")) {
+      if (f.contains ("essi")) {
+         CHECK (p.essi && p.warnings.empty ());
+         essiCut += p.cutLength;
+         ++essiFiles;
+      } else if (!f.contains ("hpgl")) {
          if (std::abs (p.cutLength - isoCut) > isoCut * 0.002 || !p.warnings.empty ()) {
             std::printf ("FAILED viewer %s: cut %.1f, warnings %zu %s\n", qPrintable (f), p.cutLength, p.warnings.size (),
                          p.warnings.empty () ? "" : p.warnings.front ().c_str ());
@@ -454,12 +462,17 @@ static void viewerAndLog (MainWindow &w)
          }
       }
       read += 1;
+      if (f.contains ("essi_chapa1")) {
+         pv->grab ().save ("ui_110_viewer_essi.png");
+      }
       if (f.contains ("fanuc")) {
          pv->grab ().save ("ui_39_viewer_fanuc.png");
       }
    }
-   std::printf ("viewer: %d programs of the postprocessors read\n", read);
+   std::printf ("viewer: %d programs of the postprocessors read; ESSI, %d sheets, %.1f mm of cut (ISO %.1f)\n", read, essiFiles, essiCut, isoCut);
    CHECK (read >= 9);
+   // The ESSI sheets add up to the job (the control offsets the kerf, and ESSI rounds to 0.1 mm).
+   CHECK (essiFiles == static_cast<int> (w.cutPlan ().size ()) && std::abs (essiCut - isoCut) < isoCut * 0.006);
    // A program from elsewhere: inches, a code it does not know, outside the sheet.
    {
       QFile f ("foreign.nc");
@@ -2688,6 +2701,135 @@ static void editorTools (MainWindow &w)
    ed.pendingSide_ = nullptr;
 }
 
+// ---- postprocessors for any machine: tabs of options, the check, learning from a program, the finder
+static void anyMachine (MainWindow &w)
+{
+   CHECK (w.newProject (true));
+   w.loadDemo (1);
+   w.setManualMode (true);
+   pump (100);
+   for (const char *id : {"large_panel", "L_bracket", "large_disc", "ring"}) {
+      w.view ()->placePart (demoPart (id));
+   }
+   pump (300);
+   QDir ().mkpath ("posts");
+   const MachineProfile keep = w.machine ();
+   CHECK (w.exportGcode ("posts/any_machine.nc")); // the plans of the job, up to date
+   // Every built-in passes its own check with this job.
+   int checked = 0;
+   for (const auto &post : nestalis::PostProcessor::builtIns ()) {
+      const nestalis::PostProcessor::Check c = w.checkPost (post);
+      CHECK (c.ok && c.contours > 0);
+      if (!c.ok) {
+         std::printf ("any machine: %s fails its check: %s\n", post.id.c_str (), c.problems.empty () ? "" : c.problems.front ().c_str ());
+      }
+      checked += c.ok;
+   }
+   std::printf ("any machine: %d postprocessors checked with the job\n", checked);
+   PostDialog dlg (QString::fromStdString (keep.post.toStdString ()), [&] (const nestalis::PostProcessor &p) {
+      const auto files = w.programs (p);
+      return files.empty () ? QString () : QString::fromUtf8 (files.front ().second);
+   }, &w);
+   dlg.setChecker ([&] (const nestalis::PostProcessor &p) { return w.checkPost (p); });
+   dlg.resize (1280, 800);
+   dlg.show ();
+   pump (200);
+   CHECK (dlg.tabs () && dlg.tabs ()->count () == 6);
+   CHECK (dlg.findChild<QPushButton *> ("findMachine") && dlg.findChild<QPushButton *> ("learnPost"));
+   CHECK (dlg.select ("essi"));
+   pump (300);
+   std::printf ("any machine: ESSI %s\n", dlg.previewText ().left (20).simplified ().toUtf8 ().constData ());
+   CHECK (dlg.previewText ().startsWith ("%\n5\n") || dlg.previewText ().startsWith ("%\n"));
+   CHECK (dlg.checkText ().contains (QString::fromUtf8 ("✓")));
+   dlg.tabs ()->setCurrentIndex (1);
+   pump (100);
+   dlg.grab ().save ("ui_106_post_essi.png");
+   // Learning from a program of another CAM: gas before the beam, N0001, no spaces, decimal points.
+   {
+      QFile f ("posts/JOB42.NC");
+      CHECK (f.open (QIODevice::WriteOnly));
+      f.write ("%\r\nO0042\r\n(LASER JOB 42)\r\nN0001G90G21\r\nN0002G00X10.Y10.\r\nN0003M102\r\nN0004M103\r\n"
+               "N0005G01X100.Y10.F3000.\r\nN0006X100.Y60.\r\nN0007X10.Y60.\r\nN0008X10.Y10.\r\nN0009M104\r\nN0010M105\r\n"
+               "N0011G00X0.Y0.\r\nN0012M30\r\n%\r\n");
+   }
+   QString report;
+   const QString learned = dlg.learnFrom ("posts/JOB42.NC", &report);
+   std::printf ("any machine: learned %s\n", learned.toUtf8 ().constData ());
+   CHECK (!learned.isEmpty () && !Posts::isBuiltIn (learned) && report.contains ("M103") && report.contains ("M102"));
+   pump (300);
+   CHECK (dlg.shown ().id == learned.toStdString () && dlg.shown ().beamOn == "M103" && !dlg.shown ().spaces);
+   CHECK (dlg.previewText ().contains ("N0001G90G21") && dlg.previewText ().contains ("M102"));
+   CHECK (dlg.checkText ().contains (QString::fromUtf8 ("✓")));
+   dlg.tabs ()->setCurrentIndex (3);
+   pump (100);
+   dlg.grab ().save ("ui_107_post_learned.png");
+   {
+      QMessageBox box (QMessageBox::Information, "Learn", report, QMessageBox::Ok, &dlg);
+      box.setTextFormat (Qt::RichText);
+      box.show ();
+      pump (100);
+      box.grab ().save ("ui_108_post_learned_report.png");
+   }
+   CHECK (dlg.learnFrom ("posts/missing.nc").isEmpty ());
+   // A broken postprocessor: the check says so (and the export would warn).
+   const QString copy = dlg.duplicateShown ();
+   pump (200);
+   if (auto *off = dlg.findChild<QTabWidget *> ("postTabs")) {
+      (void) off;
+   }
+   {
+      nestalis::PostProcessor bad = dlg.shown ();
+      bad.beamOff = "";
+      const nestalis::PostProcessor::Check c = w.checkPost (bad);
+      CHECK (!c.ok && c.beamLeftOn);
+      CHECK (Posts::checkSummary (c).contains (QString::fromUtf8 ("⚠")));
+   }
+   // Events: lines of one's own, with variables.
+   {
+      nestalis::PostProcessor events = Posts::find (copy);
+      events.sheetStart = {"(sheet {sheet} of {sheets}: {material} {thickness} mm)"};
+      std::vector<nestalis::PostProcessor> mine = Posts::custom ();
+      for (auto &m : mine) {
+         if (m.id == events.id) {
+            m = events;
+         }
+      }
+      Posts::setCustom (mine);
+      const auto files = w.programs (Posts::find (copy));
+      CHECK (!files.empty () && QString::fromUtf8 (files.front ().second).contains (" mm)") && QString::fromUtf8 (files.front ().second).contains ("(sheet 1 of "));
+   }
+   dlg.close ();
+   // The finder.
+   {
+      MachineFinder finder (&w);
+      finder.show ();
+      finder.setSearch ("bystronic");
+      CHECK (finder.shown () == 1 && finder.choose (0) && finder.chosenPost () == "dxf");
+      finder.setSearch ("fagor");
+      CHECK (finder.shown () == 1 && finder.choose (0) && finder.chosenPost () == "fagor-8055");
+      finder.setSearch ("esab");
+      CHECK (finder.shown () == 1 && finder.choose (0) && finder.chosenPost () == "essi");
+      finder.setSearch ("zzzz");
+      CHECK (finder.shown () == 0);
+      finder.setSearch ("hypertherm");
+      CHECK (finder.choose (0) && finder.chosenPost () == "hypertherm");
+      pump (100);
+      finder.grab ().save ("ui_109_machine_finder.png");
+      // Every postprocessor the finder offers exists.
+      for (const Machines::Entry &e : Machines::all ()) {
+         CHECK (QString (e.post).isEmpty () || QString::fromStdString (Posts::find (e.post).id) == e.post);
+      }
+      std::printf ("any machine: %d makers and controls in the finder\n", int (Machines::all ().size ()));
+   }
+   // Clean up what was learned and copied.
+   std::vector<nestalis::PostProcessor> mine = Posts::custom ();
+   mine.erase (std::remove_if (mine.begin (), mine.end (), [&] (const nestalis::PostProcessor &p) {
+                  return QString::fromStdString (p.id) == learned || QString::fromStdString (p.id) == copy;
+               }), mine.end ());
+   Posts::setCustom (mine);
+   w.setMachine (keep);
+}
+
 // ---- for the community: a problem report, what's new, translations from a file
 static void community (MainWindow &w)
 {
@@ -2704,6 +2846,8 @@ static void community (MainWindow &w)
    CHECK (since.startsWith ("## 0.2.1") && since.contains ("Erase") && !since.contains ("## 0.2.0"));
    CHECK (Community::changesSince ("0.1.0", "0.2.1").contains ("## 0.2.0") && Community::changesSince ("0.1.0", "0.2.1").contains ("## 0.2.1"));
    CHECK (Community::changes ("0.2.1").startsWith ("## 0.2.1") && !Community::changes ("0.2.1").contains ("## 0.2.0"));
+   CHECK (Community::changesSince ("0.2.1", "0.3.0").startsWith ("## 0.3.0") && Community::changesSince ("0.2.1", "0.3.0").contains ("Learn from a program")
+          && !Community::changesSince ("0.2.1", "0.3.0").contains ("## 0.2.1"));
    {
       WhatsNewDialog news (&w, "0.2.0");
       CHECK (news.browser ()->toPlainText ().contains ("Erase") || Community::version () == "dev");
@@ -3598,6 +3742,7 @@ int main (int argc, char **argv)
       production (w);
       community (w);
       editorTools (w);
+      anyMachine (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -3638,6 +3783,7 @@ int main (int argc, char **argv)
       sheetFormats (w);
       fillers (w);
       unnest (w);
+      anyMachine (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -4792,6 +4938,7 @@ int main (int argc, char **argv)
    production (w);
    community (w);
    editorTools (w);
+   anyMachine (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

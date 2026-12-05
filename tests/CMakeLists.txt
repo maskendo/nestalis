@@ -30,6 +30,8 @@ add_executable(nestalis_tests
   test_model3d.cpp
   test_sheet_metal.cpp
   test_head_shield.cpp
+  test_post_formats.cpp
+  test_post_learner.cpp
 )
 
 # Example files of the program, read by the robustness tests

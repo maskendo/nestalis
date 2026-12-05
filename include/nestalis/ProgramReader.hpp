@@ -40,7 +40,7 @@ struct NESTALIS_API ProgramMove {
  * program can be seen, checked and timed before it goes to the machine.
  *
  * G-code: G0/G1/G2/G3 (I J centres, or R), G4 dwells (P, X or F: P with a decimal point or under
- * 50 is in seconds, otherwise in milliseconds, as Fanuc), G20/G21 and G70/G71 units, G90/G91,
+ * 50 is in seconds, otherwise in milliseconds, as Fanuc; K in hundredths, as Fagor), G20/G21 and G70/G71 units, G90/G91,
  * line numbers, "%", program numbers, comments in brackets or after ";". The beam is on after
  * M3/M4 (or M7, for torches that use M7/M8 and never M3/M5) and off after M5 (or M8); S words
  * under 60 % of the highest one in the program are engraving. With a Z axis, the tool cuts below
@@ -52,11 +52,24 @@ struct NESTALIS_API ProgramMove {
  * DXF (what the DXF postprocessor writes, for controls with their own CAM): POLYLINE,
  * LWPOLYLINE and LINE entities, in the order of the file; layer ENGRAVING is engraving. Between
  * contours the head goes as a rapid; each contour is one pierce.
+ *
+ * ESSI (ISO 6582, plasma and oxy-fuel): "+dx+dy" lines and "+dx+dy+i+j±" arcs in units of
+ * Options::essiUnit, incremental unless 82 (absolute) comes; 7/53 torch on, 8/54 off, 9/10 marker,
+ * 5/6 rapid, 29/30/38 kerf, 39+ feed, 41+ dwell in ms, 0/63/64/90 end; 3 … 4 is a comment.
+ *
+ * Postprocessors of one's own may switch the beam with other codes (M71, M102…): Options says
+ * which (PostProcessor::readerOptions () fills them in).
  */
 struct NESTALIS_API ProgramReader {
    struct Options {
       double rapid {20000.0}; ///< travel speed for G0 (mm/min): the program does not say it
       double feed {3000.0}; ///< until the program sets F (and for HP-GL)
+      /// Codes that switch the beam on and off, and the marker or engraving ("M71", "M03", "7"),
+      /// on top of the usual ones. Empty: only the usual ones.
+      std::vector<std::string> beamOn, beamOff, markOn, markOff;
+      bool absoluteArcCentres {false}; ///< I J are the centre's coordinates, not from the start
+      int dwellUnit {0}; ///< 0: guess (see above; G4 K is in hundredths, Fagor), 1: seconds, 2: milliseconds, 3: hundredths
+      double essiUnit {0.1}; ///< mm per unit of an ESSI program
    };
    struct Pierce {
       CutPoint at;
@@ -71,9 +84,13 @@ struct NESTALIS_API ProgramReader {
    struct Result {
       bool hpgl {false};
       bool dxf {false}; ///< a drawing (the DXF postprocessor): contours, no program
+      bool essi {false}; ///< ESSI (ISO 6582)
       std::vector<ProgramMove> moves;
       std::vector<Pierce> pierces; ///< beam switched on after a rapid, to cut (not to engrave)
       int ignitions {0}; ///< every time the beam is switched on (pierces, micro-joints, engraving)
+      /// Where the beam was switched on to cut (pierces, and again after a micro-joint or a common line).
+      std::vector<Pierce> switchOns;
+      bool beamOnAtEnd {false}; ///< the program ends with the beam (or the tool) still on
       /// Seconds from the start at the end of each source line: the progress of a running job.
       std::vector<double> lineEnd;
       int lines {0};

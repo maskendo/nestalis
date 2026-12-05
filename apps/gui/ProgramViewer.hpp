@@ -97,6 +97,8 @@ public:
       std::function<bool (const QString &text, const QString &name, QString *error)> send;
       std::function<double ()> rapid; ///< travel speed of the machine, mm/min
       std::function<QSizeF ()> sheet; ///< the sheet of the job, mm (empty: unknown)
+      /// How to read programs: the codes of the machine's postprocessor (its own beam codes, arcs, ESSI units).
+      std::function<nestalis::ProgramReader::Options ()> reading;
    };
    explicit ProgramViewer (Hooks hooks, QWidget *parent = nullptr);
 

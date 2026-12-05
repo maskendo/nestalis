@@ -67,20 +67,23 @@ TEST (ProgramReader, EveryPostprocessorReadsBackAsThePlan)
       if (post.filePerSheet) {
          // One file per sheet: read each and add them up.
          for (const auto &plan : plans) {
-            const auto one = ProgramReader::read (post.write ({plan}, params, 300.0, "Test"));
+            const auto one = ProgramReader::read (post.write ({plan}, params, 300.0, "Test"), post.readerOptions ());
             r.cutLength += one.cutLength;
             r.markLength += one.markLength;
+            r.arcs += one.arcs;
+            r.machineKerf = r.machineKerf || one.machineKerf;
             r.pierces.insert (r.pierces.end (), one.pierces.begin (), one.pierces.end ());
-            EXPECT_TRUE (one.hpgl);
+            EXPECT_EQ (one.hpgl, post.dialect == PostProcessor::Dialect::Hpgl);
+            EXPECT_EQ (one.essi, post.dialect == PostProcessor::Dialect::Essi);
             EXPECT_TRUE (one.warnings.empty ()) << one.warnings.front ();
          }
          r.sheets = 2;
       } else {
-         r = ProgramReader::read (post.write (plans, params, 300.0, "Test"));
+         r = ProgramReader::read (post.write (plans, params, 300.0, "Test"), post.readerOptions ());
          EXPECT_TRUE (r.warnings.empty ()) << r.warnings.front ();
       }
-      // Arcs follow the circles within their tolerance; HP-GL rounds to 1/40 mm.
-      EXPECT_NEAR (r.cutLength, cut, cut * 0.002);
+      // Arcs follow the circles within their tolerance; HP-GL rounds to 1/40 mm, ESSI to 0.1 mm.
+      EXPECT_NEAR (r.cutLength, cut, cut * (post.dialect == PostProcessor::Dialect::Essi ? 0.006 : 0.002));
       EXPECT_NEAR (r.markLength, marks, 0.05);
       EXPECT_EQ (static_cast<int> (r.pierces.size ()), pierces);
       EXPECT_EQ (r.sheets, 2);

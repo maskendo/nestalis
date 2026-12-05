@@ -17,6 +17,7 @@ class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
+class QTabWidget;
 class QTimer;
 
 enum class MachineKind;
@@ -35,6 +36,11 @@ QJsonObject toJson (const nestalis::PostProcessor &post);
 nestalis::PostProcessor fromJson (const QJsonObject &json);
 /// The usual control for a kind of machine (what a typical machine of that kind starts with).
 QString suggestedFor (MachineKind kind);
+/// What the check of a program found, in the language of the interface (one line, or a few).
+QString checkSummary (const nestalis::PostProcessor::Check &check);
+/// A new postprocessor of one's own, learned from a program of the machine (kept with the others).
+/// Returns its id, or an empty string and why not in @p error. @p report: what was found, in words.
+QString learnFromFile (const QString &path, QString *report, QString *error);
 } // namespace Posts
 
 /**
@@ -49,6 +55,8 @@ class PostDialog : public QDialog
 public:
    /// `preview` writes the program of the job on screen with a postprocessor.
    PostDialog (const QString &current, std::function<QString (const nestalis::PostProcessor &)> preview, QWidget *parent = nullptr);
+   /// `check` writes, reads back and compares the job's program with its plan (PostProcessor::check).
+   void setChecker (std::function<nestalis::PostProcessor::Check (const nestalis::PostProcessor &)> check);
 
    /// The postprocessor chosen with "Use on this machine" (empty if none).
    QString chosen () const { return chosen_; }
@@ -59,6 +67,10 @@ public:
    // For tests.
    bool select (const QString &id);
    QString duplicateShown ();
+   /// Learns a postprocessor from a program file and shows it (the report in @p report, no window).
+   QString learnFrom (const QString &path, QString *report = nullptr);
+   QString checkText () const;
+   QTabWidget *tabs () const { return tabs_; }
 
 private:
    void reload (const QString &select);
@@ -69,6 +81,8 @@ private:
    void saveShown ();
 
    std::function<QString (const nestalis::PostProcessor &)> writer_;
+   std::function<nestalis::PostProcessor::Check (const nestalis::PostProcessor &)> checker_;
+   std::vector<QWidget *> fields_; ///< what the user edits (enabled for one's own postprocessors)
    std::vector<nestalis::PostProcessor> posts_;
    int row_ {-1};
    bool filling_ {false};
@@ -114,6 +128,28 @@ private:
    QSpinBox *rpm_ {nullptr};
    QPlainTextEdit *preview_ {nullptr};
    QLabel *previewInfo_ {nullptr};
+   QTabWidget *tabs_ {nullptr};
+   QSpinBox *lineDigits_ {nullptr};
+   QSpinBox *lineWrap_ {nullptr};
+   QCheckBox *decimalPoint_ {nullptr};
+   QCheckBox *spaces_ {nullptr};
+   QCheckBox *crlf_ {nullptr};
+   QComboBox *units_ {nullptr};
+   QComboBox *coordinates_ {nullptr};
+   QComboBox *arcCentre_ {nullptr};
+   QCheckBox *modalCodes_ {nullptr};
+   QCheckBox *modalCoordinates_ {nullptr};
+   QDoubleSpinBox *essiUnit_ {nullptr};
+   QLineEdit *markOff_ {nullptr};
+   QPlainTextEdit *sheetStart_ {nullptr};
+   QPlainTextEdit *sheetEnd_ {nullptr};
+   QPlainTextEdit *contourStart_ {nullptr};
+   QPlainTextEdit *contourEnd_ {nullptr};
+   QPlainTextEdit *holeStart_ {nullptr};
+   QPlainTextEdit *holeEnd_ {nullptr};
+   QDoubleSpinBox *smallHole_ {nullptr};
+   QSpinBox *smallHoleFeed_ {nullptr};
+   QLabel *check_ {nullptr};
    QPushButton *duplicate_ {nullptr};
    QPushButton *remove_ {nullptr};
    QTimer *previewTimer_ {nullptr};

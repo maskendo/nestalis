@@ -1,0 +1,42 @@
+name: A machine or a control
+description: A machine that Nestalis does not reach yet, or a postprocessor that works on yours.
+labels: [postprocessor]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        First try **Cut › Postprocessors › Learn from a program…** with a program that your machine already runs: most machines are reached that way.
+        If it does not work, or the program it writes is not right, tell us here. If yours works, share it so that others with the same machine find it (docs/POSTPROCESSORS.md).
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      description: Maker and model, and what it cuts.
+      placeholder: Fangling F2300 on a 3 x 1.5 m plasma table
+    validations:
+      required: true
+  - type: input
+    id: control
+    attributes:
+      label: Control and its software
+      placeholder: F2300B, version 8.3; the maker sends programs with FastCAM
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: A program that the machine runs
+      description: Attach it, or paste its first 40 lines and its last 10 (remove anything private). It is what tells us how the control wants things.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: postprocessor
+    attributes:
+      label: Your postprocessor, if you made one
+      description: The .json from «…» › Export this postprocessor, attached.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What Nestalis's program does on the machine, or what the control says.
