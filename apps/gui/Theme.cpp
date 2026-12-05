@@ -199,6 +199,10 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       line (12, 15.5, 12, 4);
       poly ({{7, 8.5}, {12, 3.5}, {17, 8.5}});
       poly ({{4, 17}, {4, 20}, {20, 20}, {20, 17}});
+   } else if (name == QLatin1String ("download")) {
+      line (12, 3.5, 12, 15);
+      poly ({{7, 10}, {12, 15}, {17, 10}});
+      poly ({{4, 17}, {4, 20}, {20, 20}, {20, 17}});
    } else if (name == QLatin1String ("play")) {
       p.setBrush (color);
       poly ({{8, 5}, {19, 12}, {8, 19}}, true);

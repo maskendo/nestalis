@@ -2,6 +2,25 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.4.0
+
+Read a machine's manual, with a local AI if you want, and get its postprocessor.
+
+### New
+
+- **Read a manual** (Cut › Postprocessors › *Read a manual…*): open the programming manual of the machine's control (PDF, text, Markdown or HTML). Nestalis finds what it says about how programs must be written — comments, the dwell and its unit, millimetres, arc centres, how far line numbers go, the codes that switch the torch or beam and the marker on and off, kerf compensation, the end of the program, the stop between sheets, the program number, the extension and the control itself — and shows each finding with **its page and the words of the manual**, the page beside it with the words marked. Tick what is right (values can be corrected), choose what to start from (the control's built-in postprocessor, any other, or one learned from a program of the machine), and a postprocessor of your own is made and checked against the cutting plan. Engine: `ManualAssistant`.
+- **A local AI that reads manuals**, optional: *AI models…* offers Qwen3.5 2B, 4B (recommended) and 9B, Phi-4-mini, SmolLM3 3B and Gemma 4 E4B, each with what it is good at, its download size, the memory it needs and its licence (all open-weight, Apache 2.0 or MIT). Download (it can be stopped and taken up again), use, remove; add any GGUF model of your own; or use a server you already run (Ollama, LM Studio, llama-server). It runs on the processor with llama.cpp: the manual never leaves the computer, and once downloaded it works without Internet. Its answers are forced into a fixed form, with no randomness, and **an answer counts only if its quote is in the manual word for word** and its value has the right form; the others are left out and counted. Without a model, rules in five languages read the manual alone. See docs/AI.md.
+- **A PDF reader of its own** for manuals, with no other program: compressed and object streams, fonts in any language, and **protected PDFs** that open without a password (most protected manuals: RC4, AES-128 and AES-256); one that needs a password, and scanned manuals (pictures of pages), are told apart and explained.
+
+### Easier to use
+
+- **The ribbon in tabs** that follow the steps of the work: *Start*, *Parts*, *Placement*, *Cut*, *Documents*. Each tab shows all its buttons **with their text** (before, at ordinary window widths, some 50 buttons in one row lost their text and were hard to tell apart). *Start* holds the whole work in one row (Library, Draw, Nest, Simulate, Postprocessors, Send); **Postprocessors** is a big button on *Start* and *Cut*. Find a command, shortcuts, language and theme sit at the right of the tabs. Nothing was taken away: every command is still in the menus and in *Find a command* (Ctrl+K).
+- **The postprocessors window**, clearer: more room between things, the list on the left with the ways to get your machine's under it («Is your machine not in the list?»), and **the whole program** on the right (before, only its first 400 lines: «… 21074 more lines»), kept where it was being read while settings change, with **Find**, **Copy** and **Wider** (the program at the full width of the window).
+
+### Other
+
+- llama.cpp (MIT) is part of the program (`-DNESTALIS_AI`, on by default; `-DNESTALIS_LLAMA_SOURCE` for a copy on disk). Linux builds need zlib (`zlib1g-dev`).
+
 ## 0.3.0
 
 Postprocessors for any machine: find yours by its maker, learn it from one of its programs, and every program checked against the cutting plan.

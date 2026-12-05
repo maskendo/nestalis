@@ -22,7 +22,8 @@ It is made of two parts:
 | Part check (`PartCheck`) | Works: holes, webs, slots and notches narrower than the thickness, places thinner than the kerf, parts that do not fit |
 | 3D (`Model3D`) | Works: points in space, the part as a solid (its outline with the sheet's thickness), folded along its bend lines (angle, inside radius, K factor), STL and OBJ |
 | Sheet metal (`SheetMetal`) | Works: bend allowance, setback and deduction; the flat pattern of a profile or a tray from its sizes (outside or inside); what the press brake will find hard; the press brake (V die, force 1.42 · Rm · t² · L / V, longest bend) and each bend's length, force, flanges, backgauge and a suggested order |
-| Postprocessors (`PostProcessor`) | 10 built in (ISO, GRBL, LinuxCNC, Mach3/4, Hypertherm, Fanuc, Sinumerik, router, DXF per sheet, HP-GL) and your own |
+| Postprocessors (`PostProcessor`) | 15 built in (ISO, GRBL, LinuxCNC, Mach3/4, Hypertherm, Fanuc, Sinumerik, router, ESSI, EIA plasma, MASSO, Fagor 8055, Marlin, DXF per sheet, HP-GL) and your own, learned from a program (`PostLearner`) or from a manual |
+| Manual reader (`ManualAssistant`) | Works: rules in five languages and, if one is given, a language model whose every answer must quote the manual |
 | Program reader (`ProgramReader`) | Reads G-code, HP-GL and DXF programs back for the viewer |
 | Desktop application (`apps/gui`) | Works, in five languages |
 
@@ -43,14 +44,14 @@ The desktop application needs Qt 6 or Qt 5.15 (Widgets and Network). If CMake do
 **Linux.** On Ubuntu, Debian or Mint:
 
 ```bash
-sudo apt install build-essential cmake ninja-build qtbase5-dev qtbase5-dev-tools
+sudo apt install build-essential cmake ninja-build qtbase5-dev qtbase5-dev-tools zlib1g-dev
 cmake -S . -B build -G Ninja
 cmake --build build
 ./build/apps/gui/Nestalis
 sudo cmake --install build      # optional: program, icon and entry in the applications menu
 ```
 
-On Fedora: `sudo dnf install gcc-c++ cmake ninja-build qt5-qtbase-devel`. To use a serial port (GRBL or DNC) the user must be in the `dialout` group (`sudo usermod -aG dialout $USER`); Nestalis says so when connecting otherwise.
+On Fedora: `sudo dnf install gcc-c++ cmake ninja-build qt5-qtbase-devel zlib-devel`. To use a serial port (GRBL or DNC) the user must be in the `dialout` group (`sudo usermod -aG dialout $USER`); Nestalis says so when connecting otherwise.
 
 **AppImage:** `packaging/linux/make-appimage.sh build dist`, with [appimagetool](https://github.com/AppImage/appimagetool) in the `PATH`.
 
@@ -64,6 +65,8 @@ On Fedora: `sudo dnf install gcc-c++ cmake ninja-build qt5-qtbase-devel`. To use
 | `NESTALIS_BUILD_SHARED` | `ON` | `ON` = shared library; `OFF` = static (single executable) |
 | `NESTALIS_BUILD_TESTS` | `ON` | Build the engine tests |
 | `NESTALIS_GUI_CHECKS` | `OFF` | Build `nestalis_gui_checks`, the automated checks of the application |
+| `NESTALIS_AI` | `ON` | Read manuals with a local AI model: downloads and builds [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) for the processor |
+| `NESTALIS_LLAMA_SOURCE` | *(empty)* | A llama.cpp source tree on disk, instead of downloading version `NESTALIS_LLAMA_TAG` |
 
 ## The desktop application
 
@@ -80,7 +83,7 @@ The window reads from left to right, in the order of the work, and fits on one s
 
 **Result report** (the button under Cut, F7, View › Result report, or a click on any figure) unfolds the result in words over the view: remnant, warnings, metres of cut, programs and the machine time of each sheet, with **Export** in its title. When there is something to look at (parts that do not fit, overlaps, a nesting out of date) the button turns orange («Something needs a look») and the parts figure shows «475 / 486». The blocks on the right fold with a click on their name (remembered), for small screens (on a 768-pixel-high screen, fold one). The brand is at the left of the menu bar and **Find a function** (Ctrl+K) at its right.
 
-Above it, a **ribbon** holds what is used most, in groups that follow the same order: File, Edit, Parts, Placement, View, Cut, Documents, Help and Theme. Its buttons are the same actions as the menus (File, Edit, Parts, Placement, View, Cut, Help), so text, shortcut and state always match. In a narrow window the small buttons keep only their icon, and then the big ones too, instead of cutting the text. What the ribbon already has is not repeated in the blocks: exports, documents, G-code and sending are in the ribbon (and in **Export** of the report).
+Above it, a **ribbon** holds what is used most, in **tabs that follow the steps of the work**: **Start** (open, save, export, and the whole work in one row: Library, Draw, Nest, Simulate, Postprocessors, Send), **Parts**, **Placement** (with View), **Cut** (machine, postprocessors, the program and how it cuts) and **Documents**; at the right of the tabs, find a command, shortcuts, language and theme. Each tab has few enough buttons to show them all with their text; the tab used last is kept. Its buttons are the same actions as the menus (File, Edit, Parts, Placement, View, Cut, Help), so text, shortcut and state always match. Only in a narrow window do the small buttons keep just their icon, and then the big ones too, instead of cutting the text. What the ribbon already has is not repeated in the blocks: exports, documents, G-code and sending are in the ribbon (and in **Export** of the report).
 
 - **Keyboard shortcuts** (F1) lists every shortcut, plus the keys of the view and of the simulation.
 - **Find a function** (Ctrl+K): a command palette. Type a few letters of what you want («remnant», «save», «measure») and press Enter. Case and accents do not matter, and letters in order with gaps work too: «spr» finds *Save project*. Functions that cannot be used right now come last, in grey.
@@ -206,6 +209,8 @@ Each CNC control wants the program its own way. The postprocessor turns the cutt
 - **Find my machine…**: type the maker of the machine or of its control (46 makers and controls: Bystronic, Trumpf, Bodor, Hypertherm, ESAB, Messer, Fangling, Fagor, Fanuc, Siemens, GRBL, Ruida, OMAX, Weihong, Zünd…) and see which postprocessor suits it and how the program gets there. Machines programmed only with their maker's software get the DXF of each sheet, and the window says so.
 - **Learn from a program…**: open a program that the machine already runs (from its maker, another CAM or written by hand) and Nestalis makes a postprocessor that writes the same way: comments, line numbers (N0010, wrap at N9999), decimals, trailing zeros and decimal points, two-digit codes, spaces, units, absolute or incremental, arcs with I J from the start, I J absolute or R, the codes that switch the beam on and off and the lines around them (lowering a torch, a gas), engraving, the dwell (seconds, milliseconds or hundredths), the kerf on the control, start, setup and end, the stop between sheets, and for routers the Z axis. ESSI, HP-GL and DXF programs too. It lists what it found and what the program did not show.
 
+- **Read a manual…**: open the programming manual of the control (PDF or text). Nestalis finds what it says about comments, the dwell and its unit, millimetres, arc centres, line numbers, the codes that switch the beam and the marker on and off, kerf compensation, the end of the program, the stop between sheets, the program number and the extension, and shows each finding **with its page and the words of the manual**; tick what is right and a postprocessor of your own is made from it. Rules read it always; an **AI model on this computer** finds much more, if you choose one in *AI models…*: Qwen3.5 (2B, 4B, 9B), Phi-4-mini, SmolLM3 or Gemma 4, each described with its size, the memory it needs and its licence, downloaded once and then used without Internet; or a server you already run (Ollama, LM Studio, llama-server). The model may only point at what the manual says: an answer whose words are not in the manual is left out. Details in [docs/AI.md](docs/AI.md).
+
 Every program is **checked**: Nestalis writes it, reads it back as the machine would and compares it with the cutting plan (every contour switched on where it starts, the same length cut and engraved, in the same place, the beam off at the end, a stop between sheets). The window shows the result live, in green or red, and *Export G-code* warns before writing a program that fails.
 
 Everything can be adjusted, in tabs: **Format** (extension, line numbers with digits and wrap, comments, decimals, trailing zeros, decimal point, two-digit codes, spaces, CR LF line ends), **Moves** (mm or inches, absolute or incremental, G2/G3 arcs with their tolerance and centre as I J relative, I J absolute or R, modal G codes and coordinates, ESSI unit), **Beam** (on, off and power `{power}`, engraving and its own off code, pierce dwell `{s}` `{ms}` `{cs}`, compensation on the control), **Program** (start, number, setup, end, between sheets, one file per sheet), **Events** (lines at the start and end of each sheet, before switching on and after switching off, for holes apart, slower small holes; with variables such as `{material}`, `{thickness}`, `{sheet}`, `{part}`, `{x}` `{y}`) and **Z axis**. Built-in ones are not edited: **Duplicate** makes an editable copy, which can be exported and imported as `.json`. A project carries its own postprocessor with it. The full reference is in [docs/POSTPROCESSORS.md](docs/POSTPROCESSORS.md).
@@ -252,7 +257,7 @@ Nestalis --batch order.csv --out output --sheet 3000x1500 --time 60 --machine "P
 
 ### Languages
 
-English, Spanish, German, French and Chinese. **View › Language** (or **Language…** in the Help group of the ribbon); it applies when Nestalis opens again, which it offers to do at once. The first time, the system's language is used if it is one of those, otherwise English. For one session: `Nestalis --lang de`. Numbers and dates are written as in that language.
+English, Spanish, German, French and Chinese. **View › Language** (or the globe at the right of the ribbon's tabs); it applies when Nestalis opens again, which it offers to do at once. The first time, the system's language is used if it is one of those, otherwise English. For one session: `Nestalis --lang de`. Numbers and dates are written as in that language.
 
 The program is written in English; the translations are in `apps/gui/i18n/translations.tsv`, built into the executable: one row per text, columns `en es de fr zh` separated by tabs. Column `en` is the text as written in the code (`T ("…")`); `\n` is a new line, `%1`, `%2`… must be kept, and `&` marks the shortcut letter. An empty cell leaves the English text. To add a language: a new column with its code and a line in `I18n::languages ()` (`apps/gui/I18n.cpp`). Names saved by versions written in Spanish (typical machines and materials) are still recognised.
 
@@ -264,7 +269,7 @@ Every number field takes «1.5» and «1,5» as one and a half. (Qt, on a Spanis
 
 ### Look
 
-Everything visual is in `apps/gui/Theme.*` and `apps/gui/theme/nestalis.qss`: Qt's Fusion style, a **dark** and a **light** palette (button **Theme** on the ribbon, or View › Theme), and icons drawn in code. On Windows the font is Segoe UI; elsewhere [Inter](https://rsms.me/inter/) is built in (OFL 1.1).
+Everything visual is in `apps/gui/Theme.*` and `apps/gui/theme/nestalis.qss`: Qt's Fusion style, a **dark** and a **light** palette (the sun or moon at the right of the ribbon's tabs, or View › Theme), and icons drawn in code. On Windows the font is Segoe UI; elsewhere [Inter](https://rsms.me/inter/) is built in (OFL 1.1).
 
 ### Part editor
 

@@ -8,6 +8,7 @@ QLabel { background: transparent; }
 #sidebar { background: @panel; border-right: 1px solid @border; }
 QFrame#card { background: @card; border: 1px solid @border; border-radius: 12px; }
 QLabel#cardTitle { color: @muted; font-size: 8pt; font-weight: 600; }
+QLabel#sectionTitle { font-weight: 600; padding-top: 2px; }
 QLabel#appName { font-size: 14pt; font-weight: 600; }
 QLabel#appTagline { color: @muted; font-size: 8.5pt; }
 QLabel#fieldLabel { color: @muted; }
@@ -176,6 +177,15 @@ QFrame#notice { background: @selection; border: 1px solid @border; border-radius
 QLabel#warning { color: @warning; background: @card; border: 1px solid @warning; border-radius: 8px; padding: 8px 10px; }
 /* ---- ribbon */
 #ribbon { background: @panel; border-bottom: 1px solid @border; }
+QTabWidget#ribbonTabs::pane { border: none; background: @panel; }
+QWidget#ribbonPage { background: @panel; }
+QTabWidget#ribbonTabs > QTabBar { background: @panel; }
+QTabWidget#ribbonTabs > QTabBar::tab { background: transparent; border: none; border-bottom: 2px solid transparent; padding: 6px 14px 4px 14px; margin: 2px 2px 0 2px; color: @muted; }
+QTabWidget#ribbonTabs > QTabBar::tab:first { margin-left: 10px; }
+QTabWidget#ribbonTabs > QTabBar::tab:hover { color: @text; }
+QTabWidget#ribbonTabs > QTabBar::tab:selected { color: @text; border-bottom: 2px solid @accent; font-weight: 600; }
+QToolButton#ribbonCorner { background: transparent; border: none; border-radius: 6px; padding: 4px; }
+QToolButton#ribbonCorner:hover { background: @hover; }
 QFrame#ribbonSep { background: @border; margin: 4px 0 2px 0; }
 QLabel#ribbonCaption { color: @muted; font-size: 8pt; }
 QToolButton#ribbonLarge, QToolButton#ribbonSmall { background: transparent; border: none; border-radius: 6px; color: @text; }

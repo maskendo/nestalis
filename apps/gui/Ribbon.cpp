@@ -8,7 +8,10 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QSettings>
 #include <QStyle>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -32,9 +35,79 @@ Ribbon::Ribbon (QWidget *parent)
 {
    setObjectName (QStringLiteral ("ribbon"));
    setAttribute (Qt::WA_StyledBackground, true);
-   row_ = new QHBoxLayout (this);
+   auto *v = new QVBoxLayout (this);
+   v->setContentsMargins (0, 0, 0, 0);
+   v->setSpacing (0);
+   tabs_ = new QTabWidget;
+   tabs_->setObjectName (QStringLiteral ("ribbonTabs"));
+   tabs_->setDocumentMode (true);
+   tabs_->tabBar ()->setDrawBase (false);
+   tabs_->tabBar ()->setExpanding (false);
+   tabs_->tabBar ()->setCursor (Qt::PointingHandCursor);
+   auto *corner = new QWidget;
+   corner_ = new QHBoxLayout (corner);
+   corner_->setContentsMargins (0, 0, 8, 0);
+   corner_->setSpacing (2);
+   tabs_->setCornerWidget (corner, Qt::TopRightCorner);
+   v->addWidget (tabs_);
+   connect (tabs_, &QTabWidget::currentChanged, this, [this] (int index) {
+      QSettings ().setValue (QStringLiteral ("ribbon/tab"), index);
+      fit ();
+   });
+}
+
+void Ribbon::beginTab (const QString &caption, const QString &tip)
+{
+   closeGroup ();
+   auto *page = new QWidget;
+   page->setObjectName (QStringLiteral ("ribbonPage"));
+   row_ = new QHBoxLayout (page);
    row_->setContentsMargins (10, 6, 10, 4);
    row_->setSpacing (0);
+   row_->addStretch (1); // the groups packed at the left; they go before it
+   const int index = tabs_->addTab (page, caption);
+   tabs_->setTabToolTip (index, tip);
+   // The tab used last, as it was left.
+   const int last = QSettings ().value (QStringLiteral ("ribbon/tab"), 0).toInt ();
+   if (index == last) {
+      QSignalBlocker block (tabs_);
+      tabs_->setCurrentIndex (index);
+   }
+}
+
+void Ribbon::addCorner (std::initializer_list<QAction *> actions)
+{
+   for (QAction *a : actions) {
+      auto *b = new QToolButton;
+      b->setObjectName (QStringLiteral ("ribbonCorner"));
+      b->setDefaultAction (a);
+      b->setToolButtonStyle (Qt::ToolButtonIconOnly);
+      b->setIconSize (QSize (16, 16));
+      b->setAutoRaise (true);
+      b->setCursor (Qt::PointingHandCursor);
+      b->setToolTip (tipFor (a));
+      corner_->addWidget (b);
+   }
+}
+
+int Ribbon::tabCount () const
+{
+   return tabs_->count ();
+}
+
+int Ribbon::currentTab () const
+{
+   return tabs_->currentIndex ();
+}
+
+void Ribbon::setCurrentTab (int index)
+{
+   tabs_->setCurrentIndex (index);
+}
+
+QString Ribbon::tabText (int index) const
+{
+   return tabs_->tabText (index);
 }
 
 void Ribbon::setIcon (QAction *action, const QString &name)
@@ -46,13 +119,13 @@ void Ribbon::setIcon (QAction *action, const QString &name)
 void Ribbon::beginGroup (const QString &caption)
 {
    closeGroup ();
-   if (row_->count () > 0) {
+   if (row_->count () > 1) {
       auto *sep = new QFrame;
       sep->setObjectName (QStringLiteral ("ribbonSep"));
       sep->setFixedWidth (1);
-      row_->addSpacing (8);
-      row_->addWidget (sep);
-      row_->addSpacing (8);
+      row_->insertSpacing (row_->count () - 1, 10);
+      row_->insertWidget (row_->count () - 1, sep);
+      row_->insertSpacing (row_->count () - 1, 10);
    }
    auto *group = new QWidget;
    auto *v = new QVBoxLayout (group);
@@ -65,7 +138,7 @@ void Ribbon::beginGroup (const QString &caption)
    label->setObjectName (QStringLiteral ("ribbonCaption"));
    label->setAlignment (Qt::AlignHCenter);
    v->addWidget (label);
-   row_->addWidget (group);
+   row_->insertWidget (row_->count () - 1, group);
 }
 
 void Ribbon::closeGroup ()
@@ -166,6 +239,29 @@ void Ribbon::addStretch ()
    row_->addStretch (1);
 }
 
+void Ribbon::fit ()
+{
+   QWidget *page = tabs_->currentWidget ();
+   if (!page || !isVisible ()) {
+      return;
+   }
+   const int room = tabs_->width ();
+   auto need = [page] {
+      page->layout ()->invalidate ();
+      return page->layout ()->sizeHint ().width ();
+   };
+   setTight (false);
+   setCompact (false);
+   if (need () <= room) {
+      return;
+   }
+   setCompact (true);
+   if (need () <= room) {
+      return;
+   }
+   setTight (true);
+}
+
 void Ribbon::refreshIcons ()
 {
    for (QToolButton *b : findChildren<QToolButton *> ()) {
@@ -212,19 +308,11 @@ void Ribbon::setTight (bool tight)
 void Ribbon::resizeEvent (QResizeEvent *event)
 {
    QWidget::resizeEvent (event);
-   if (!compact_) {
-      fullWidth_ = std::max (fullWidth_, sizeHint ().width ());
-   }
-   setCompact (width () < fullWidth_);
-   // The buttons' new sizes reach the layout through the event loop: measure after that.
-   QTimer::singleShot (0, this, [this] {
-      if (!compact_) {
-         setTight (false);
-         return;
-      }
-      if (!tight_) {
-         compactWidth_ = sizeHint ().width ();
-      }
-      setTight (width () < compactWidth_);
-   });
+   fit ();
+}
+
+void Ribbon::showEvent (QShowEvent *event)
+{
+   QWidget::showEvent (event);
+   QTimer::singleShot (0, this, [this] { fit (); });
 }

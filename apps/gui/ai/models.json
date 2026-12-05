@@ -1,0 +1,78 @@
+{
+  "note": "Models offered in Nestalis › Read a manual › AI models. All are open-weight, with licences that allow free use. Add one: a GGUF file (Q4_K_M) of an instruction model, its direct download address, size and RAM. See docs/AI.md.",
+  "models": [
+    {
+      "id": "qwen3.5-4b",
+      "name": "Qwen3.5 4B",
+      "maker": "Alibaba (Qwen)",
+      "licence": "Apache 2.0",
+      "file": "Qwen3.5-4B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+      "page": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF",
+      "sizeGB": 2.8,
+      "ramGB": 4.5,
+      "recommended": true,
+      "about": "The best balance for most computers: reads manuals in English, Spanish, German, French, Chinese and many more languages, and keeps well to the form of the answers. Needs 8 GB of RAM."
+    },
+    {
+      "id": "qwen3.5-2b",
+      "name": "Qwen3.5 2B",
+      "maker": "Alibaba (Qwen)",
+      "licence": "Apache 2.0",
+      "file": "Qwen3.5-2B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+      "page": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF",
+      "sizeGB": 1.3,
+      "ramGB": 2.5,
+      "about": "Light and twice as fast: for workshop computers with little memory. It misses more than the larger ones; the rules and the check catch most of it."
+    },
+    {
+      "id": "phi-4-mini",
+      "name": "Phi-4-mini 3.8B",
+      "maker": "Microsoft",
+      "licence": "MIT",
+      "file": "Phi-4-mini-instruct-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/main/Phi-4-mini-instruct-Q4_K_M.gguf",
+      "page": "https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF",
+      "sizeGB": 2.5,
+      "ramGB": 4.0,
+      "about": "Careful reasoning, best with manuals in English. Weaker in other languages than Qwen."
+    },
+    {
+      "id": "smollm3-3b",
+      "name": "SmolLM3 3B",
+      "maker": "Hugging Face",
+      "licence": "Apache 2.0",
+      "file": "SmolLM3-Q4_K_M.gguf",
+      "url": "https://huggingface.co/ggml-org/SmolLM3-3B-GGUF/resolve/main/SmolLM3-Q4_K_M.gguf",
+      "page": "https://huggingface.co/ggml-org/SmolLM3-3B-GGUF",
+      "sizeGB": 1.9,
+      "ramGB": 3.5,
+      "about": "Fully open: its training data and recipe are published. English, French, Spanish, German, Italian and Portuguese."
+    },
+    {
+      "id": "gemma-4-e4b",
+      "name": "Gemma 4 E4B",
+      "maker": "Google",
+      "licence": "Apache 2.0",
+      "file": "gemma-4-E4B-it-Q4_K_M.gguf",
+      "url": "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf",
+      "page": "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF",
+      "sizeGB": 5.4,
+      "ramGB": 7.0,
+      "about": "Strong in many languages; a bigger download than its name says. For computers with 16 GB of RAM."
+    },
+    {
+      "id": "qwen3.5-9b",
+      "name": "Qwen3.5 9B",
+      "maker": "Alibaba (Qwen)",
+      "licence": "Apache 2.0",
+      "file": "Qwen3.5-9B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+      "page": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF",
+      "sizeGB": 5.7,
+      "ramGB": 8.0,
+      "about": "The most accurate of the list, and the slowest: for powerful computers with 16 GB of RAM, or long and difficult manuals."
+    }
+  ]
+}

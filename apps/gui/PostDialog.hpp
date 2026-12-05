@@ -127,6 +127,8 @@ private:
    QDoubleSpinBox *plungeFeed_ {nullptr};
    QSpinBox *rpm_ {nullptr};
    QPlainTextEdit *preview_ {nullptr};
+   QLineEdit *find_ {nullptr};
+   QPushButton *wide_ {nullptr};
    QLabel *previewInfo_ {nullptr};
    QTabWidget *tabs_ {nullptr};
    QSpinBox *lineDigits_ {nullptr};

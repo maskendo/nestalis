@@ -83,6 +83,14 @@ add_executable(nestalis_gui WIN32
   PostDialog.hpp
   PostDialog.cpp
   MachineFinder.hpp
+  ManualText.hpp
+  ManualText.cpp
+  ManualDialog.hpp
+  ManualDialog.cpp
+  LocalAi.hpp
+  LocalAi.cpp
+  AiModels.hpp
+  AiModels.cpp
   MachineFinder.cpp
   ProgramViewer.cpp
   JobLog.cpp
@@ -112,12 +120,66 @@ set(NESTALIS_ISSUES_URL "" CACHE STRING "Page where problems are reported, opene
 target_compile_definitions(nestalis_gui PRIVATE NESTALIS_HOMEPAGE="${NESTALIS_HOMEPAGE}" NESTALIS_ISSUES_URL="${NESTALIS_ISSUES_URL}")
 target_link_libraries(nestalis_gui PRIVATE Nestalis::nestalis Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
 
+# ---- Local AI (llama.cpp, MIT): reads a machine's manual and proposes its postprocessor.
+# The model itself is not part of the program: the user downloads the one they choose.
+option(NESTALIS_AI "Read machine manuals with a local AI model (llama.cpp, CPU)" ON)
+set(NESTALIS_LLAMA_SOURCE "" CACHE PATH "A llama.cpp source tree (empty: version NESTALIS_LLAMA_TAG from GitHub)")
+set(NESTALIS_LLAMA_TAG "v1.1.1" CACHE STRING "llama.cpp version downloaded when NESTALIS_LLAMA_SOURCE is empty")
+if(NESTALIS_AI)
+  include(FetchContent)
+  # Only the library, statically, for the CPU (no GPU, no network, no tools); x86-64 with AVX2
+  # (the program checks the processor before loading a model).
+  set(_nestalis_shared ${BUILD_SHARED_LIBS})
+  set(BUILD_SHARED_LIBS OFF)
+  foreach(_off LLAMA_BUILD_TESTS LLAMA_BUILD_TOOLS LLAMA_BUILD_EXAMPLES LLAMA_BUILD_SERVER LLAMA_BUILD_APP LLAMA_BUILD_COMMON
+               LLAMA_BUILD_UI LLAMA_USE_PREBUILT_UI LLAMA_CURL LLAMA_ALL_WARNINGS LLAMA_BUILD_IS_DEV GGML_NATIVE GGML_OPENMP
+               GGML_BACKEND_DL GGML_CUDA GGML_VULKAN GGML_METAL GGML_BLAS)
+    set(${_off} OFF CACHE BOOL "" FORCE)
+  endforeach()
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" OR MINGW)
+    foreach(_on GGML_SSE42 GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2)
+      set(${_on} ON CACHE BOOL "" FORCE)
+    endforeach()
+  endif()
+  if(NESTALIS_LLAMA_SOURCE)
+    FetchContent_Declare(llama SOURCE_DIR "${NESTALIS_LLAMA_SOURCE}")
+  else()
+    FetchContent_Declare(llama GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git GIT_TAG ${NESTALIS_LLAMA_TAG} GIT_SHALLOW TRUE)
+  endif()
+  FetchContent_MakeAvailable(llama)
+  set(BUILD_SHARED_LIBS ${_nestalis_shared})
+  if(MINGW)
+    # Older MinGW-w64 headers lack a Windows 8 structure that ggml uses.
+    set_source_files_properties(${llama_SOURCE_DIR}/ggml/src/ggml-cpu/ggml-cpu.c TARGET_DIRECTORY ggml-cpu
+                                PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_SOURCE_DIR}/cmake/mingw-ggml-compat.h")
+  endif()
+  message(STATUS "Local AI (llama.cpp ${NESTALIS_LLAMA_TAG}): on")
+endif()
+# zlib for the PDF manuals: the system's (Linux), or the one inside a static Qt (Windows).
+if(NOT WIN32)
+  find_package(ZLIB REQUIRED)
+endif()
+function(nestalis_use_zlib target)
+  if(NOT WIN32)
+    target_link_libraries(${target} PRIVATE ZLIB::ZLIB)
+  endif()
+endfunction()
+nestalis_use_zlib(nestalis_gui)
+
+function(nestalis_use_ai target)
+  if(NESTALIS_AI)
+    target_link_libraries(${target} PRIVATE llama)
+    target_compile_definitions(${target} PRIVATE NESTALIS_AI=1)
+  endif()
+endfunction()
+nestalis_use_ai(nestalis_gui)
+
 if(WIN32)
   target_compile_definitions(nestalis_gui PRIVATE NOMINMAX)
   # Icon and version information of the .exe
   configure_file(nestalis.rc.in ${CMAKE_CURRENT_BINARY_DIR}/nestalis.rc @ONLY)
   target_sources(nestalis_gui PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/nestalis.rc)
-  target_link_libraries(nestalis_gui PRIVATE dwmapi) # dark title bar
+  target_link_libraries(nestalis_gui PRIVATE dwmapi winhttp) # dark title bar; downloads of AI models
 endif()
 
 if(MSVC)
@@ -173,10 +235,13 @@ if(NESTALIS_GUI_CHECKS)
   list(FILTER NESTALIS_GUI_SOURCES EXCLUDE REGEX "(main\\.cpp|nestalis\\.rc)$")
   add_executable(nestalis_gui_checks ${CMAKE_SOURCE_DIR}/tests/gui/check.cpp ${NESTALIS_GUI_SOURCES})
   target_include_directories(nestalis_gui_checks PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_definitions(nestalis_gui_checks PRIVATE NESTALIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   target_link_libraries(nestalis_gui_checks PRIVATE Nestalis::nestalis Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
+  nestalis_use_ai(nestalis_gui_checks)
+  nestalis_use_zlib(nestalis_gui_checks)
   if(WIN32)
     target_compile_definitions(nestalis_gui_checks PRIVATE NOMINMAX)
-    target_link_libraries(nestalis_gui_checks PRIVATE dwmapi)
+    target_link_libraries(nestalis_gui_checks PRIVATE dwmapi winhttp)
   endif()
   if(MSVC)
     target_compile_options(nestalis_gui_checks PRIVATE /utf-8)

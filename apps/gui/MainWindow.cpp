@@ -2037,8 +2037,23 @@ Ribbon *MainWindow::buildRibbon ()
 {
    // Groups in the order of the work: file, edit, parts, placement, view, cutting.
    auto *r = new Ribbon;
-   r->beginGroup (T ("File"));
-   r->addLarge (openAction_);
+   // Short names for the buttons (the menus keep the long ones).
+   const std::pair<QAction *, const char *> shortNames[] = {
+      {openAction_, "Open"}, {saveProjectAction_, "Save"}, {newAction_, "New"}, {saveAsAction_, "Save as"}, {undoAction_, "Undo"},
+      {redoAction_, "Redo"}, {drawAction_, "Draw"}, {libraryAction_, "Library"}, {textAction_, "Text"}, {imageAction_, "Image"},
+      {bentAction_, "Bent part"}, {clearAction_, "Empty the list"}, {autoAction_, "Automatic"}, {manualAction_, "Manual"},
+      {fillAction_, "Fill the sheet"}, {compareSheetsAction_, "Compare formats"}, {zonesAction_, "Free zones"}, {clearSheetsAction_, "Un-nest"},
+      {fitAction_, "Fit"}, {labelsAction_, "Names"}, {routeAction_, "Path"}, {dimsAction_, "Dimensions"}, {heatAction_, "Heat map"},
+      {measureAction_, "Measure"}, {machineAction_, "Machine"}, {compareAction_, "Compare machines"}, {gcodeAction_, "G-code"},
+      {postAction_, "Postprocessors"}, {remnantAction_, "Remnant line"}, {markAction_, "Part numbers"}, {commonAction_, "Common line"},
+      {shieldAction_, "Shield"}, {quoteAction_, "Quote"}, {workshopAction_, "Shop sheet"}, {labelsPdfAction_, "Labels"},
+      {csvAction_, "Part list (CSV)"}, {drawingsAction_, "Drawings"}, {bendSheetAction_, "Bending sheet"}, {pressAction_, "Press brake"},
+   };
+   for (const auto &n : shortNames) {
+      if (n.first) {
+         n.first->setIconText (T (n.second));
+      }
+   }
    auto *exportMenu = new QMenu (r);
    exportMenu->addAction (exportAction_);
    exportMenu->addAction (dxfAction_);
@@ -2053,52 +2068,74 @@ Ribbon *MainWindow::buildRibbon ()
    exportMenu->addAction (csvAction_);
    exportMenu->addSeparator ();
    exportMenu->addAction (saveAction_);
-   r->addLargeMenu (T ("Export"), QStringLiteral ("export"), T ("Result in SVG or DXF, G-code, documents and part list"), exportMenu);
-   r->addLarge (saveProjectAction_);
-   r->addSmall ({newAction_, saveAsAction_, jobInfoAction_});
 
+   // Start: the whole work in one tab, from the parts to the machine.
+   r->beginTab (T ("Start"), T ("The usual work: open, add parts, nest, simulate and send"));
+   r->beginGroup (T ("File"));
+   r->addLarge (openAction_);
+   r->addLarge (saveProjectAction_);
+   r->addLargeMenu (T ("Export"), QStringLiteral ("export"), T ("Result in SVG or DXF, G-code, documents and part list"), exportMenu);
+   r->addSmall ({newAction_, saveAsAction_, jobInfoAction_});
    r->beginGroup (T ("Edit"));
    r->addSmall ({undoAction_, redoAction_});
-
-   r->beginGroup (T ("Parts"));
-   r->addLarge (drawAction_);
+   r->beginGroup (T ("Step by step"));
    r->addLarge (libraryAction_);
+   r->addLarge (drawAction_);
+   r->addAccent (nestAction_);
+   r->addLarge (simAction_);
+   r->addLarge (postAction_);
+   r->addLarge (sendAction_);
+
+   r->beginTab (T ("Parts"), T ("Add parts and check the list"));
+   r->beginGroup (T ("Add parts"));
+   r->addLarge (libraryAction_);
+   r->addLarge (drawAction_);
    r->addSmall ({textAction_, imageAction_, bentAction_});
+   r->beginGroup (T ("The list"));
    r->addSmall ({partInfoAction_, checkAction_, clearAction_});
 
-   r->beginGroup (T ("Placement"));
+   r->beginTab (T ("Placement"), T ("Nest the parts on the sheets, and how to see them"));
+   r->beginGroup (T ("Nest"));
    r->addAccent (nestAction_);
    r->addSmall ({autoAction_, manualAction_, fillAction_});
+   r->beginGroup (T ("Sheets"));
+   r->addLarge (stockAction_);
    r->addSmall ({compareSheetsAction_, zonesAction_, clearSheetsAction_});
-
    r->beginGroup (T ("View"));
    r->addSmall ({fitAction_, labelsAction_, routeAction_});
    r->addSmall ({dimsAction_, heatAction_, measureAction_});
 
-   r->beginGroup (T ("Cut"));
+   r->beginTab (T ("Cut"), T ("The machine, its program and how it cuts"));
+   r->beginGroup (T ("Machine"));
+   r->addLarge (machineAction_);
+   r->addLarge (postAction_);
+   r->addSmall ({compareAction_});
+   r->beginGroup (T ("Program"));
    r->addLarge (simAction_);
+   r->addLarge (viewerAction_);
+   r->addLarge (gcodeAction_);
    r->addLarge (sendAction_);
-   r->addSmall ({machineAction_, compareAction_, gcodeAction_});
-   r->addSmall ({postAction_, viewerAction_, connectAction_});
+   r->addLarge (connectAction_);
+   r->beginGroup (T ("How it cuts"));
    r->addSmall ({remnantAction_, markAction_, commonAction_});
    r->addSmall ({shieldAction_});
 
    // The papers of a job, apart from the machine: for the office and the workshop.
-   r->beginGroup (T ("Documents"));
+   r->beginTab (T ("Documents"), T ("Quote, shop sheet, labels, drawings and lists"));
+   r->beginGroup (T ("Office"));
    r->addLarge (quoteAction_);
+   r->addSmall ({csvAction_, logAction_});
+   r->beginGroup (T ("Workshop"));
    r->addLarge (workshopAction_);
-   r->addSmall ({labelsPdfAction_, csvAction_, logAction_});
-   r->addSmall ({drawingsAction_, bendSheetAction_, pressAction_});
+   r->addSmall ({labelsPdfAction_, drawingsAction_, bendSheetAction_});
+   r->addSmall ({pressAction_});
 
-   r->addStretch ();
-   r->beginGroup (T ("Help"));
+   // For any moment, beside the tabs.
    if (shortcutsAction_) {
-      r->addSmall ({paletteAction_, shortcutsAction_, languageAction_});
+      r->addCorner ({paletteAction_, shortcutsAction_, languageAction_, themeAction_});
    } else {
-      r->addSmall ({paletteAction_, languageAction_});
+      r->addCorner ({paletteAction_, languageAction_, themeAction_});
    }
-   r->beginGroup (T ("Theme"));
-   r->addLarge (themeAction_);
    return r;
 }
 
@@ -5506,7 +5543,7 @@ void MainWindow::arrangeMenus ()
    postAction_ = new QAction (T ("&Postprocessors…"), this);
    postAction_->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Shift+O")));
    Ribbon::setIcon (postAction_, QStringLiteral ("code"));
-   postAction_->setIconText (T ("Postproc."));
+   postAction_->setIconText (T ("Postprocessors"));
    postAction_->setToolTip (T ("Your control’s G-code dialect (GRBL, LinuxCNC, Mach3, Hypertherm, Fanuc, Sinumerik, "
                                "HP-GL…): choose it, view it and create your own"));
    connect (postAction_, &QAction::triggered, this, &MainWindow::showPostprocessors);

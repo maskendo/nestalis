@@ -24,7 +24,8 @@ Tiene dos partes:
 | Revisión de piezas (`PartCheck`) | Funciona: agujeros, almas, ranuras y entallas más estrechos que el espesor, zonas más finas que el haz, piezas que no caben |
 | 3D (`Model3D`) | Funciona: puntos en el espacio, la pieza como sólido (su contorno con el espesor de la chapa), plegada por sus líneas de plegado (ángulo, radio interior, factor K), STL y OBJ |
 | Chapa plegada (`SheetMetal`) | Funciona: tolerancia de plegado, retroceso y deducción; el desarrollo de un perfil o una bandeja a partir de sus cotas (exteriores o interiores); lo que le costará a la plegadora; la plegadora (matriz en V, fuerza 1,42 · Rm · t² · L / V, pliegue más largo) y el largo, la fuerza, las alas, el tope y un orden sugerido de cada pliegue |
-| Postprocesadores (`PostProcessor`) | 10 incluidos (ISO, GRBL, LinuxCNC, Mach3/4, Hypertherm, Fanuc, Sinumerik, router, DXF por chapa, HP-GL) y los tuyos |
+| Postprocesadores (`PostProcessor`) | 15 incluidos (ISO, GRBL, LinuxCNC, Mach3/4, Hypertherm, Fanuc, Sinumerik, router, ESSI, plasma EIA, MASSO, Fagor 8055, Marlin, DXF por chapa, HP-GL) y los tuyos, aprendidos de un programa (`PostLearner`) o de un manual |
+| Lector de manuales (`ManualAssistant`) | Funciona: reglas en cinco idiomas y, si se le da, un modelo de lenguaje cuyas respuestas tienen que citar el manual |
 | Lector de programas (`ProgramReader`) | Lee G-code, HP-GL y DXF para el visor |
 | Aplicación de escritorio (`apps/gui`) | Funciona, en español, inglés, alemán, francés y chino |
 
@@ -86,14 +87,14 @@ Nestalis funciona igual en Linux y en Windows: el mismo código, las mismas func
 **Linux.** En Ubuntu, Debian o Mint:
 
 ```bash
-sudo apt install build-essential cmake ninja-build qtbase5-dev qtbase5-dev-tools
+sudo apt install build-essential cmake ninja-build qtbase5-dev qtbase5-dev-tools zlib1g-dev
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ./build/apps/gui/Nestalis
 sudo cmake --install build      # opcional: programa, icono y entrada en el menú de aplicaciones
 ```
 
-En Fedora: `sudo dnf install gcc-c++ cmake ninja-build qt5-qtbase-devel`. Para usar el puerto serie (GRBL o DNC), el usuario tiene que estar en el grupo `dialout` (`sudo usermod -aG dialout $USER`); si no, Nestalis lo dice al conectar. Los puertos que salen son los USB (`/dev/ttyUSB*`, `/dev/ttyACM*`) y los RS-232 de la placa que tienen hardware detrás (`/dev/ttyS*`).
+En Fedora: `sudo dnf install gcc-c++ cmake ninja-build qt5-qtbase-devel zlib-devel`. La IA local (`-DNESTALIS_AI=ON`, por defecto) descarga y compila [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) para el procesador; con `-DNESTALIS_LLAMA_SOURCE=/ruta/llama.cpp` usa una copia que ya tengas. Para usar el puerto serie (GRBL o DNC), el usuario tiene que estar en el grupo `dialout` (`sudo usermod -aG dialout $USER`); si no, Nestalis lo dice al conectar. Los puertos que salen son los USB (`/dev/ttyUSB*`, `/dev/ttyACM*`) y los RS-232 de la placa que tienen hardware detrás (`/dev/ttyS*`).
 
 **AppImage** (un solo fichero que funciona en cualquier Linux reciente, con su Qt dentro): `packaging/linux/make-appimage.sh build dist` con [appimagetool](https://github.com/AppImage/appimagetool) en el `PATH`. Se ejecuta con `chmod +x Nestalis-x86_64.AppImage` y doble clic. El que se entrega se ha hecho en Ubuntu 24.04: necesita glibc 2.39 o más nueva (Ubuntu 24.04, Debian 13, Fedora 40, Mint 22 y posteriores).
 
@@ -126,21 +127,19 @@ La ventana se lee de izquierda a derecha, sigue el orden del trabajo y cabe en u
 
 **Informe del resultado** (el botón bajo Corte, F7, Ver › Informe del resultado, o un clic en cualquier cifra) despliega sobre la vista el resultado con palabras: retal, avisos, metros de corte, programas y el tiempo de máquina de cada chapa, con **Exportar** en su título. Cuando hay algo que mirar (piezas que no caben, solapes, un anidado desactualizado) el botón se pone naranja («Hay algo que mirar») y la cifra de piezas muestra «475 / 486». Los bloques de la derecha se pliegan con un clic en su nombre (se recuerda), para pantallas pequeñas (en una de 768 píxeles de alto, pliega uno). La marca está a la izquierda de la barra de menús y **Buscar una función** (Ctrl+K) a su derecha. Lo que ya está en el ribbon no se repite en los bloques: las exportaciones, los documentos, el G-code y el envío están en el ribbon (y en **Exportar** del informe).
 
-Entre los menús y la ventana hay una **barra de herramientas (ribbon)** con lo más usado, en grupos que siguen el mismo orden de trabajo:
+Entre los menús y la ventana hay una **barra de herramientas (ribbon)** con lo más usado, en **pestañas que siguen los pasos del trabajo**. Cada pestaña tiene pocos botones, así que todos se ven con su texto; se recuerda la última pestaña usada.
 
-| Grupo | Botones |
+| Pestaña | Botones |
 |---|---|
-| Archivo | Abrir, Exportar (SVG, DXF, G-code, presupuesto, hoja de taller, etiquetas, CSV o lista de piezas), Guardar, Nuevo, Guardar como, **Datos del trabajo** |
-| Editar | Deshacer, Rehacer |
-| Piezas | Dibujar, Biblioteca, Texto, Imagen, Vaciar lista |
-| Colocación | **Anidar** (pasa a Detener mientras calcula), Automática / Manual, Rellenar |
-| Vista | Ajustar, Nombres, Ruta, Cotas, Calor, Medir |
-| Corte | Simular, **Enviar** (a la carpeta de la máquina), **Conectar** (en directo, GRBL), Máquina…, Comparar, G-code…, **Postprocesadores**, **Visor** de programas, Retal, Grabar, Línea común |
-| Documentos | Presupuesto, Taller, Etiquetas, CSV, **Registro** de trabajos |
-| Ayuda | Buscar (paleta de comandos), Atajos, **Idioma** |
-| Tema | Claro / oscuro |
+| Inicio | Abrir, Guardar, Exportar (SVG, DXF, G-code, presupuesto, hoja de taller, etiquetas, CSV o lista de piezas), Nuevo, Guardar como, **Datos del trabajo**; Deshacer, Rehacer; y todo el trabajo en una fila, **paso a paso**: Biblioteca, Dibujar, **Anidar**, Simular, **Postprocesadores**, Enviar |
+| Piezas | Biblioteca, Dibujar, Texto, Imagen, Pieza plegada; Detalles, Revisar, Vaciar la lista |
+| Colocación | **Anidar** (pasa a Detener mientras calcula), Automática / Manual, Llenar la chapa; Almacén, Comparar formatos, Zonas libres, Desanidar; Vista: Ajustar, Nombres, Ruta, Cotas, Mapa de calor, Medir |
+| Corte | **Máquina**, **Postprocesadores**, Comparar máquinas; Simular, **Visor** de programas, G-code, **Enviar** (a la carpeta de la máquina), **Conectar** (en directo, GRBL); Línea de retal, Números, Línea común, Escudo |
+| Documentos | Presupuesto, Lista de piezas (CSV), **Registro** de trabajos; Hoja de taller, Etiquetas, Planos, Hoja de plegado, Plegadora |
 
-Los botones usan las mismas acciones que los menús, así que siempre coinciden: texto, atajo, si están activos y si están marcados. Al pasar el ratón se ve qué hace cada uno y su atajo. En ventanas estrechas, los botones pequeños se quedan solo con el icono; si aún no caben, también los grandes, en lugar de mostrar el texto cortado («Ex…ar»). Medir y Buscar son ahora botones pequeños, y Conectar está con Postprocesadores y Visor: así todo cabe con su texto en una pantalla de portátil (1366 px).
+A la derecha de las pestañas, siempre a mano: buscar una función (Ctrl+K), atajos, **idioma** y tema claro / oscuro.
+
+Los botones usan las mismas acciones que los menús, así que siempre coinciden: texto, atajo, si están activos y si están marcados. Al pasar el ratón se ve qué hace cada uno y su atajo. Solo en ventanas muy estrechas los botones pequeños se quedan con el icono; si aún no caben, también los grandes, en lugar de mostrar el texto cortado («Ex…ar»). No se ha quitado nada: todo sigue en los menús y en **Buscar una función**.
 
 Los menús repiten esa misma estructura:
 
@@ -412,6 +411,7 @@ Lo que se puede ajustar en cada uno: extensión, números de línea (desde y pas
 - **Arcos G2/G3.** Los círculos y curvas llegan al motor como polígonos de muchos lados. Con los arcos activados, los tramos que caben en una circunferencia (dentro de la tolerancia, 0,05 mm por defecto) se escriben como un solo G2/G3 con su centro (I, J). El programa es mucho más corto y la máquina va más suave por las curvas.
 - **Compensación en la máquina (G41).** Muchos controles de plasma prefieren compensar ellos el ancho de corte, para ajustarlo en el panel cuando la boquilla se gasta. Con esta opción, el programa lleva el contorno a medida y `G41 D1` … `G40`; el sentido del corte ya es el que espera G41.
 - **Cualquier máquina.** Arriba a la izquierda hay dos caminos. **Buscar mi máquina…**: escribe el fabricante de la máquina o de su control (46 fabricantes y controles: Bystronic, Trumpf, Bodor, Hypertherm, ESAB, Messer, Fangling, Fagor, Fanuc, Siemens, GRBL, Ruida, OMAX, Weihong, Zünd…) y te dice qué postprocesador le va y cómo le llega el programa; a las que solo se programan con el software del fabricante les va el DXF de cada chapa, y lo dice. **Aprender de un programa…**: abre un programa que la máquina ya ejecute (de su fabricante, de otro CAM o hecho a mano) y Nestalis crea un postprocesador que escribe igual: comentarios, números de línea (N0010, vuelta a empezar en N9999), decimales, ceros y punto decimal, códigos de dos cifras, espacios, unidades, absolutas o incrementales, arcos con I J desde el inicio, I J absolutos o R, los códigos de encender y apagar y lo que va alrededor (bajar la antorcha, un gas), el grabado, la espera (segundos, milisegundos o centésimas), la compensación en el control, inicio, preparación y final, la parada entre chapas y, en fresadoras, el eje Z. También programas ESSI, HP-GL y DXF. Enseña lo que ha encontrado y lo que el programa no mostraba.
+- **Leer un manual…** (Corte › Postprocesadores): abre el manual de programación del control (PDF o texto). Nestalis encuentra lo que dice sobre los comentarios, la espera y su unidad, los milímetros, el centro de los arcos, los números de línea, los códigos que encienden y apagan el haz y el marcador, la compensación de sangría, el final del programa, la parada entre chapas, el número de programa y la extensión, y enseña cada hallazgo **con su página y las palabras del manual**; marcas lo que esté bien y se crea un postprocesador propio. Las reglas lo leen siempre; un **modelo de IA en tu ordenador** encuentra mucho más, si eliges uno en *Modelos de IA…*: Qwen3.5 (2B, 4B, 9B), Phi-4-mini, SmolLM3 o Gemma 4, cada uno con su explicación, lo que ocupa, la memoria que necesita y su licencia; se descarga una vez y después funciona sin Internet, y el manual no sale del ordenador. También sirve un servidor que ya uses (Ollama, LM Studio, llama-server). El modelo solo puede señalar lo que dice el manual: una respuesta cuyas palabras no están en el manual se descarta. Detalles en [AI.md](AI.md).
 - **Comprobado siempre.** Nestalis escribe el programa, lo vuelve a leer como lo leería la máquina y lo compara con el plan de corte: cada contorno se enciende donde empieza, se corta y graba la misma longitud, en el mismo sitio, el haz queda apagado al final y para entre chapas. La ventana lo enseña en directo, en verde o en rojo, y *Exportar G-code* avisa antes de escribir un programa que no pasa.
 - **Pestañas.** Formato (también cifras de los números de línea, vuelta a empezar, punto decimal, espacios y finales de línea CR LF), Movimientos (mm o pulgadas, absolutas o incrementales, centro de los arcos, palabras modales, unidad ESSI), Haz (también el código propio para acabar un trazo de grabado y `{cs}` centésimas), Programa, **Eventos** (líneas al empezar y acabar cada chapa, antes de encender y después de apagar, aparte para agujeros, agujeros pequeños más despacio; con variables como `{material}`, `{thickness}`, `{sheet}`, `{part}`, `{x}` `{y}`) y Eje Z. La referencia completa está en [POSTPROCESSORS.md](POSTPROCESSORS.md).
 - **Los de serie no se tocan.** Para cambiar uno, **Duplicar** crea una copia editable. Las copias se pueden **borrar**, **exportar** e **importar** como `.json` (botón «…») para pasarlas a otro ordenador.

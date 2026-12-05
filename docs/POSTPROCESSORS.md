@@ -4,11 +4,12 @@ A cutting plan (which contours, in what order, where each one starts, its lead-i
 
 *Cut › Postprocessors…* (Ctrl+Shift+O) shows the list, the settings of the one chosen and, on the right, the program it writes for the job on screen, checked against the plan.
 
-## Three ways to get yours
+## Four ways to get yours
 
 1. **Find my machine…** — type the maker of the machine or of its control. The list (in `apps/gui/MachineFinder.cpp`) says which postprocessor suits it and how the program gets there: a network folder, a USB stick, the serial port (DNC), or, for machines programmed only with their maker's software (Trumpf, Bystronic, Amada…) or whose controller does not read G-code (Ruida), the DXF of each sheet to open there.
 2. **Learn from a program…** — open a program that the machine already runs. Nestalis reads it and makes a postprocessor of your own that writes the same way. This is the surest way: whoever set up the machine decided its codes, and a program of its own shows them.
-3. **Duplicate** a built-in one and adjust it by hand.
+3. **Read a manual…** — open the programming manual of the control (PDF). The rules, and an AI model on this computer if you choose one, find what it says about how programs must be written; each finding comes with its page and the words of the manual, and the ones you tick make a postprocessor of your own. See [AI.md](AI.md).
+4. **Duplicate** a built-in one and adjust it by hand.
 
 Whatever the way, try the first program on scrap.
 

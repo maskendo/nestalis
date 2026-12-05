@@ -3,10 +3,13 @@
 #include "DecimalSpinBox.hpp"
 #include "MachineDialog.hpp"
 #include "MachineFinder.hpp"
+#include "ManualDialog.hpp"
 #include "Theme.hpp"
 #include "nestalis/PostLearner.hpp"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
@@ -26,11 +29,13 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTabWidget>
+#include <QTextCursor>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -446,6 +451,8 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
 {
    setWindowTitle (T ("Postprocessors"));
    auto *v = new QVBoxLayout (this);
+   v->setContentsMargins (16, 14, 16, 12);
+   v->setSpacing (12);
    auto *intro = new QLabel (T ("Each CNC control wants the program its own way: line numbers, comments, how the beam "
                                 "is switched on, dwells, arcs, kerf… The postprocessor turns the cutting plan into "
                                 "your machine’s dialect. Pick your control’s, look at the program it would make and, "
@@ -458,7 +465,8 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    // Left: the list.
    auto *left = new QWidget;
    auto *lv = new QVBoxLayout (left);
-   lv->setContentsMargins (0, 0, 0, 0);
+   lv->setContentsMargins (0, 0, 6, 0);
+   lv->setSpacing (8);
    // Two ways to reach any machine: by its maker, or from one of its programs.
    auto *find = new QPushButton (Theme::icon (QStringLiteral ("search")), T ("Find my machine…"));
    find->setObjectName (QStringLiteral ("findMachine"));
@@ -466,10 +474,16 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    auto *learn = new QPushButton (Theme::icon (QStringLiteral ("open")), T ("Learn from a program…"));
    learn->setObjectName (QStringLiteral ("learnPost"));
    learn->setToolTip (T ("Open a program that your machine already runs (from its maker or another CAM): Nestalis writes the same way"));
-   lv->addWidget (find);
-   lv->addWidget (learn);
+   auto *manual = new QPushButton (Theme::icon (QStringLiteral ("doc")), T ("Read a manual…"));
+   manual->setObjectName (QStringLiteral ("readManual"));
+   manual->setToolTip (T ("Open the programming manual of the control (PDF): Nestalis, with an AI model on this computer if you want, finds how "
+                          "the machine wants its programs, and shows the page of each finding"));
+   auto *listCaption = new QLabel (T ("Postprocessors"));
+   listCaption->setObjectName (QStringLiteral ("sectionTitle"));
+   lv->addWidget (listCaption);
    list_ = new QListWidget;
-   list_->setMinimumWidth (220);
+   list_->setMinimumWidth (270);
+   list_->setSpacing (1);
    lv->addWidget (list_, 1);
    connect (find, &QPushButton::clicked, this, [this] {
       MachineFinder finder (this);
@@ -494,6 +508,13 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
       box.setTextFormat (Qt::RichText);
       box.exec ();
    });
+   connect (manual, &QPushButton::clicked, this, [this] {
+      ManualDialog dialog (this);
+      if (dialog.exec () == QDialog::Accepted && !dialog.created ().isEmpty ()) {
+         saveShown ();
+         reload (dialog.created ());
+      }
+   });
    auto *listButtons = new QHBoxLayout;
    duplicate_ = new QPushButton (T ("Duplicate"));
    duplicate_->setToolTip (T ("Makes an editable copy of the chosen postprocessor"));
@@ -504,12 +525,22 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    listButtons->addWidget (remove_);
    listButtons->addWidget (more);
    lv->addLayout (listButtons);
+   // Ways to get the one of your machine, under the list.
+   lv->addSpacing (6);
+   auto *getCaption = new QLabel (T ("Is your machine not in the list?"));
+   getCaption->setObjectName (QStringLiteral ("sectionTitle"));
+   lv->addWidget (getCaption);
+   for (QPushButton *b : {find, learn, manual}) {
+      b->setStyleSheet (QStringLiteral ("text-align: left; padding-left: 10px;"));
+      lv->addWidget (b);
+   }
    split->addWidget (left);
 
    // Middle: the settings, in tabs.
    form_ = new QWidget;
    auto *formLayout = new QVBoxLayout (form_);
-   formLayout->setContentsMargins (0, 0, 0, 0);
+   formLayout->setContentsMargins (6, 0, 6, 0);
+   formLayout->setSpacing (8);
    description_ = new QLabel;
    description_->setWordWrap (true);
    lock_ = new QLabel;
@@ -523,6 +554,10 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    auto page = [this] (const QString &title) {
       auto *inner = new QWidget;
       auto *layout = new QFormLayout (inner);
+      layout->setContentsMargins (14, 14, 14, 14);
+      layout->setVerticalSpacing (10);
+      layout->setHorizontalSpacing (16);
+      layout->setFieldGrowthPolicy (QFormLayout::AllNonFixedFieldsGrow);
       auto *scroll = new QScrollArea;
       scroll->setWidget (inner);
       scroll->setWidgetResizable (true);
@@ -756,9 +791,31 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    // Right: the program.
    auto *right = new QWidget;
    auto *rv = new QVBoxLayout (right);
-   rv->setContentsMargins (0, 0, 0, 0);
+   rv->setContentsMargins (6, 0, 0, 0);
+   rv->setSpacing (8);
+   auto *programCaption = new QLabel (T ("The program it writes"));
+   programCaption->setObjectName (QStringLiteral ("sectionTitle"));
    previewInfo_ = new QLabel;
    previewInfo_->setObjectName (QStringLiteral ("muted"));
+   previewInfo_->setWordWrap (true);
+   // Find in the program, copy it, or give it the whole window.
+   auto *tools = new QHBoxLayout;
+   tools->setSpacing (6);
+   find_ = new QLineEdit;
+   find_->setObjectName (QStringLiteral ("postFind"));
+   find_->setPlaceholderText (T ("Find in the program (M07, G41…)"));
+   find_->setClearButtonEnabled (true);
+   auto *next = new QPushButton (T ("Next"));
+   auto *copy = new QPushButton (T ("Copy"));
+   copy->setToolTip (T ("Copies the whole program"));
+   wide_ = new QPushButton (T ("Wider"));
+   wide_->setObjectName (QStringLiteral ("postWide"));
+   wide_->setCheckable (true);
+   wide_->setToolTip (T ("Hides the settings to read the program at full width"));
+   tools->addWidget (find_, 1);
+   tools->addWidget (next);
+   tools->addWidget (copy);
+   tools->addWidget (wide_);
    preview_ = new QPlainTextEdit;
    preview_->setReadOnly (true);
    preview_->setLineWrapMode (QPlainTextEdit::NoWrap);
@@ -770,14 +827,40 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    check_->setTextFormat (Qt::RichText);
    check_->setToolTip (T ("Nestalis reads the program back and compares it with the cutting plan: every contour switched on "
                           "where it starts, the same length cut, in the same place, the beam off at the end"));
+   rv->addWidget (programCaption);
    rv->addWidget (previewInfo_);
    rv->addWidget (check_);
+   rv->addLayout (tools);
    rv->addWidget (preview_, 1);
    split->addWidget (right);
    split->setStretchFactor (0, 0);
    split->setStretchFactor (1, 1);
    split->setStretchFactor (2, 1);
+   split->setHandleWidth (6);
+   split->setChildrenCollapsible (false);
+   split->setSizes ({290, 540, 520});
    v->addWidget (split, 1);
+   auto findNext = [this] {
+      const QString what = find_->text ().trimmed ();
+      if (what.isEmpty ()) {
+         return;
+      }
+      if (!preview_->find (what)) {
+         // From the top again.
+         QTextCursor top = preview_->textCursor ();
+         top.movePosition (QTextCursor::Start);
+         preview_->setTextCursor (top);
+         preview_->find (what);
+      }
+   };
+   connect (find_, &QLineEdit::returnPressed, this, findNext);
+   connect (next, &QPushButton::clicked, this, findNext);
+   connect (copy, &QPushButton::clicked, this, [this] { QApplication::clipboard ()->setText (preview_->toPlainText ()); });
+   connect (wide_, &QPushButton::toggled, this, [this, left] (bool on) {
+      form_->setVisible (!on);
+      left->setVisible (!on);
+      wide_->setText (on ? T ("Settings") : T ("Wider"));
+   });
 
    auto *buttons = new QDialogButtonBox (QDialogButtonBox::Close);
    buttons->button (QDialogButtonBox::Close)->setText (T ("Close"));
@@ -869,7 +952,7 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    for (QComboBox *c : {comments_, units_, coordinates_, arcCentre_}) {
       connect (c, QOverload<int>::of (&QComboBox::currentIndexChanged), this, &PostDialog::edited);
    }
-   resize (1240, 760);
+   resize (1360, 840);
    reload (current);
 }
 
@@ -1095,13 +1178,10 @@ void PostDialog::refreshPreview ()
                                                   .arg (count)
                                                   .arg (q (p.extension))
                                                   .arg (p.filePerSheet ? T (" · one file per sheet (here, the first)") : QString ()));
-   // The first lines are what tells one control from another.
-   QStringList head = text.split (QLatin1Char ('\n'));
-   if (head.size () > 400) {
-      head = head.mid (0, 400);
-      head << T ("… (%1 more lines)").arg (count - 400);
-   }
-   preview_->setPlainText (head.join (QLatin1Char ('\n')));
+   // The whole program, where it was being read.
+   const int at = preview_->verticalScrollBar ()->value ();
+   preview_->setPlainText (text);
+   preview_->verticalScrollBar ()->setValue (at);
    // Read back and compared with the plan: a postprocessor of one's own proves it keeps the parts.
    check_->clear ();
    check_->setVisible (false);

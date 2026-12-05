@@ -20,6 +20,17 @@
 #include "MachineCompare.hpp"
 #include "PostDialog.hpp"
 #include "MachineFinder.hpp"
+#include "ManualDialog.hpp"
+#include "ManualText.hpp"
+#include "AiModels.hpp"
+#include "LocalAi.hpp"
+#include "I18n.hpp"
+#include <QPdfWriter>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QThread>
+#include <atomic>
 #include "MachineLink.hpp"
 #include "ConnectionDialog.hpp"
 #include "ProgramViewer.hpp"
@@ -1190,7 +1201,29 @@ static void translation (MainWindow &w, const QString &code)
       pump (300);
       dlg.grab ().save (p + "6_postprocessors.png");
       collectTexts (&dlg, "postprocessors");
+      std::printf ("postprocessors: the program shown has %d lines\n", int (dlg.previewText ().count ('\n')));
+      CHECK (dlg.previewText ().count ('\n') > 1000); // the whole program, not its first lines
+      if (auto *wide = dlg.findChild<QPushButton *> ("postWide")) {
+         wide->click ();
+         pump (100);
+         dlg.grab ().save (p + "6_postprocessors_wide.png");
+         wide->click ();
+      }
       CHECK (code == "es" || code == "zh" || !dlg.previewText ().contains ("Chapa 1 de"));
+   }
+   {
+      ManualDialog dlg (&w);
+      dlg.resize (1100, 700);
+      dlg.show ();
+      pump (200);
+      dlg.grab ().save (p + "6_manual.png");
+      collectTexts (&dlg, "manual");
+      AiModelsDialog models (&w);
+      models.resize (800, 900);
+      models.show ();
+      pump (200);
+      models.grab ().save (p + "6_ai_models.png");
+      collectTexts (&models, "ai models");
    }
    ProgramViewer *pv = w.showProgramViewer ();
    CHECK (pv->showJob ());
@@ -2830,6 +2863,445 @@ static void anyMachine (MainWindow &w)
    w.setMachine (keep);
 }
 
+// ---- reading a machine's manual: the text of PDFs, the findings with their pages, AI models
+namespace
+{
+/// A model that answers as a good one would, and once invents a quote (which must be left out).
+class MockModel : public LanguageModel
+{
+public:
+   int asked = 0;
+   int delayMs = 0;
+   std::string complete (const std::string &, const std::string &user, const std::string &, std::atomic<bool> *stop, QString *) override
+   {
+      ++asked;
+      for (int t = 0; t < delayMs && !(stop && *stop); t += 10) {
+         QThread::msleep (10);
+      }
+      for (const auto &q : nestalis::ManualAssistant::questions ()) {
+         if (user.find ("Question: " + q.ask) == std::string::npos) {
+            continue;
+         }
+         if (q.field == "markOn") {
+            return R"({"quote": "The punch marker is lowered with M14", "page": 4, "value": "M14"})";
+         }
+         if (q.field == "markOff") {
+            return R"({"quote": "raised again with M15", "page": 4, "value": "M15"})";
+         }
+         if (q.field == "lineWrap") {
+            return R"({"quote": "Block numbers go up to 9999", "page": 2, "value": "9999"})"; // not in the manual
+         }
+      }
+      return R"({"quote": "", "page": 0, "value": null})";
+   }
+   QString describe () const override { return QStringLiteral ("Mock"); }
+};
+} // namespace
+
+static void manualReader (MainWindow &w)
+{
+   // The PDFs of the tests: three writers (reportlab, fpdf2 with a Unicode font, object streams).
+   const QString data = QStringLiteral (NESTALIS_SOURCE_DIR "/tests/data/manuals/");
+   for (const char *name : {"manual_reportlab.pdf", "manual_fpdf_unicode.pdf", "manual_object_streams.pdf"}) {
+      const ManualText::Result r = ManualText::read (data + name);
+      if (!QFileInfo::exists (data + name)) {
+         std::printf ("manual: %s not here, skipped\n", name);
+         continue;
+      }
+      CHECK (r.error.isEmpty () && r.pages.size () == 5 && r.pagesInFile == 5);
+      std::string all;
+      for (const auto &p : r.pages) {
+         all += p.text + "\n";
+      }
+      CHECK (all.find ("G04 K50") != std::string::npos && all.find ("M07  Cutting device on") != std::string::npos);
+      if (QString (name).contains ("unicode") || QString (name).contains ("object")) {
+         CHECK (QString::fromStdString (all).contains (QString::fromUtf8 ("Größe 3 µm, 45°, 10 €")));
+      }
+      CHECK (QString::fromStdString (all).contains (QString::fromUtf8 ("milímetros")));
+   }
+   // Protected PDFs that open without a password (they only forbid copying): read here, with no
+   // other program, whatever their cipher. One that needs a password: told so.
+   for (const char *name : {"rc4_40", "rc4_128", "aes128", "aes256"}) {
+      QFile f (data + "manual_protected_" + name + ".pdf");
+      if (!f.open (QIODevice::ReadOnly)) {
+         continue;
+      }
+      const ManualText::Result r = ManualText::fromPdf (f.readAll ());
+      std::string all;
+      for (const auto &p : r.pages) {
+         all += p.text + "\n";
+      }
+      std::printf ("manual: protected (%s): %d pages, %s\n", name, int (r.pages.size ()), qPrintable (r.error));
+      CHECK (r.encrypted && r.error.isEmpty () && r.pages.size () == 5 && all.find ("G04 K50") != std::string::npos);
+   }
+   {
+      QFile f (data + "manual_protected_password.pdf");
+      if (f.open (QIODevice::ReadOnly)) {
+         const ManualText::Result r = ManualText::fromPdf (f.readAll ());
+         CHECK (r.encrypted && r.pages.empty () && r.error == I18n::text ("The PDF needs a password to be opened. Open it in a PDF reader with its password and print it to a new PDF, then read that one."));
+      }
+   }
+   // A manual written by Qt itself (subset fonts with ToUnicode maps), with what the rules find and
+   // what only a model would: the marker is lowered and raised in a sentence, not in a table.
+   const QStringList manualPages = {
+      QStringLiteral ("Fagor 8055 plasma\nProgramming manual (sample written for the tests of Nestalis)"),
+      QStringLiteral ("Comments\nOn the Fagor 8055 a comment starts with the character \";\" (semicolon) and runs to the end of the block.\n"
+                      "Block numbers (N) are optional.\n"
+                      "Units\nG71  Programming in millimetres"),
+      QStringLiteral ("Dwell (G04 K)\nG04 K makes the machine wait. K is the time in hundredths of a second.\nG04 K50 ; wait 0.5 s"),
+      QStringLiteral ("M functions\nM00  Program stop\nM30  End of program\nM07  Plasma torch on\nM08  Plasma torch off\n"
+                      "The punch marker is lowered with M14 and raised again with M15 once the mark is made."),
+   };
+   QDir ().mkpath ("manuals");
+   {
+      QPdfWriter pdf ("manuals/qt_manual.pdf");
+      pdf.setPageSize (QPageSize (QPageSize::A4));
+      pdf.setResolution (300);
+      QPainter p (&pdf);
+      QFont f (QStringLiteral ("DejaVu Sans"));
+      f.setPointSizeF (10);
+      p.setFont (f);
+      for (int i = 0; i < manualPages.size (); ++i) {
+         if (i > 0) {
+            pdf.newPage ();
+         }
+         p.drawText (QRect (200, 200, 2000, 3000), Qt::TextWordWrap, manualPages[i]);
+      }
+   }
+   const ManualText::Result qt = ManualText::read ("manuals/qt_manual.pdf");
+   std::printf ("manual: Qt's PDF %d pages, %d characters, %s\n", int (qt.pages.size ()), qt.characters (), qPrintable (qt.error));
+   CHECK (qt.pages.size () == 4 && qt.pages[3].text.find ("M14") != std::string::npos);
+   // Not a manual: told why.
+   {
+      QFile bad ("manuals/scan.pdf");
+      CHECK (bad.open (QIODevice::WriteOnly));
+      bad.write ("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+                 "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
+   }
+   CHECK (!ManualText::read ("manuals/scan.pdf").error.isEmpty ());
+
+   // The window: rules and a model together.
+   {
+      ManualDialog dlg (&w);
+      dlg.resize (1280, 800);
+      dlg.show ();
+      CHECK (!dlg.openManual ("manuals/scan.pdf") && !dlg.infoText ().isEmpty ());
+      CHECK (dlg.openManual ("manuals/qt_manual.pdf"));
+      MockModel *last = nullptr;
+      dlg.setEngine ([&last] (QString *) {
+         auto m = std::make_unique<MockModel> ();
+         last = m.get ();
+         return std::unique_ptr<LanguageModel> (std::move (m));
+      }, QStringLiteral ("Mock"));
+      bool done = false;
+      QObject::connect (&dlg, &ManualDialog::readingFinished, [&] { done = true; });
+      dlg.startReading ();
+      QElapsedTimer clock;
+      clock.start ();
+      while (!done && clock.elapsed () < 30000) pump (30);
+      CHECK (done);
+      const auto &r = dlg.result ();
+      std::printf ("manual: control «%s», base %s, %d findings, %d questions, %d left out\n", r.control.c_str (), r.base.c_str (),
+                   int (r.evidence.size ()), r.questionsAsked, r.answersRejected);
+      CHECK (r.base == "fagor-8055" && r.questionsAsked > 5 && r.answersRejected >= 1);
+      int markRow = -1;
+      bool lineWrapShown = false;
+      for (int row = 0; row < dlg.table ()->rowCount (); ++row) {
+         const QString field = dlg.table ()->item (row, 1)->data (Qt::UserRole).toString ();
+         if (field == "markOn" && dlg.table ()->item (row, 2)->text () == "M14") {
+            markRow = row;
+            CHECK (dlg.table ()->item (row, 3)->text () == "4" && dlg.table ()->item (row, 0)->checkState () == Qt::Checked);
+         }
+         lineWrapShown |= field == "lineWrap";
+      }
+      CHECK (markRow >= 0 && !lineWrapShown);
+      dlg.table ()->setCurrentCell (markRow, 4);
+      pump (100);
+      CHECK (dlg.pageText ().startsWith (I18n::text ("Page %1").arg (4)) && dlg.pageText ().contains ("M14"));
+      CHECK (dlg.statusText ().contains (I18n::text ("Done.")));
+      // What was not found is listed with the names of the settings, in the language of the window.
+      for (const std::string &f : r.notFound) {
+         for (const auto &q : nestalis::ManualAssistant::questions ()) {
+            if (q.field == f) {
+               CHECK (dlg.statusText ().contains (I18n::text (q.label.c_str ())));
+            }
+         }
+      }
+      dlg.grab ().save ("ui_110_manual_read.png");
+      // The postprocessor made from what was ticked.
+      dlg.setName ("Fagor of the tests");
+      const QString id = dlg.createPost ();
+      CHECK (!id.isEmpty ());
+      const nestalis::PostProcessor made = Posts::find (id);
+      std::printf ("manual: made %s: comments %s, dwell %s, mark %s/%s, beam %s/%s\n", made.id.c_str (), made.commentOpen.c_str (), made.dwell.c_str (),
+                   made.markOn.c_str (), made.markOff.c_str (), made.beamOn.c_str (), made.beamOff.c_str ());
+      CHECK (made.id == id.toStdString () && made.markOn == "M14" && made.markOff == "M15" && made.dwell.find ("K") != std::string::npos);
+      CHECK (made.description.find ("qt_manual.pdf") != std::string::npos);
+      const nestalis::PostProcessor::Check c = w.checkPost (made);
+      CHECK (c.ok);
+      std::vector<nestalis::PostProcessor> mine = Posts::custom ();
+      mine.erase (std::remove_if (mine.begin (), mine.end (), [&] (const nestalis::PostProcessor &p) { return p.id == made.id; }), mine.end ());
+      Posts::setCustom (mine);
+      // Stopping halfway keeps what was found until then.
+      done = false;
+      dlg.setEngine ([] (QString *) {
+         auto m = std::make_unique<MockModel> ();
+         m->delayMs = 400;
+         return std::unique_ptr<LanguageModel> (std::move (m));
+      }, QStringLiteral ("Slow mock"));
+      dlg.startReading ();
+      pump (700);
+      CHECK (dlg.reading ());
+      dlg.stopReading ();
+      clock.restart ();
+      while (!done && clock.elapsed () < 10000) pump (30);
+      CHECK (done && dlg.result ().stopped && !dlg.result ().evidence.empty ());
+      // A model that cannot be loaded: the rules read alone, and the user is told.
+      done = false;
+      dlg.setEngine ([] (QString *error) {
+         *error = QStringLiteral ("no such model");
+         return std::unique_ptr<LanguageModel> ();
+      }, QStringLiteral ("Broken"));
+      dlg.startReading ();
+      clock.restart ();
+      while (!done && clock.elapsed () < 10000) pump (30);
+      CHECK (done && dlg.statusText ().contains ("no such model") && !dlg.result ().evidence.empty ());
+   }
+   // llama.cpp itself, with a tiny model of random weights: it loads, writes in the chat form,
+   // keeps to the grammar of the answers, and stops when asked.
+   const QString tiny = QStringLiteral (NESTALIS_SOURCE_DIR "/tests/data/models/tiny-random.gguf");
+   if (QFileInfo::exists (tiny) && LocalModel::processorFits (nullptr)) {
+      LocalModel lm;
+      QString error;
+      CHECK (lm.load (tiny, &error) && lm.loaded ());
+      std::printf ("manual: tiny model %s (%s)\n", qPrintable (lm.modelDescription ()), qPrintable (error));
+      CHECK (lm.formatted ("SYS", "USER").find ("<|im_start|>user\nUSER<|im_end|>") != std::string::npos);
+      const auto &q = nestalis::ManualAssistant::questions ().front ();
+      std::atomic<bool> stop {false};
+      QElapsedTimer t;
+      t.start ();
+      const std::string answer = lm.complete (nestalis::ManualAssistant::systemPrompt (), "Question: " + q.ask, nestalis::ManualAssistant::grammar (q), &stop, &error);
+      std::printf ("manual: tiny model answered in %lld ms (%.0f tokens/s read, %.0f written): %.120s\n", t.elapsed (), lm.readSpeed, lm.writeSpeed, answer.c_str ());
+      {
+         QFile dump ("manuals/tiny_answer.txt");
+         if (dump.open (QIODevice::WriteOnly)) {
+            dump.write (QByteArray::fromStdString (answer));
+         }
+      }
+      // (Random weights write any bytes, even broken UTF-8: real models write text.)
+      const QJsonObject o = QJsonDocument::fromJson (QString::fromUtf8 (answer.c_str ()).toUtf8 ()).object ();
+      CHECK (error.isEmpty () && o.contains ("quote") && o.contains ("page") && o.contains ("value"));
+      const QString v = o.value ("value").toString ();
+      CHECK (o.value ("value").isNull () || std::find (q.choices.begin (), q.choices.end (), v.toStdString ()) != q.choices.end ());
+      stop = true;
+      CHECK (lm.complete ("S", "U", nestalis::ManualAssistant::grammar (q), &stop, &error).empty ());
+      // The whole reading with it, from the saved choice, in the window.
+      const AiModels::Choice keep = AiModels::saved ();
+      AiModels::Choice local;
+      local.kind = AiModels::Choice::Local;
+      local.model = tiny;
+      AiModels::save (local);
+      ManualDialog dlg (&w);
+      dlg.show ();
+      CHECK (dlg.openManual ("manuals/qt_manual.pdf"));
+      bool done = false;
+      QObject::connect (&dlg, &ManualDialog::readingFinished, [&] { done = true; });
+      dlg.startReading ();
+      t.restart ();
+      while (!done && t.elapsed () < 120000) pump (50);
+      std::printf ("manual: read with the tiny model in %lld ms: %d questions, %d answers left out\n", t.elapsed (), dlg.result ().questionsAsked,
+                   dlg.result ().answersRejected);
+      CHECK (done && dlg.result ().questionsAsked > 5 && !dlg.result ().evidence.empty ());
+      AiModels::save (keep);
+   }
+   // A server with the OpenAI API (as Ollama, LM Studio or llama-server): its models, and the
+   // answers it gives, in the form asked for.
+   {
+      QTcpServer api;
+      CHECK (api.listen (QHostAddress::LocalHost, 0));
+      QByteArray lastBody;
+      int chats = 0;
+      QString markQuestion;
+      for (const auto &q : nestalis::ManualAssistant::questions ()) {
+         if (q.field == "markOn") {
+            markQuestion = QString::fromStdString (q.ask);
+         }
+      }
+      QObject::connect (&api, &QTcpServer::newConnection, [&] {
+         QTcpSocket *s = api.nextPendingConnection ();
+         auto buffer = std::make_shared<QByteArray> ();
+         QObject::connect (s, &QTcpSocket::readyRead, s, [&, s, buffer] {
+            *buffer += s->readAll ();
+            const int end = buffer->indexOf ("\r\n\r\n");
+            if (end < 0) {
+               return;
+            }
+            const int at = buffer->toLower ().indexOf ("content-length:");
+            const int length = at < 0 ? 0 : buffer->mid (at + 15, buffer->indexOf ('\r', at) - at - 15).trimmed ().toInt ();
+            if (buffer->size () < end + 4 + length) {
+               return;
+            }
+            QByteArray reply;
+            if (buffer->startsWith ("GET /v1/models")) {
+               reply = R"({"object":"list","data":[{"id":"qwen3.5:4b"},{"id":"phi4-mini"}]})";
+            } else {
+               ++chats;
+               lastBody = buffer->mid (end + 4, length);
+               const QJsonObject request = QJsonDocument::fromJson (lastBody).object ();
+               const QString user = request.value ("messages").toArray ().last ().toObject ().value ("content").toString ();
+               QString content = R"({"quote": "", "page": 0, "value": null})";
+               if (user.contains (markQuestion)) {
+                  content = R"({"quote": "The punch marker is lowered with M14", "page": 4, "value": "M14"})";
+               }
+               reply = QJsonDocument (QJsonObject {{"choices", QJsonArray {QJsonObject {{"message", QJsonObject {{"role", "assistant"}, {"content", content}}}}}},
+                                                   {"usage", QJsonObject {{"prompt_tokens", 300}, {"completion_tokens", 20}}}})
+                             .toJson (QJsonDocument::Compact);
+            }
+            s->write ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number (reply.size ()) + "\r\nConnection: close\r\n\r\n" + reply);
+            s->disconnectFromHost ();
+            buffer->clear ();
+         });
+      });
+      const QString url = QStringLiteral ("http://127.0.0.1:%1/v1/").arg (api.serverPort ());
+      QString error;
+      const QStringList offered = ServerModel::models (url, &error);
+      CHECK (offered == QStringList ({"qwen3.5:4b", "phi4-mini"}));
+      const AiModels::Choice keep = AiModels::saved ();
+      AiModels::Choice server;
+      server.kind = AiModels::Choice::Server;
+      server.url = url;
+      server.serverModel = "qwen3.5:4b";
+      AiModels::save (server);
+      ManualDialog dlg (&w);
+      dlg.show ();
+      CHECK (dlg.openManual ("manuals/qt_manual.pdf"));
+      bool done = false;
+      QObject::connect (&dlg, &ManualDialog::readingFinished, [&] { done = true; });
+      dlg.startReading ();
+      QElapsedTimer t;
+      t.start ();
+      while (!done && t.elapsed () < 30000) pump (30);
+      const QJsonObject sent = QJsonDocument::fromJson (lastBody).object ();
+      std::printf ("manual: server answered %d questions\n", chats);
+      CHECK (done && chats > 5 && sent.value ("model").toString () == "qwen3.5:4b" && sent.value ("temperature").toDouble () == 0.0);
+      CHECK (sent.value ("grammar").toString ().startsWith ("root ::=") && sent.value ("response_format").toObject ().value ("type").toString () == "json_schema");
+      bool marker = false;
+      for (const auto &e : dlg.result ().evidence) {
+         marker |= e.field == "markOn" && e.value == "M14" && e.fromModel;
+      }
+      CHECK (marker);
+      AiModels::save (keep);
+   }
+   // The postprocessors window has the way in.
+   {
+      PostDialog posts (QStringLiteral ("iso"), [] (const nestalis::PostProcessor &) { return QString (); }, &w);
+      CHECK (posts.findChild<QPushButton *> ("readManual") != nullptr);
+   }
+
+   // The models: what each one is, size and memory; a download that is cut and taken up again.
+   {
+      CHECK (AiModels::catalog ().size () >= 5);
+      for (const AiModels::Model &m : AiModels::catalog ()) {
+         CHECK (m.url.startsWith ("https://huggingface.co/") && m.url.endsWith (m.file) && m.sizeGB > 0.5 && m.ramGB >= m.sizeGB && !m.about.isEmpty ());
+      }
+      CHECK (AiModels::find ("qwen3.5-4b") && AiModels::find ("qwen3.5-4b")->recommended);
+      std::printf ("manual: %d models offered, this computer has %lld MB, local AI %s (%s)\n", int (AiModels::catalog ().size ()), AiModels::memoryMB (),
+                   LocalModel::built () ? "built" : "not built", qPrintable (LocalModel::engineVersion ()));
+      CHECK (LocalModel::built ());
+      LocalModel none;
+      CHECK (!none.loaded () && none.formatted ("S", "U").find ("<|im_start|>user\nU") != std::string::npos);
+      QString why;
+      CHECK (!none.load ("manuals/qt_manual.pdf", &why) && !why.isEmpty ());
+      CHECK (!AiModels::isGguf ("manuals/qt_manual.pdf"));
+      const AiModels::Choice keep = AiModels::saved ();
+      AiModels::Choice rules;
+      AiModels::save (rules);
+      // A server that sends 1 MB of a 3 MB model and hangs up, then the rest when asked for it.
+      QByteArray model ("GGUF");
+      model.append (QByteArray (3 * 1024 * 1024 - 4, 'x'));
+      QTcpServer server;
+      CHECK (server.listen (QHostAddress::LocalHost, 0));
+      int requests = 0;
+      QByteArray lastRange;
+      QObject::connect (&server, &QTcpServer::newConnection, [&] {
+         QTcpSocket *s = server.nextPendingConnection ();
+         QObject::connect (s, &QTcpSocket::readyRead, s, [&, s] {
+            const QByteArray head = s->readAll ();
+            ++requests;
+            qint64 from = 0;
+            const int at = head.indexOf ("Range: bytes=");
+            if (at >= 0) {
+               lastRange = head.mid (at + 13, head.indexOf ('\r', at) - at - 13);
+               from = lastRange.left (lastRange.indexOf ('-')).toLongLong ();
+            }
+            if (requests == 1) {
+               s->write ("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number (model.size ()) + "\r\nConnection: close\r\n\r\n");
+               s->write (model.left (1024 * 1024));
+               s->flush ();
+               QTimer::singleShot (200, s, [s] { s->abort (); });
+            } else {
+               s->write ("HTTP/1.1 206 Partial Content\r\nContent-Length: " + QByteArray::number (model.size () - from) + "\r\nContent-Range: bytes "
+                         + QByteArray::number (from) + "-" + QByteArray::number (model.size () - 1) + "/" + QByteArray::number (model.size ())
+                         + "\r\nConnection: close\r\n\r\n");
+               s->write (model.mid (from));
+               s->disconnectFromHost ();
+            }
+         });
+      });
+      const AiModels::Model &small = *AiModels::find ("qwen3.5-2b");
+      QFile::remove (AiModels::fileOf (small));
+      QFile::remove (AiModels::fileOf (small) + ".part");
+      AiModelsDialog models (&w);
+      models.resize (820, 900);
+      models.show ();
+      pump (100);
+      CHECK (models.cardText ("qwen3.5-4b").contains ("Qwen3.5 4B") && models.cardText ("qwen3.5-4b").contains ("Apache 2.0"));
+      CHECK (models.cardText ("phi-4-mini").contains ("MIT"));
+      models.grab ().save ("ui_111_ai_models.png");
+      // Warnings are closed as they come.
+      QTimer closer;
+      QObject::connect (&closer, &QTimer::timeout, [] {
+         if (auto *box = qobject_cast<QMessageBox *> (QApplication::activeModalWidget ())) {
+            box->accept ();
+         }
+      });
+      closer.start (100);
+      const QString url = QStringLiteral ("http://127.0.0.1:%1/model.gguf").arg (server.serverPort ());
+      models.download ("qwen3.5-2b", url);
+      clock_t start = clock ();
+      (void) start;
+      QElapsedTimer t;
+      t.start ();
+      while (models.downloading () && models.downloading ()->running () && t.elapsed () < 20000) pump (30);
+      const qint64 part = QFileInfo (AiModels::fileOf (small) + ".part").size ();
+      std::printf ("manual: first download stopped with %lld bytes\n", part);
+      CHECK (part > 0 && part < model.size () && !AiModels::installed (small));
+      CHECK (models.cardText ("qwen3.5-2b").contains (I18n::text ("Partly downloaded: press Download to go on.")));
+      models.download ("qwen3.5-2b", url);
+      t.restart ();
+      while (models.downloading ()->running () && t.elapsed () < 20000) pump (30);
+      pump (100);
+      std::printf ("manual: taken up from byte %s; installed %d\n", lastRange.constData (), int (AiModels::installed (small)));
+      CHECK (requests == 2 && lastRange == QByteArray::number (part) + "-");
+      CHECK (AiModels::installed (small) && QFileInfo (AiModels::fileOf (small)).size () == model.size ());
+      {
+         QFile f (AiModels::fileOf (small));
+         CHECK (f.open (QIODevice::ReadOnly) && f.readAll () == model);
+      }
+      // The first model downloaded is the one used (if the processor can run it).
+      CHECK (models.choice ().kind == (LocalModel::processorFits (nullptr) ? AiModels::Choice::Local : AiModels::Choice::Rules));
+      CHECK (models.cardText ("qwen3.5-2b").contains (I18n::text ("On this computer.")));
+      models.grab ().save ("ui_112_ai_models_downloaded.png");
+      // It is not a real model: loading it says so instead of failing badly.
+      QString error;
+      CHECK (!AiModels::open (AiModels::saved (), &error) && !error.isEmpty ());
+      std::printf ("manual: loading a fake model: %s\n", qPrintable (error.left (90).simplified ()));
+      closer.stop ();
+      QFile::remove (AiModels::fileOf (small));
+      AiModels::save (keep);
+   }
+}
+
 // ---- for the community: a problem report, what's new, translations from a file
 static void community (MainWindow &w)
 {
@@ -3743,6 +4215,12 @@ int main (int argc, char **argv)
       community (w);
       editorTools (w);
       anyMachine (w);
+      manualReader (w);
+      std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+      return fails ? 1 : 0;
+   }
+   if (qEnvironmentVariableIsSet ("MANUAL_ONLY")) { // reading manuals and the AI models alone
+      manualReader (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -3784,6 +4262,7 @@ int main (int argc, char **argv)
       fillers (w);
       unnest (w);
       anyMachine (w);
+      manualReader (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -4244,10 +4723,36 @@ int main (int argc, char **argv)
    {
       auto *ribbon = w.findChild<Ribbon *> ();
       CHECK (ribbon != nullptr);
+      // Tabs by step of the work; every button with its text where the window is wide enough,
+      // and the postprocessors a big button where the cutting is.
+      CHECK (ribbon->tabCount () == 5);
       int buttons = 0;
-      for (auto *b : ribbon->findChildren<QToolButton *> ()) buttons += b->isVisible ();
-      std::printf ("ribbon: %d botones\n", buttons);
-      CHECK (buttons >= 18);
+      for (int tab = 0; tab < ribbon->tabCount (); ++tab) {
+         ribbon->setCurrentTab (tab);
+         pump (60);
+         int shown = 0, iconOnly = 0;
+         for (auto *b : ribbon->findChildren<QToolButton *> ()) {
+            if (b->isVisible () && b->objectName () != "ribbonCorner") {
+               ++shown;
+               iconOnly += b->toolButtonStyle () == Qt::ToolButtonIconOnly;
+            }
+         }
+         std::printf ("ribbon: tab %s, %d buttons, %d without text (window %d px)\n", qPrintable (ribbon->tabText (tab)), shown, iconOnly, w.width ());
+         CHECK (shown >= 2 && iconOnly == 0);
+         buttons += shown;
+         if (ribbon->tabText (tab) == I18n::text ("Cut")) {
+            bool post = false;
+            for (auto *b : ribbon->findChildren<QToolButton *> ("ribbonLarge")) {
+               post |= b->isVisible () && b->defaultAction () && b->defaultAction ()->iconText () == I18n::text ("Postprocessors");
+            }
+            CHECK (post);
+            w.grab (QRect (0, 0, w.width (), 160)).save ("ui_12_ribbon_cut.png");
+         }
+      }
+      ribbon->setCurrentTab (0);
+      pump (60);
+      std::printf ("ribbon: %d buttons in all\n", buttons);
+      CHECK (buttons >= 40);
       w.setTheme (Theme::Mode::Light);
       pump (100);
       w.grab ().save ("ui_12_ribbon_light.png");
@@ -4939,6 +5444,7 @@ int main (int argc, char **argv)
    community (w);
    editorTools (w);
    anyMachine (w);
+   manualReader (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;
