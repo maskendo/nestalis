@@ -20,10 +20,16 @@ QString issuesUrl ();
 QString systemInfo ();
 /// The part of CHANGELOG.md about @p version (its "## version" section), in Markdown.
 QString changes (const QString &version);
+/// Every section of CHANGELOG.md newer than @p seen, up to @p upTo, newest first: what changed
+/// for someone who updates from @p seen (several versions at once, if they skipped some).
+QString changesSince (const QString &seen, const QString &upTo);
+/// -1, 0 or 1 as version @p a is older than, the same as or newer than @p b ("0.10.0" > "0.9.2").
+int compareVersions (const QString &a, const QString &b);
 /// The whole of THIRD_PARTY_NOTICES.md.
 QString thirdPartyNotices ();
 /// True once for each new version (and not the first time the program is run): then «What's new» shows.
-bool firstRunOfThisVersion ();
+/// @p previous gets the version that was run before (empty if unknown).
+bool firstRunOfThisVersion (QString *previous = nullptr);
 } // namespace Community
 
 /**
@@ -57,7 +63,8 @@ class WhatsNewDialog : public QDialog
    Q_OBJECT
 
 public:
-   explicit WhatsNewDialog (QWidget *parent = nullptr);
+   /// @p since: the version the user had before (every newer one is shown); empty: this version only.
+   explicit WhatsNewDialog (QWidget *parent = nullptr, const QString &since = QString ());
    QTextBrowser *browser () const { return browser_; }
 
 private:

@@ -2697,6 +2697,17 @@ static void community (MainWindow &w)
    CHECK (info.startsWith ("Nestalis") && info.contains ("Qt "));
    const QString changes = Community::changes ("0.2.0");
    CHECK (changes.startsWith ("## 0.2.0") && changes.contains ("Part drawings") && !changes.contains ("## 0.1.0"));
+   // Versions: compared number by number; after an update, every section since the one the user had.
+   CHECK (Community::compareVersions ("0.10.0", "0.9.2") > 0 && Community::compareVersions ("0.2.1", "0.2.1") == 0
+          && Community::compareVersions ("0.2.0", "0.2.1") < 0);
+   const QString since = Community::changesSince ("0.2.0", "0.2.1");
+   CHECK (since.startsWith ("## 0.2.1") && since.contains ("Erase") && !since.contains ("## 0.2.0"));
+   CHECK (Community::changesSince ("0.1.0", "0.2.1").contains ("## 0.2.0") && Community::changesSince ("0.1.0", "0.2.1").contains ("## 0.2.1"));
+   CHECK (Community::changes ("0.2.1").startsWith ("## 0.2.1") && !Community::changes ("0.2.1").contains ("## 0.2.0"));
+   {
+      WhatsNewDialog news (&w, "0.2.0");
+      CHECK (news.browser ()->toPlainText ().contains ("Erase") || Community::version () == "dev");
+   }
    CHECK (Community::thirdPartyNotices ().contains ("Clipper2"));
    {
       ReportDialog report (w.reportContext (), &w);
@@ -2711,7 +2722,9 @@ static void community (MainWindow &w)
       WhatsNewDialog news (&w);
       news.show ();
       pump (80);
-      CHECK (news.browser ()->toPlainText ().contains ("Part drawings"));
+      // This version's section (a development build: the newest one).
+      const QString newest = Community::changes (QString ()).section (QLatin1Char ('\n'), 0, 0).mid (3).trimmed ();
+      CHECK (!newest.isEmpty () && news.browser ()->toPlainText ().trimmed ().startsWith (newest));
       news.grab ().save ("ui_101_whats_new.png");
    }
    // A translation into Italian, made from the file the dialog writes.

@@ -2,6 +2,7 @@
 #include "I18n.hpp"
 #include "Theme.hpp"
 
+#include <algorithm>
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -104,7 +105,38 @@ QString Community::changes (const QString &version)
          if (in) {
             break;
          }
-         in = line.mid (3).trimmed ().startsWith (version);
+         // The whole number: "0.2.1" is not "0.2.10".
+         const QString v = line.mid (3).trimmed ().section (QLatin1Char (' '), 0, 0);
+         in = version.isEmpty () || v == version;
+      }
+      if (in) {
+         out << line;
+      }
+   }
+   return out.join (QLatin1Char ('\n')).trimmed ();
+}
+
+int Community::compareVersions (const QString &a, const QString &b)
+{
+   const QStringList x = a.split (QLatin1Char ('.')), y = b.split (QLatin1Char ('.'));
+   for (int i = 0; i < std::max (x.size (), y.size ()); ++i) {
+      const int p = i < x.size () ? x[i].toInt () : 0, q = i < y.size () ? y[i].toInt () : 0;
+      if (p != q) {
+         return p < q ? -1 : 1;
+      }
+   }
+   return 0;
+}
+
+QString Community::changesSince (const QString &seen, const QString &upTo)
+{
+   const QString log = readResource (QStringLiteral (":/docs/CHANGELOG.md"));
+   QStringList out;
+   bool in = false;
+   for (const QString &line : log.split (QLatin1Char ('\n'))) {
+      if (line.startsWith (QLatin1String ("## "))) {
+         const QString v = line.mid (3).trimmed ().section (QLatin1Char (' '), 0, 0);
+         in = (seen.isEmpty () || compareVersions (v, seen) > 0) && (upTo.isEmpty () || compareVersions (v, upTo) <= 0);
       }
       if (in) {
          out << line;
@@ -118,10 +150,13 @@ QString Community::thirdPartyNotices ()
    return readResource (QStringLiteral (":/docs/THIRD_PARTY_NOTICES.md"));
 }
 
-bool Community::firstRunOfThisVersion ()
+bool Community::firstRunOfThisVersion (QString *previous)
 {
    QSettings s;
    const QString seen = s.value (QStringLiteral ("novedades/version")).toString ();
+   if (previous) {
+      *previous = seen;
+   }
    const bool firstEver = !s.contains (QStringLiteral ("idioma")) && seen.isEmpty (); // a new installation: nothing is new
    s.setValue (QStringLiteral ("novedades/version"), version ());
    return !firstEver && seen != version () && version () != QLatin1String ("dev");
@@ -208,14 +243,14 @@ QString ReportDialog::report () const
 
 // ---------------------------------------------------------------------------------- what's new
 
-WhatsNewDialog::WhatsNewDialog (QWidget *parent) : QDialog (parent)
+WhatsNewDialog::WhatsNewDialog (QWidget *parent, const QString &since) : QDialog (parent)
 {
    setWindowTitle (T ("What's new in Nestalis %1").arg (Community::version ()));
    Theme::applyTitleBar (this);
    browser_ = new QTextBrowser;
    browser_->setObjectName (QStringLiteral ("whatsNew"));
    browser_->setOpenExternalLinks (true);
-   QString md = Community::changes (Community::version ());
+   QString md = since.isEmpty () ? Community::changes (Community::version ()) : Community::changesSince (since, Community::version ());
    if (md.isEmpty ()) {
       md = Community::changes (QString ()); // a development build: the newest section
    }

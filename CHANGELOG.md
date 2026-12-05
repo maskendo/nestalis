@@ -1,5 +1,17 @@
 # Changes
 
+Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
+
+## 0.2.1
+
+The part editor gets the drawing tools it was missing.
+
+### New
+
+- **More drawing tools in the part editor**: **Erase** (X) removes a bend line or a hole with a click, lighting up in red what it would remove; **Slot** (O) drags an oblong hole; **Measure** (M) gives distance, ΔX, ΔY and angle between two snapped points, and the diameter and centre of a round hole; a **Delete** button for the selection (point, hole or bend line); a **bend line parallel to a side** at a typed distance (click a side with *Bend line*, or L). The side panel is no taller than before.
+- **What's new** after an update shows every version since the one you had, not only the last one.
+- **Versions**: every published change raises the version number and is described here (docs/RELEASING.md).
+
 ## 0.2.0
 
 The program in English (with Spanish, German, French and Chinese), a new window, and new tools for nesting, cutting and drawing.
@@ -9,7 +21,6 @@ The program in English (with Spanish, German, French and Chinese), a new window,
 - **Head shield** (Ctrl+Shift+U, the *Shield* chip): keeps the cutting head away from pieces that may tip once cut. It predicts which parts and slugs tip on the slats (16 positions of the table, centre of mass over the supports), cuts the contours round them before freeing them, holds the parts that would tip with micro-joints if asked, and takes every travel move round the pieces that may be up (A* on a visibility graph of their convex wrappers, pulled straight). The detours go into every program, the time and the simulation; the pieces show with the cutting path; its settings show a live count of what may tip. Engine: `nestalis/HeadShield.hpp`.
 - **Check the parts** (F8): holes smaller than the thickness, thin webs and sharp tips, narrow slots and notches, places thinner than the kerf, parts bigger than the sheet or small enough to fall between the slats, drawn on each part; a mark in the list on the parts with something to look at; one click to mark the small holes for the drill. Engine: `checkPart` (`nestalis/PartCheck.hpp`).
 - **Part details** (Alt+Enter): size, area, cut length, pierces, weight, material and cutting cost of one part, and **how many fit on one sheet**, with a picture of the full sheet and "Set the quantity to N".
-- **More drawing tools in the part editor**: **Erase** (X) removes a bend line or a hole with a click, lighting up in red what it would remove; **Slot** (O) drags an oblong hole; **Measure** (M) gives distance, ΔX, ΔY and angle between two snapped points, and the diameter and centre of a round hole; a **Delete** button for the selection (point, hole or bend line); a **bend line parallel to a side** at a typed distance (click a side with *Bend line*, or L). The side panel is no taller than before.
 - **Part editor tools**: exact shapes typed with their sizes (rectangle with rounded corners, circle, slot, regular polygon, bolt circle) with a preview; mirror left–right and top–bottom; turn by any angle; size of the whole part; round or chamfer corners; copies of a hole round a centre or in rows and columns; bend lines; dimensions on the drawing; snaps to points, mid-sides and hole centres; Shift for 15° sides; lengths and coordinates typed while drawing; arrows to nudge the selection.
 - **Lead-ins and lead-outs**: lead-ins as a tangent quarter circle, a lead-out into the scrap (straight or arc), and entry in the middle of a straight side so that corners stay sharp (machine dialog). Engine: `CutParams::leadArc`, `leadOut`, `entryOnEdges`.
 - **Skeleton cut**: the leftover frame of the sheet cut into pieces of 150 to 1000 mm, so it comes off the table by hand. Engine: `CutPlanner::skeletonCuts`.

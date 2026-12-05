@@ -52,6 +52,10 @@ cd asan/apps/gui && QT_QPA_PLATFORM=offscreen ASAN_OPTIONS=detect_leaks=0 ./nest
 
 The engine also builds with `-DNESTALIS_WARNINGS_AS_ERRORS=ON`. `clang-tidy -p <build> src/*.cpp apps/gui/*.cpp` with the `clang-analyzer-*` and `bugprone-*` checks is worth a run too: what it reports should be fixed, or be known to be harmless (Qt objects owned by their parent, the `bi-- > 0` loop idiom, `_USE_MATH_DEFINES` for MSVC).
 
+## Versions
+
+Every published change raises the version and gets its section in `CHANGELOG.md`: PATCH (0.2.0 → 0.2.1) for fixes and small improvements, MINOR (0.2.1 → 0.3.0) for new features. A pull request adds its lines to the changelog; whoever publishes sets the number. The steps are in [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Style
 
 - Formatting: `_clang-format` at the root (`clang-format -i file.cpp`).

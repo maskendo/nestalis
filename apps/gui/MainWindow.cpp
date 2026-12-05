@@ -5959,9 +5959,11 @@ bool MainWindow::exportPartDrawings (const QString &path, int row)
 
 void MainWindow::showWhatsNewIfUpdated ()
 {
-   if (Community::firstRunOfThisVersion () && !Community::changes (Community::version ()).isEmpty ()) {
-      QTimer::singleShot (700, this, [this] {
-         WhatsNewDialog dialog (this);
+   QString previous;
+   if (Community::firstRunOfThisVersion (&previous) && !Community::changes (Community::version ()).isEmpty ()) {
+      QTimer::singleShot (700, this, [this, previous] {
+         // Everything since the version run before: an update may skip several.
+         WhatsNewDialog dialog (this, Community::compareVersions (previous, Community::version ()) < 0 ? previous : QString ());
          dialog.exec ();
       });
    }
