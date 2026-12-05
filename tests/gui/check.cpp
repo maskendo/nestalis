@@ -35,6 +35,8 @@
 #include "BentPart.hpp"
 #include "BendSheet.hpp"
 #include "PartDrawings.hpp"
+#include "Community.hpp"
+#include <QTextBrowser>
 #include "PressBrake.hpp"
 #include "nestalis/io/DxfImport.hpp"
 #include <QRadioButton>
@@ -2511,6 +2513,67 @@ static void production (MainWindow &w)
    CHECK (w.exportPartDrawings ("one_drawing.pdf", 1));
 }
 
+// ---- for the community: a problem report, what's new, translations from a file
+static void community (MainWindow &w)
+{
+   const QString info = Community::systemInfo ();
+   std::printf ("community: %s\n", info.left (60).toUtf8 ().constData ());
+   CHECK (info.startsWith ("Nestalis") && info.contains ("Qt "));
+   const QString changes = Community::changes ("0.2.0");
+   CHECK (changes.startsWith ("## 0.2.0") && changes.contains ("Part drawings") && !changes.contains ("## 0.1.0"));
+   CHECK (Community::thirdPartyNotices ().contains ("Clipper2"));
+   {
+      ReportDialog report (w.reportContext (), &w);
+      report.setDescription ("Opened 06 Bent parts and nested.", "The sheets came out fine.");
+      report.show ();
+      pump (80);
+      const QString text = report.report ();
+      CHECK (text.contains ("### What I did") && text.contains ("Opened 06") && text.contains ("Machine:") && text.contains ("Qt "));
+      report.grab ().save ("ui_100_report_problem.png");
+   }
+   {
+      WhatsNewDialog news (&w);
+      news.show ();
+      pump (80);
+      CHECK (news.browser ()->toPlainText ().contains ("Part drawings"));
+      news.grab ().save ("ui_101_whats_new.png");
+   }
+   // A translation into Italian, made from the file the dialog writes.
+   const QString language = I18n::current ();
+   {
+      TranslateDialog translate (&w);
+      const QString path = translate.createFile ("it", QString::fromUtf8 ("Italiano"));
+      std::printf ("community: template %s\n", path.toUtf8 ().constData ());
+      QFile f (path);
+      CHECK (!path.isEmpty () && f.open (QIODevice::ReadOnly));
+      const QStringList lines = QString::fromUtf8 (f.readAll ()).split ('\n', Qt::SkipEmptyParts);
+      f.close ();
+      CHECK (lines.contains ("en\tit") && lines.size () >= I18n::tableSize () + 4);
+      // Two texts translated.
+      QStringList filled;
+      for (QString line : lines) {
+         if (line == "Close\t") line = QString::fromUtf8 ("Close\tChiudi");
+         if (line == "Cancel\t") line = QString::fromUtf8 ("Cancel\tAnnulla");
+         filled << line;
+      }
+      CHECK (f.open (QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write (filled.join ('\n').toUtf8 () + "\n");
+      f.close ();
+      std::printf ("community: it has %d texts\n", I18n::countFor ("it"));
+      CHECK (I18n::countFor ("it") == 2);
+      I18n::load ("it");
+      CHECK (I18n::current () == "it" && I18n::text ("Close") == QString::fromUtf8 ("Chiudi") && I18n::text ("Save") == "Save");
+      I18n::load (language);
+      CHECK (I18n::current () == language);
+      TranslateDialog shown (&w);
+      shown.show ();
+      pump (80);
+      shown.grab ().save ("ui_102_translate.png");
+      QFile::remove (path);
+   }
+   CHECK (!Community::firstRunOfThisVersion () || Community::version () != "dev");
+}
+
 static void part3D (MainWindow &w)
 {
    auto seg = [] (QPointF a, QPointF b) {
@@ -3344,6 +3407,7 @@ int main (int argc, char **argv)
       pressBrake (w);
       bentExamples (w);
       production (w);
+      community (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -4536,6 +4600,7 @@ int main (int argc, char **argv)
    pressBrake (w);
    bentExamples (w);
    production (w);
+   community (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

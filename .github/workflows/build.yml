@@ -23,6 +23,8 @@ jobs:
           cmake --build build
       - name: Tests
         run: ctest --test-dir build --output-on-failure
+      - name: Translations (placeholders kept in every language)
+        run: python3 tools/i18n_check.py
       - name: Application checks (connection and newer features)
         run: |
           mkdir -p checks && cd checks

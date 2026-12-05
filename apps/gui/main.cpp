@@ -116,6 +116,7 @@ int main (int argc, char *argv[])
    }
    if (!cli.isSet (shot) && !cli.isSet (exportTo)) {
       window.checkRecovery (); // only when someone is there to answer
+      window.showWhatsNewIfUpdated ();
    }
    for (const QString &file : cli.positionalArguments ()) {
       window.loadSvgFile (file);

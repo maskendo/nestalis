@@ -1,0 +1,90 @@
+# Publishes a version: push a tag such as v0.2.0 and this builds and tests Nestalis on Linux and
+# Windows, and makes a GitHub release with the AppImage, the Windows zip and the notes of that
+# version from CHANGELOG.md («## 0.2.0» section).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build qtbase5-dev qtbase5-dev-tools qt5-qmake qt5-image-formats-plugins libqt5svg5
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DNESTALIS_HOMEPAGE="${{ github.server_url }}/${{ github.repository }}" \
+                -DNESTALIS_ISSUES_URL="${{ github.server_url }}/${{ github.repository }}/issues/new/choose"
+          cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+      - name: AppImage
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          APPIMAGETOOL="$PWD/appimagetool" packaging/linux/make-appimage.sh build dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/Nestalis-x86_64.AppImage
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          arch: win64_msvc2019_64
+      - name: Build
+        run: |
+          cmake -S . -B build -A x64 -DNESTALIS_HOMEPAGE="${{ github.server_url }}/${{ github.repository }}" -DNESTALIS_ISSUES_URL="${{ github.server_url }}/${{ github.repository }}/issues/new/choose"
+          cmake --build build --config Release
+      - name: Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force Nestalis | Out-Null
+          Copy-Item build/apps/gui/Release/Nestalis.exe Nestalis/
+          Copy-Item build/apps/gui/Release/*.dll Nestalis/ -ErrorAction SilentlyContinue
+          windeployqt --release --no-translations Nestalis/Nestalis.exe
+          Copy-Item LICENSE Nestalis/LICENSE.txt
+          Copy-Item THIRD_PARTY_NOTICES.md Nestalis/
+          Compress-Archive -Path Nestalis -DestinationPath Nestalis-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Nestalis-windows.zip
+
+  release:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Notes of this version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '/^## /{ if (found) exit; found = index($0, "## " v) == 1 } found' CHANGELOG.md > notes.md
+          test -s notes.md || echo "Nestalis $version" > notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Nestalis ${{ github.ref_name }}
+          body_path: notes.md
+          draft: true
+          files: |
+            artifacts/linux/Nestalis-x86_64.AppImage
+            artifacts/windows/Nestalis-windows.zip

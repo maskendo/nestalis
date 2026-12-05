@@ -1,0 +1,21 @@
+name: A translation
+description: A new language, or corrections to one.
+labels: [translation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In Nestalis: **View › Language › Translate Nestalis…** makes the file to fill (see docs/TRANSLATING.md).
+        Attach it here zipped, or open a pull request that adds its column to apps/gui/i18n/translations.tsv.
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: Italiano (it)
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Words of the trade you were unsure of, texts that do not fit, anything else.

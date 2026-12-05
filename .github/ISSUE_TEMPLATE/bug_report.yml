@@ -1,0 +1,36 @@
+name: Something does not work
+description: Nestalis did something wrong, stopped, or gave a wrong result.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. **Help › Report a problem** in Nestalis writes most of this for you
+        (with the details of the program and the computer): copy its report and paste it below.
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did
+      description: Step by step, so someone else can do the same.
+      placeholder: Opened a DXF, nested with 15° rotations, sent to the machine…
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what you expected instead
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: From Help › Report a problem, or Help › About › Copy the system details.
+      render: text
+  - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: >
+        A DXF, SVG or .nestalis project that shows the problem helps the most (drag it here; zip it if
+        GitHub refuses the extension). Remove anything private first: projects keep customer names.

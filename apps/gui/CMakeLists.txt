@@ -68,6 +68,8 @@ add_executable(nestalis_gui WIN32
   BendSheet.cpp
   PartDrawings.hpp
   PartDrawings.cpp
+  Community.hpp
+  Community.cpp
   View3D.hpp
   View3D.cpp
   FlowLayout.hpp
@@ -102,6 +104,10 @@ add_executable(nestalis_gui WIN32
 set_target_properties(nestalis_gui PROPERTIES OUTPUT_NAME "Nestalis")
 
 target_compile_definitions(nestalis_gui PRIVATE NESTALIS_VERSION="${PROJECT_VERSION}")
+# Where the project lives, for About and Help › Report a problem (empty: not shown; the report is copied).
+set(NESTALIS_HOMEPAGE "" CACHE STRING "Web page of the project, shown in About (empty: none)")
+set(NESTALIS_ISSUES_URL "" CACHE STRING "Page where problems are reported, opened from Help > Report a problem (empty: none)")
+target_compile_definitions(nestalis_gui PRIVATE NESTALIS_HOMEPAGE="${NESTALIS_HOMEPAGE}" NESTALIS_ISSUES_URL="${NESTALIS_ISSUES_URL}")
 target_link_libraries(nestalis_gui PRIVATE Nestalis::nestalis Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
 
 if(WIN32)

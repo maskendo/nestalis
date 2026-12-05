@@ -579,6 +579,18 @@ El texto chino usa la fuente del sistema (Microsoft YaHei en Windows; en Linux, 
 
 Una pieza se guarda como un `<path>`: el primer subtrazado es el contorno y los demás los agujeros; `id` es el nombre y `data-cantidad` la cantidad. Unidades en mm.
 
+## Participar
+
+Nestalis se hace con quienes lo usan, y todos son bienvenidos, también en español:
+
+- **¿Algo no funciona?** Ayuda › *Informar de un problema…* escribe un informe con los datos del programa y de tu ordenador: pégalo en una incidencia nueva (un fichero que muestre el problema ayuda mucho).
+- **¿Una idea?** Abre una incidencia con el formulario *An idea*: cuenta el trabajo del taller que necesitas hacer.
+- **¿Tu idioma?** Ver › Idioma › *Traducir Nestalis…* crea el fichero para rellenar, sin programar ([docs/TRANSLATING.md](TRANSLATING.md)); `python3 tools/i18n_check.py` lo revisa.
+- **Código, postprocesadores, ejemplos:** ver [CONTRIBUTING.md](../CONTRIBUTING.md). Los problemas de seguridad, en privado ([SECURITY.md](../SECURITY.md)); todos siguen el [código de conducta](../CODE_OF_CONDUCT.md).
+- **Qué ha cambiado:** Ayuda › *Novedades* lo muestra tras cada actualización; todo está en [CHANGELOG.md](../CHANGELOG.md).
+
+**Versiones:** al subir una etiqueta `vX.Y.Z`, GitHub compila y prueba Nestalis en Linux y Windows y prepara un borrador de versión con el AppImage, el zip de Windows y las notas de esa versión sacadas del CHANGELOG (`.github/workflows/release.yml`). Esas compilaciones conocen la página del proyecto: Acerca de la muestra e *Informar de un problema* abre sus incidencias; en otras compilaciones se indican con `-DNESTALIS_HOMEPAGE=…` y `-DNESTALIS_ISSUES_URL=…`.
+
 ## Tests
 
 `tests/test_robustness.cpp` da a los lectores ficheros estropeados: los ejemplos del programa cortados en decenas de sitios, con bytes cambiados al azar, con líneas perdidas, y basura pura; y al anidado y al plan de corte, piezas sin sentido (sin área, que se cruzan consigo mismas, sin contorno, con agujeros fuera, más grandes que la chapa, con cantidad cero). Solo pide que nada se cuelgue ni se cierre y que lo que salga tenga sentido. Encontró un fallo real: un SVG dañado podía dejar el programa colgado para siempre (un número sin cifras contaba como número y el lector no avanzaba); ya está corregido. La comprobación de la interfaz hace lo mismo con proyectos, SVG y listas CSV dañados: un proyecto con la colocación estropeada se abre igual con su lista de piezas, y los valores absurdos (tamaños negativos, cantidades de millones) se acotan.

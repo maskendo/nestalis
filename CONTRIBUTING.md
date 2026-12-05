@@ -34,6 +34,7 @@ It must end with `RESULT: all correct`. Environment variables:
 | `SCREENS_ONLY=1` | Only the window at several screen sizes, with screenshots, and whether the right column fits. |
 | `ROTATION_SHOTS=20` | Only the example job nested with every 90° and with every 15°, 20 s each, with a screenshot of each (`rotations_2.png`, `rotations_4.png`). |
 | `MAKE_EXAMPLES=<folder>` | Writes the example files of the program (`apps/gui/examples/`) again, in English. |
+| `MAKE_BENT_EXAMPLES=<folder>` | Writes only the bent part examples (`05`, `06`) again. |
 
 By default the checks run the interface in Spanish: many of them compare the texts the user sees, and running in a translation also proves that the translation table is complete. Every new feature should bring its check, there or in `tests/`.
 
@@ -61,9 +62,15 @@ The engine also builds with `-DNESTALIS_WARNINGS_AS_ERRORS=ON`. `clang-tidy -p <
 
 ## Translations
 
-They are in `apps/gui/i18n/translations.tsv`: one row per text and one column per language (`en es de fr zh`), separated by tabs. Column `en` is the text as written in the code. To correct a translation, edit its cell; an empty cell leaves the English text. To add a language: a new column with its code and a line in `I18n::languages ()` (`apps/gui/I18n.cpp`). Reviews by people who work in the trade in each language are very welcome.
+**Anyone can translate without building:** View › Language › *Translate Nestalis…* writes a file to fill, which the program reads from its translations folder — see [docs/TRANSLATING.md](docs/TRANSLATING.md).
 
-After adding or changing texts in the code, run the checks with `CHECK_LANGUAGE=es` (and the other languages) to see which rows are missing.
+The built-in ones are in `apps/gui/i18n/translations.tsv`: one row per text and one column per language (`en es de fr zh`), separated by tabs. Column `en` is the text as written in the code. To correct a translation, edit its cell; an empty cell leaves the English text. To add a language: a new column with its code and a line in `I18n::languages ()` (`apps/gui/I18n.cpp`). Reviews by people who work in the trade in each language are very welcome.
+
+After adding or changing texts in the code, `python3 tools/i18n_check.py` lists the texts of the code that the table does not have and any translation that lost a placeholder (`%1`); the checks with `CHECK_LANGUAGE=es` (and the other languages) show what is left untranslated in the window.
+
+## Reporting a problem
+
+Help › *Report a problem…* in the program writes a report with the details of the program and the computer; paste it in a new issue. Security problems go privately: see [SECURITY.md](SECURITY.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Postprocessors
 

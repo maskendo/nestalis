@@ -296,6 +296,18 @@ A position is valid if it is **not** inside any `outerNfp` (on its border the pa
 - `tests/test_robustness.cpp`: damaged input. The examples cut short in many places, with random bytes, with lines lost, and pure garbage, fed to the DXF, SVG and program readers; parts that make no sense fed to the nesting and the cutting plan. Nothing may hang or crash. (It found a real bug: a damaged SVG could hang the program for ever.)
 - `tests/gui/check.cpp` (`-DNESTALIS_GUI_CHECKS=ON`): the whole application driven from code, with a screenshot of each step, including the DNC link against a pseudo-terminal acting as the control and damaged projects. See `CONTRIBUTING.md`.
 
+## Taking part
+
+Nestalis is made with the people who use it. Everyone is welcome — in English, Spanish, German, French or Chinese:
+
+- **Something does not work?** Help › *Report a problem…* writes a report with the details of the program and your computer: paste it in a new issue (a file that shows the problem helps most).
+- **An idea?** Open an issue with the *An idea* form: tell the job in the workshop you need to do.
+- **Your language?** View › Language › *Translate Nestalis…* makes the file to fill, without programming ([docs/TRANSLATING.md](docs/TRANSLATING.md)); `python3 tools/i18n_check.py` checks it.
+- **Code, postprocessors, examples:** see [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go privately ([SECURITY.md](SECURITY.md)); everyone follows the [code of conduct](CODE_OF_CONDUCT.md).
+- **What changed:** Help › *What's new* shows it after each update; all of it is in [CHANGELOG.md](CHANGELOG.md).
+
+**Releases:** pushing a tag `vX.Y.Z` builds and tests Nestalis on Linux and Windows and drafts a GitHub release with the AppImage, the Windows zip and the notes of that version from CHANGELOG.md (`.github/workflows/release.yml`). The builds there know the project's page, so About shows it and *Report a problem* opens its issues; other builds can set them with `-DNESTALIS_HOMEPAGE=…` and `-DNESTALIS_ISSUES_URL=…`.
+
 ## Licence
 
 MIT (`LICENSE`). The components it uses and their licences are listed in `THIRD_PARTY_NOTICES.md`.

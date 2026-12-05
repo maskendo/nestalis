@@ -31,6 +31,7 @@
 #include "BentPart.hpp"
 #include "BendSheet.hpp"
 #include "PartDrawings.hpp"
+#include "Community.hpp"
 #include "PressBrake.hpp"
 #include "PartInfo.hpp"
 #include "PartCheckDialog.hpp"
@@ -72,6 +73,8 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
+#include <QClipboard>
+#include <QTextBrowser>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
@@ -5435,6 +5438,8 @@ void MainWindow::arrangeMenus ()
       a->setData (l.code);
       languageGroup->addAction (a);
    }
+   languages->addSeparator ();
+   languages->addAction (translateAction_);
    languageAction_ = new QAction (T ("Language…"), this);
    Ribbon::setIcon (languageAction_, QStringLiteral ("globe"));
    languageAction_->setIconText (T ("Language"));
@@ -5575,10 +5580,43 @@ void MainWindow::arrangeMenus ()
    shortcutsAction_->setIconText (T ("Shortcuts"));
    shortcutsAction_->setToolTip (T ("All keyboard shortcuts (F1)"));
    connect (shortcutsAction_, &QAction::triggered, this, &MainWindow::showShortcuts);
+   whatsNewAction_ = new QAction (T ("&What's new"), this);
+   connect (whatsNewAction_, &QAction::triggered, this, [this] {
+      WhatsNewDialog dialog (this);
+      dialog.exec ();
+   });
+   problemAction_ = new QAction (T ("&Report a problem…"), this);
+   problemAction_->setToolTip (T ("A report of what happened, with the details of the program and the computer, to send to the project"));
+   connect (problemAction_, &QAction::triggered, this, [this] {
+      ReportDialog dialog (reportContext (), this);
+      connect (&dialog, &ReportDialog::saveProjectCopy, this, [this, &dialog] {
+         const QString path = QFileDialog::getSaveFileName (&dialog, T ("Save a copy of the job"), T ("job_for_the_report") + QStringLiteral (".nestalis"),
+                                                            T ("Nestalis project (*.nestalis)"));
+         if (!path.isEmpty () && !Project::writeFile (path, projectData ())) {
+            QMessageBox::warning (&dialog, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
+         }
+      });
+      dialog.exec ();
+   });
+   translateAction_ = new QAction (T ("Translate Nestalis…"), this);
+   translateAction_->setToolTip (T ("How far each language goes, and a file to translate Nestalis into yours"));
+   connect (translateAction_, &QAction::triggered, this, [this] {
+      TranslateDialog dialog (this);
+      dialog.exec ();
+   });
    aboutAction_ = new QAction (T ("&About Nestalis"), this);
    connect (aboutAction_, &QAction::triggered, this, [this] {
-      const QString version = QApplication::applicationVersion ().isEmpty () ? QStringLiteral ("dev") : QApplication::applicationVersion ();
-      QMessageBox::about (this, T ("About Nestalis"),
+      const QString version = Community::version ();
+      QMessageBox about (this);
+      about.setWindowTitle (T ("About Nestalis"));
+      about.setIconPixmap (QPixmap (QStringLiteral (":/theme/logo.png")).scaled (72, 72, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+      const QString web = Community::homepage ().isEmpty () ? QString ()
+                                                            : QStringLiteral ("<p><a href='%1'>%1</a></p>").arg (Community::homepage ().toHtmlEscaped ());
+      QPushButton *notices = about.addButton (T ("Licences of the components"), QMessageBox::ActionRole);
+      QPushButton *copyInfo = about.addButton (T ("Copy the system details"), QMessageBox::ActionRole);
+      about.addButton (QMessageBox::Close)->setText (T ("Close"));
+      about.setTextFormat (Qt::RichText);
+      about.setText (
                           T ("<h3>Nestalis %2</h3><p>Nesting of parts on sheet, with cutting plan, simulation, "
                              "G-code, quotes and shop documents.</p><p>Free software under the MIT licence: it may "
                              "be used, copied, modified and distributed, also in companies and for commercial "
@@ -5588,9 +5626,25 @@ void MainWindow::arrangeMenus ()
                              "F1 shows the keyboard shortcuts. Without the window, from the command line: "
                              "<code>Nestalis --batch list.csv --out folder</code> (more in <code>Nestalis "
                              "--help</code>).</p>")
-                                .arg (QString::fromLatin1 (qVersion ()), version));
+                                .arg (QString::fromLatin1 (qVersion ()), version)
+                    + web);
+      about.exec ();
+      if (about.clickedButton () == notices) {
+         QDialog dialog (this);
+         dialog.setWindowTitle (T ("Licences of the components"));
+         auto *browser = new QTextBrowser (&dialog);
+         browser->setOpenExternalLinks (true);
+         browser->setMarkdown (Community::thirdPartyNotices ());
+         auto *box = new QVBoxLayout (&dialog);
+         box->addWidget (browser);
+         dialog.resize (760, 620);
+         dialog.exec ();
+      } else if (about.clickedButton () == copyInfo) {
+         QGuiApplication::clipboard ()->setText (Community::systemInfo ());
+         statusBar ()->showMessage (T ("The system details are on the clipboard"), 4000);
+      }
    });
-   add (help, {paletteAction_, shortcutsAction_, nullptr, aboutAction_});
+   add (help, {paletteAction_, shortcutsAction_, nullptr, whatsNewAction_, problemAction_, nullptr, aboutAction_});
 
    // The heat button of the simulation bar is the heat-map action.
    heatButton_->setChecked (heatAction_->isChecked ());
@@ -5900,6 +5954,40 @@ bool MainWindow::exportPartDrawings (const QString &path, int row)
    in.thickness = quote.material.thickness;
    in.density = quote.material.density;
    return PartDrawings::writePdf (path, in);
+}
+
+void MainWindow::showWhatsNewIfUpdated ()
+{
+   if (Community::firstRunOfThisVersion () && !Community::changes (Community::version ()).isEmpty ()) {
+      QTimer::singleShot (700, this, [this] {
+         WhatsNewDialog dialog (this);
+         dialog.exec ();
+      });
+   }
+}
+
+QString MainWindow::reportContext () const
+{
+   QStringList lines;
+   lines << QStringLiteral ("Machine: %1 (post %2, kerf %3 mm)").arg (I18n::source (machine_.name), machine_.post).arg (machine_.params.kerf);
+   lines << QStringLiteral ("Sheet %1 x %2 mm, margin %3, gap %4, rotations %5")
+                  .arg (sheetWidth_->value ())
+                  .arg (sheetHeight_->value ())
+                  .arg (margin_->value ())
+                  .arg (spacing_->value ())
+                  .arg (rotations_->currentText ());
+   int pieces = 0, marks = 0;
+   for (const Part &p : parts_) {
+      pieces += std::max (1, p.copies);
+      marks += static_cast<int> (p.marks.size ());
+   }
+   lines << QStringLiteral ("Parts: %1 kinds, %2 pieces, %3 marked lines; placed %4 on %5 sheets")
+                  .arg (parts_.size ())
+                  .arg (pieces)
+                  .arg (marks)
+                  .arg (layout_.items ().size ())
+                  .arg (layout_.sheetCount ());
+   return lines.join (QLatin1Char ('\n'));
 }
 
 bool MainWindow::exportBendSheet (const QString &path)

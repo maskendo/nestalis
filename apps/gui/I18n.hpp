@@ -47,6 +47,21 @@ QString source (const QString &shown);
 /// A text in another language than the current one (reads the table again).
 QString textIn (const QString &code, const char *english);
 
+/**
+ * Community translations: files `*.tsv` in this folder (the program's data folder, `translations`),
+ * as the built-in table: notes starting with '#', a header "en<TAB>it", then a line a text. A
+ * language they bring appears in the list (its name from a note "# language: Italiano"); for a
+ * language the program has, their cells take the place of the built-in ones (to try corrections).
+ */
+QString userFolder ();
+/// The files read from userFolder (), for the language list and the translation dialog.
+QStringList userFiles ();
+/// Writes a file for translating into @p code: every text of the table with what @p code has
+/// already (built in or in its own file), the empty ones to fill. @p name: the language in itself.
+bool writeTemplate (const QString &path, const QString &code, const QString &name);
+/// How many of the table's texts @p code has.
+int countFor (const QString &code);
+
 /// Texts asked for that the table does not have in the current language (for the checks).
 QStringList missing ();
 /// How many texts the table has, and how many of them the current language has.

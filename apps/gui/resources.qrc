@@ -1,5 +1,7 @@
 <RCC>
   <qresource prefix="/">
+    <file alias="docs/CHANGELOG.md">../../CHANGELOG.md</file>
+    <file alias="docs/THIRD_PARTY_NOTICES.md">../../THIRD_PARTY_NOTICES.md</file>
     <file>examples/01 Assorted parts.svg</file>
     <file>examples/02 Complete nested job.nestalis</file>
     <file>examples/03 Parts from a CAD drawing.dxf</file>

@@ -182,6 +182,10 @@ public:
    bool exportWorkSheet (const QString &path);
    /// The bending sheet of the parts that bend; false when none bends or it cannot be written.
    bool exportBendSheet (const QString &path);
+   /// After an update, once: this version's changes (Help › What's new).
+   void showWhatsNewIfUpdated ();
+   /// The job open, in a few lines without names (machine, sheet, parts), for a problem report.
+   QString reportContext () const;
    /// A dimensioned drawing of each part of the list (or only @p row's), with a title block.
    bool exportPartDrawings (const QString &path, int row = -1);
    /// The parts of the list, flat, in a DXF: bend lines on the layers of their angles.
@@ -629,6 +633,9 @@ private:
    QAction *quitAction_ {nullptr};
    QAction *shortcutsAction_ {nullptr};
    QAction *aboutAction_ {nullptr};
+   QAction *whatsNewAction_ {nullptr};
+   QAction *problemAction_ {nullptr};
+   QAction *translateAction_ {nullptr};
    /// The menus in their final order, once every action exists (the simulation bar's too).
    void arrangeMenus ();
    QLabel *finishLabel_ {nullptr};
