@@ -70,8 +70,15 @@ const char *hintFor (PartCanvas::Tool tool)
                 "side adds a point; right click removes it; Del deletes the selection. A selected hole is what "
                 "turns, mirrors and gets its corners rounded.";
       case PartCanvas::Tool::Bend:
-         return "Drag a bend or marking line (Shift: at 15° steps). It is engraved before cutting, for the "
-                "press brake, and turns and moves with the part.";
+         return "Drag a bend or marking line (Shift: at 15° steps); or click a side of the outline for one parallel to it, "
+                "at the distance you type (L). It is engraved before cutting, for the press brake, and turns and moves with the part.";
+      case PartCanvas::Tool::Erase:
+         return "Click a bend line or a hole to remove it: what a click removes lights up in red. Ctrl+Z brings it back.";
+      case PartCanvas::Tool::Slot:
+         return "Drag the box of the slot: its round ends go on the short sides. Exact sizes: Exact shape (S).";
+      case PartCanvas::Tool::Measure:
+         return "Click two points (they snap to corners, middles of sides and centres of holes): distance, ΔX, ΔY "
+                "and angle. Over a round hole: its diameter and centre. Esc clears.";
    }
    return "";
 }
@@ -89,6 +96,7 @@ PartEditor::PartEditor (QWidget *parent)
    // ---- tools ------------------------------------------------------------------------------
    auto *toolBox = new QGroupBox (T ("TOOL"));
    auto *toolLayout = new QVBoxLayout (toolBox);
+   toolLayout->setSpacing (3); // eight tools: a little tighter, so the panel is no taller than with five
    auto *tools = new QButtonGroup (this);
    const struct {
       const char *text;
@@ -101,6 +109,9 @@ PartEditor::PartEditor (QWidget *parent)
       {"Circle", "Circle from the centre (C)", "circle", PartCanvas::Tool::Circle},
       {"Edit points", "Move, add and remove points (E)", "nodes", PartCanvas::Tool::Edit},
       {"Bend line", "Bend or marking line, engraved before cutting (B)", "bend", PartCanvas::Tool::Bend},
+      {"Slot", "Oblong hole by dragging its box (O)", "shape", PartCanvas::Tool::Slot},
+      {"Measure", "Distance and angle between two points, diameter of a hole (M)", "ruler", PartCanvas::Tool::Measure},
+      {"Erase", "Remove a bend line or a hole with a click (X)", "remove", PartCanvas::Tool::Erase},
    };
    for (const auto &def : toolDefs) {
       auto *button = new QToolButton;
@@ -112,7 +123,8 @@ PartEditor::PartEditor (QWidget *parent)
       button->setToolTip (T (def.tip));
       button->setCheckable (true);
       button->setSizePolicy (QSizePolicy::Expanding, QSizePolicy::Fixed);
-      button->setMinimumHeight (34);
+      button->setMinimumHeight (30);
+      button->setObjectName (QStringLiteral ("tool%1").arg (static_cast<int> (def.tool)));
       tools->addButton (button, static_cast<int> (def.tool));
       toolLayout->addWidget (button);
    }
@@ -120,11 +132,14 @@ PartEditor::PartEditor (QWidget *parent)
 
    // ---- what is being drawn ----------------------------------------------------------------
    auto *targetBox = new QGroupBox (T ("WHAT I DRAW IS"));
-   auto *targetLayout = new QVBoxLayout (targetBox);
-   auto *outline = new QRadioButton (T ("Outer contour"));
+   auto *targetLayout = new QHBoxLayout (targetBox); // side by side: the tools above need the height
+   // Short labels: the box title already says what they are (the full name in the tooltip).
+   auto *outline = new QRadioButton (T ("Outline"));
    auto *hole = new QRadioButton (T ("Hole"));
    outline->setChecked (true);
-   outline->setToolTip (T ("Replaces the current outline"));
+   outline->setObjectName (QStringLiteral ("targetOutline"));
+   hole->setObjectName (QStringLiteral ("targetHole"));
+   outline->setToolTip (T ("Outer contour") + QStringLiteral (": ") + T ("Replaces the current outline"));
    hole->setToolTip (T ("It is added inside the outline"));
    targetLayout->addWidget (outline);
    targetLayout->addWidget (hole);
@@ -139,10 +154,15 @@ PartEditor::PartEditor (QWidget *parent)
       gridStep->addItem (T ("%1 mm").arg (mm), mm);
    }
    gridStep->setCurrentIndex (2);
-   auto *snap = new QCheckBox (T ("Snap to grid"));
+   gridStep->setToolTip (T ("Grid step"));
+   auto *snap = new QCheckBox (T ("Snap"));
+   snap->setObjectName (QStringLiteral ("snapToGrid"));
+   snap->setToolTip (T ("Snap to grid") + QStringLiteral (": ") + T ("the points you draw go to the nearest crossing of the grid"));
    snap->setChecked (true);
-   gridLayout->addRow (T ("Step"), gridStep);
-   gridLayout->addRow (snap);
+   auto *gridRow = new QHBoxLayout;
+   gridRow->addWidget (gridStep, 1);
+   gridRow->addWidget (snap);
+   gridLayout->addRow (gridRow);
 
    // ---- actions ----------------------------------------------------------------------------
    auto *randomButton = new QPushButton (Theme::icon (QStringLiteral ("random")), T ("Random part"));
@@ -150,6 +170,10 @@ PartEditor::PartEditor (QWidget *parent)
    undoButton_ = new QPushButton (Theme::icon (QStringLiteral ("undo")), T ("Undo"));
    undoButton_->setToolTip (T ("Ctrl+Z"));
    auto *clearButton = new QPushButton (Theme::icon (QStringLiteral ("trash")), T ("Clear all"));
+   deleteButton_ = new QPushButton (Theme::icon (QStringLiteral ("remove")), T ("Delete"));
+   deleteButton_->setObjectName (QStringLiteral ("deleteSelected"));
+   deleteButton_->setToolTip (T ("Delete what is selected: a point, a hole or a bend line (Del). With Edit points, click it first."));
+   deleteButton_->setEnabled (false);
    auto *fitButton = new QPushButton (Theme::icon (QStringLiteral ("fit")), T ("Fit view"));
    auto *openButton = new QPushButton (Theme::icon (QStringLiteral ("open")), T ("Open…"));
    auto *saveButton = new QPushButton (Theme::icon (QStringLiteral ("save")), T ("Save…"));
@@ -162,7 +186,6 @@ PartEditor::PartEditor (QWidget *parent)
    side->addWidget (toolBox);
    side->addWidget (targetBox);
    side->addWidget (gridBox);
-   side->addWidget (randomButton);
    // The part in 3D, beside the drawing (here, so the bar over the drawing stays as narrow).
    // A push button, as Undo and Clear all below it: its icon and text centred.
    view3dButton_ = new QPushButton (Theme::icon (QStringLiteral ("cube")), T ("See in 3D"));
@@ -182,14 +205,17 @@ PartEditor::PartEditor (QWidget *parent)
       row->addWidget (right, 1);
       side->addLayout (row);
    };
-   side->addWidget (undoButton_);
+   pair (undoButton_, deleteButton_);
+   // These two have long names in some languages: a row each, so no text is cut short.
+   side->addWidget (randomButton);
    side->addWidget (clearButton);
    side->addStretch (1);
    pair (openButton, saveButton);
    auto *sideWidget = new QWidget;
+   sideWidget->setObjectName (QStringLiteral ("editorSide"));
    sideWidget->setLayout (side);
    sideWidget->setFixedWidth (244);
-   side->setSpacing (8);
+   side->setSpacing (5);
 
    // ---- canvas column ----------------------------------------------------------------------
    hint_ = new QLabel;
@@ -389,6 +415,13 @@ PartEditor::PartEditor (QWidget *parent)
    connect (sizeButton, &QToolButton::clicked, this, &PartEditor::onSize);
    connect (cornersButton, &QToolButton::clicked, this, &PartEditor::onCorners);
    connect (patternButton, &QToolButton::clicked, this, &PartEditor::onPattern);
+   connect (canvas_, &PartCanvas::sidePicked, this, &PartEditor::onSidePicked);
+   connect (deleteButton_, &QPushButton::clicked, this, [this] {
+      canvas_->deleteSelection ();
+      canvas_->setFocus ();
+   });
+   connect (canvas_, &PartCanvas::selectionChanged, this, [this] { deleteButton_->setEnabled (canvas_->hasSelection ()); });
+   connect (canvas_, &PartCanvas::changed, this, [this] { deleteButton_->setEnabled (canvas_->hasSelection ()); });
    connect (dimsButton_, &QToolButton::toggled, this, [this] (bool on) {
       canvas_->setShowDimensions (on);
       QSettings ().setValue (QStringLiteral ("editor/dimensions"), on);
@@ -408,6 +441,9 @@ PartEditor::PartEditor (QWidget *parent)
    shortcut (QKeySequence (Qt::Key_C), PartCanvas::Tool::Circle);
    shortcut (QKeySequence (Qt::Key_E), PartCanvas::Tool::Edit);
    shortcut (QKeySequence (Qt::Key_B), PartCanvas::Tool::Bend);
+   shortcut (QKeySequence (Qt::Key_O), PartCanvas::Tool::Slot);
+   shortcut (QKeySequence (Qt::Key_M), PartCanvas::Tool::Measure);
+   shortcut (QKeySequence (Qt::Key_X), PartCanvas::Tool::Erase);
    auto key = [this] (const QKeySequence &sequence, QAbstractButton *button) {
       auto *sc = new QShortcut (sequence, canvas_);
       sc->setContext (Qt::WidgetShortcut);
@@ -417,6 +453,12 @@ PartEditor::PartEditor (QWidget *parent)
    key (QKeySequence (Qt::Key_V), mirrorUd);
    key (QKeySequence (Qt::Key_S), shapeButton);
    key (QKeySequence (Qt::Key_D), dimsButton_);
+   {
+      // L: a bend line parallel to a side (also a click on a side with the Bend line tool).
+      auto *sc = new QShortcut (QKeySequence (Qt::Key_L), canvas_);
+      sc->setContext (Qt::WidgetShortcut);
+      connect (sc, &QShortcut::activated, canvas_, &PartCanvas::startPickingSide);
+   }
    key (QKeySequence (QStringLiteral ("Ctrl+Left")), turnLeft);
    key (QKeySequence (QStringLiteral ("Ctrl+Right")), turnRight);
    auto *undoShortcut = new QShortcut (QKeySequence::Undo, this);
@@ -929,6 +971,51 @@ void PartEditor::onCorners ()
       lastKind = kind->currentIndex ();
       lastHoles = holes->isChecked ();
       canvas_->roundCorners (size->value (), kind->currentIndex () == 1, holes->isChecked ());
+   }
+   canvas_->setFocus ();
+}
+
+void PartEditor::onSidePicked (int ring, int edge)
+{
+   // How far in from the side, and how it folds.
+   QDialog dialog (this);
+   dialog.setWindowTitle (T ("Bend line parallel to a side"));
+   Theme::applyTitleBar (&dialog);
+   QSettings settings;
+   auto *distance = new DecimalSpinBox;
+   distance->setObjectName (QStringLiteral ("parallelDistance"));
+   distance->setRange (0.1, 10000.0);
+   distance->setDecimals (2);
+   distance->setSuffix (T (" mm"));
+   distance->setValue (settings.value (QStringLiteral ("editor/parallelDistance"), 20.0).toDouble ());
+   distance->setToolTip (T ("From the side to the bend line, on the flat part. The bent part wizard works out a flange's flat "
+                            "length from its size outside."));
+   auto *angle = new DecimalSpinBox;
+   angle->setRange (-179.0, 179.0);
+   angle->setDecimals (1);
+   angle->setSuffix (QStringLiteral ("°"));
+   angle->setValue (canvas_->newBendAngle ());
+   angle->setToolTip (T ("How it folds: + up, − down; 0 only marks the line"));
+   auto *note = new QLabel (T ("The line runs from edge to edge of the outline, parallel to the side picked."));
+   note->setObjectName (QStringLiteral ("hint"));
+   note->setWordWrap (true);
+   auto *form = new QFormLayout;
+   form->addRow (T ("Distance from the side"), distance);
+   form->addRow (T ("Fold"), angle);
+   auto *buttons = new QDialogButtonBox (QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+   buttons->button (QDialogButtonBox::Ok)->setText (T ("Add the bend line"));
+   buttons->button (QDialogButtonBox::Cancel)->setText (T ("Cancel"));
+   connect (buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+   connect (buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+   auto *layout = new QVBoxLayout (&dialog);
+   layout->addLayout (form);
+   layout->addWidget (note);
+   layout->addWidget (buttons);
+   distance->setFocus ();
+   distance->selectAll ();
+   if (pendingSide_ ? pendingSide_ (distance, angle) : dialog.exec () == QDialog::Accepted) {
+      settings.setValue (QStringLiteral ("editor/parallelDistance"), distance->value ());
+      canvas_->addParallelBend (ring, edge, distance->value (), angle->value ());
    }
    canvas_->setFocus ();
 }

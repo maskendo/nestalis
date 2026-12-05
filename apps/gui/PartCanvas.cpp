@@ -96,7 +96,9 @@ void PartCanvas::setTool (Tool tool)
    cancelPending ();
    tool_ = tool;
    selRing_ = selVertex_ = selMark_ = -1;
-   setCursor (tool == Tool::Edit ? Qt::ArrowCursor : Qt::CrossCursor);
+   hoverMark_ = hoverRing_ = -1;
+   measureState_ = 0;
+   setCursor (tool == Tool::Edit ? Qt::ArrowCursor : tool == Tool::Erase ? Qt::PointingHandCursor : Qt::CrossCursor);
    update ();
    emit selectionChanged ();
 }
@@ -466,6 +468,159 @@ void PartCanvas::addMark (const QPolygonF &line)
    emit changed ();
 }
 
+bool PartCanvas::addParallelBend (int ring, int edge, double distance, double angle)
+{
+   if (drawing_.isEmpty () || ring < 0 || ring >= drawing_.rings.size () || edge < 0 || edge >= drawing_.rings[ring].size ()) {
+      return false;
+   }
+   const QPolygonF &poly = drawing_.rings[ring];
+   const QPointF a = poly[edge], b = poly[(edge + 1) % poly.size ()];
+   const double len = QLineF (a, b).length ();
+   if (len < 1e-9) {
+      return false;
+   }
+   const QPointF d = (b - a) / len;
+   QPointF n (-d.y (), d.x ());
+   // Inward: into the material (for the outline), the other way for a hole's side.
+   const QPointF mid = (a + b) / 2.0;
+   const bool inOutline = drawing_.rings[0].containsPoint (mid + n * 0.01, Qt::OddEvenFill);
+   if ((ring == 0) != inOutline) {
+      n = -n;
+   }
+   const QPointF p = mid + n * distance;
+   // Across the whole outline: from the first crossing to the last along the line.
+   const QPolygonF &outline = drawing_.rings[0];
+   double lo = 1e300, hi = -1e300;
+   for (int i = 0; i < outline.size (); ++i) {
+      const QPointF u = outline[i], v = outline[(i + 1) % outline.size ()];
+      const double su = (u.x () - p.x ()) * n.x () + (u.y () - p.y ()) * n.y ();
+      const double sv = (v.x () - p.x ()) * n.x () + (v.y () - p.y ()) * n.y ();
+      if ((su < 0.0) != (sv < 0.0)) {
+         const QPointF x = u + (v - u) * (su / (su - sv));
+         const double t = (x.x () - p.x ()) * d.x () + (x.y () - p.y ()) * d.y ();
+         lo = std::min (lo, t);
+         hi = std::max (hi, t);
+      }
+   }
+   if (hi - lo < 1e-6) {
+      emit message (T ("At that distance the line misses the part."));
+      return false;
+   }
+   const double keep = newBendAngle_;
+   newBendAngle_ = std::clamp (angle, -179.0, 179.0);
+   addMark (QPolygonF () << p + d * lo << p + d * hi);
+   newBendAngle_ = keep;
+   selMark_ = drawing_.marks.size () - 1;
+   emit message (T ("Bend line %1 mm from the side, %2 mm long.").arg (num (distance), num (hi - lo)));
+   emit selectionChanged ();
+   return true;
+}
+
+void PartCanvas::startPickingSide ()
+{
+   if (drawing_.isEmpty ()) {
+      emit message (T ("Draw the outline first."));
+      return;
+   }
+   cancelPending ();
+   pickingSide_ = true;
+   setCursor (Qt::PointingHandCursor);
+   emit message (T ("Click the side the bend line runs along (Esc: cancel)."));
+   update ();
+}
+
+int PartCanvas::eraseAt (const QPointF &mm)
+{
+   const int m = markAt (toScreen (mm));
+   if (m >= 0) {
+      pushUndo ();
+      drawing_.marks.remove (m);
+      if (m < drawing_.bends.size ()) {
+         drawing_.bends.remove (m);
+      }
+      selMark_ = hoverMark_ = -1;
+      emit message (T ("Bend line removed (Ctrl+Z brings it back)."));
+      update ();
+      emit changed ();
+      emit selectionChanged ();
+      return 1;
+   }
+   const int r = ringAt (mm);
+   if (r > 0) {
+      pushUndo ();
+      drawing_.rings.remove (r);
+      selRing_ = selVertex_ = hoverRing_ = -1;
+      emit message (T ("Hole removed (Ctrl+Z brings it back)."));
+      update ();
+      emit changed ();
+      emit selectionChanged ();
+      return 2;
+   }
+   if (r == 0) {
+      emit message (T ("The outline is the part itself: to start again, use Clear all."));
+   }
+   return 0;
+}
+
+QPolygonF PartCanvas::slotRing (const QPointF &a, const QPointF &b)
+{
+   const QRectF box = QRectF (a, b).normalized ();
+   const bool across = box.width () >= box.height (); // the round ends left and right
+   const double r = (across ? box.height () : box.width ()) / 2.0;
+   QPolygonF ring;
+   if (r <= 0.0) {
+      return ring;
+   }
+   int n = qBound (8, static_cast<int> (std::lround (M_PI * r / 2.0)), 32); // points on each end
+   n += n % 2; // even: the end's farthest point is one of them, so the slot is as long as its box
+   const QPointF c1 = across ? QPointF (box.left () + r, box.center ().y ()) : QPointF (box.center ().x (), box.top () + r);
+   const QPointF c2 = across ? QPointF (box.right () - r, box.center ().y ()) : QPointF (box.center ().x (), box.bottom () - r);
+   const double start = across ? M_PI / 2.0 : M_PI; // first end: the left (or top) half circle
+   for (int i = 0; i <= n; ++i) {
+      const double t = start + M_PI * i / n;
+      ring << c1 + QPointF (r * std::cos (t), r * std::sin (t));
+   }
+   for (int i = 0; i <= n; ++i) {
+      const double t = start + M_PI + M_PI * i / n;
+      ring << c2 + QPointF (r * std::cos (t), r * std::sin (t));
+   }
+   // A circle when the box is square: the two ends meet.
+   QPolygonF clean;
+   for (const QPointF &p : ring) {
+      if (clean.isEmpty () || QLineF (clean.last (), p).length () > 1e-6) {
+         clean << p;
+      }
+   }
+   if (clean.size () > 1 && QLineF (clean.first (), clean.last ()).length () < 1e-6) {
+      clean.removeLast ();
+   }
+   return clean;
+}
+
+void PartCanvas::measure (const QPointF &a, const QPointF &b)
+{
+   measureA_ = a;
+   measureB_ = b;
+   measureState_ = 2;
+   emit message (measureText ());
+   update ();
+}
+
+QString PartCanvas::measureText () const
+{
+   if (measureState_ != 2) {
+      return {};
+   }
+   const QPointF d = measureB_ - measureA_;
+   return T ("%1 mm · ΔX %2 · ΔY %3 · ∠ %4°").arg (num (std::hypot (d.x (), d.y ())), num (std::fabs (d.x ())), num (std::fabs (d.y ())),
+                                                    num (angleOf (measureA_, measureB_)));
+}
+
+bool PartCanvas::hasSelection () const
+{
+   return (selMark_ >= 0 && selMark_ < drawing_.marks.size ()) || (selRing_ >= 0 && selRing_ < drawing_.rings.size ());
+}
+
 // ------------------------------------------------------------------------------------ view
 
 QPointF PartCanvas::toWorld (const QPointF &screen) const
@@ -754,8 +909,34 @@ void PartCanvas::mousePressEvent (QMouseEvent *event)
    if (event->button () != Qt::LeftButton) {
       return;
    }
+   if (pickingSide_) {
+      int r = -1, i = -1;
+      if (edgeAt (screen, r, i)) {
+         pickingSide_ = false;
+         hoverEdgeRing_ = hoverEdge_ = -1;
+         setCursor (tool_ == Tool::Edit ? Qt::ArrowCursor : Qt::CrossCursor);
+         update ();
+         emit sidePicked (r, i);
+      } else {
+         emit message (T ("Click right on a side of the outline (Esc: cancel)."));
+      }
+      return;
+   }
 
    switch (tool_) {
+      case Tool::Erase:
+         eraseAt (toWorld (screen));
+         break;
+      case Tool::Measure:
+         if (measureState_ == 1) {
+            measure (measureA_, world);
+         } else {
+            measureA_ = world;
+            measureState_ = 1;
+            emit message (T ("Now the second point."));
+            update ();
+         }
+         break;
       case Tool::Polygon: {
          // Clicking on the first point closes the polygon.
          if (pending_.size () >= 3) {
@@ -777,6 +958,7 @@ void PartCanvas::mousePressEvent (QMouseEvent *event)
       }
       case Tool::Rectangle:
       case Tool::Circle:
+      case Tool::Slot:
       case Tool::Bend:
          dragging_ = true;
          dragStart_ = world;
@@ -828,6 +1010,21 @@ void PartCanvas::mouseMoveEvent (QMouseEvent *event)
    }
    cursor_ = world;
    emit cursorMoved (world.x (), world.y ());
+   if (tool_ == Tool::Erase && !dragging_) {
+      // What a click would remove: a bend line near the cursor, else the hole it is in.
+      const int m = markAt (screen);
+      const int r = m >= 0 ? -1 : ringAt (toWorld (screen));
+      hoverMark_ = m;
+      hoverRing_ = r > 0 ? r : -1;
+   }
+   if (pickingSide_) {
+      int r = -1, i = -1;
+      hoverEdgeRing_ = hoverEdge_ = -1;
+      if (edgeAt (screen, r, i)) {
+         hoverEdgeRing_ = r;
+         hoverEdge_ = i;
+      }
+   }
 
    if (tool_ == Tool::Edit && dragging_) {
       // Whole outlines and lines move by grid steps; a point goes where it snaps.
@@ -890,7 +1087,20 @@ void PartCanvas::mouseReleaseEvent (QMouseEvent *event)
          }
          commitRing (ring);
       }
+   } else if (tool_ == Tool::Slot) {
+      const QPolygonF slot = slotRing (dragStart_, world);
+      if (slot.size () >= 3) {
+         commitRing (slot);
+      }
    } else if (tool_ == Tool::Bend) {
+      // A click (no drag) on a side of the outline: a bend line parallel to it.
+      int r = -1, i = -1;
+      const QPointF a = toScreen (dragStart_), b = event->pos ();
+      if (std::hypot (a.x () - b.x (), a.y () - b.y ()) < 4.0 && edgeAt (b, r, i)) {
+         update ();
+         emit sidePicked (r, i);
+         return;
+      }
       addMark (QPolygonF () << dragStart_ << world);
    } else if (tool_ == Tool::Edit && moved_) {
       const QString problem = PartGeometry::validate (drawing_);
@@ -953,6 +1163,19 @@ void PartCanvas::keyPressEvent (QKeyEvent *event)
          }
          break;
       case Qt::Key_Escape:
+         if (pickingSide_) {
+            pickingSide_ = false;
+            hoverEdgeRing_ = hoverEdge_ = -1;
+            setCursor (tool_ == Tool::Edit ? Qt::ArrowCursor : Qt::CrossCursor);
+            emit message (T ("Cancelled."));
+            update ();
+            return;
+         }
+         if (tool_ == Tool::Measure && measureState_ != 0) {
+            measureState_ = 0;
+            update ();
+            return;
+         }
          if (!typed_.isEmpty ()) {
             typed_.clear ();
             update ();
@@ -1201,6 +1424,15 @@ void PartCanvas::paintEvent (QPaintEvent *)
       painter.setPen (dashed);
       painter.drawEllipse (toScreen (dragStart_), radius, radius);
       live = T ("Ø %1 mm").arg (QLocale ().toString (2.0 * std::hypot (cursor_.x () - dragStart_.x (), cursor_.y () - dragStart_.y ()), 'f', 1));
+   } else if (dragging_ && tool_ == Tool::Slot) {
+      QPolygonF screen;
+      for (const QPointF &p : slotRing (dragStart_, cursor_)) {
+         screen << toScreen (p);
+      }
+      painter.setPen (dashed);
+      painter.drawPolygon (screen);
+      const QRectF box = QRectF (dragStart_, cursor_).normalized ();
+      live = T ("slot %1 × %2 mm").arg (num (std::max (box.width (), box.height ())), num (std::min (box.width (), box.height ())));
    } else if (dragging_ && tool_ == Tool::Bend) {
       QPen pen (tc.warning, 1.8, Qt::DashLine);
       pen.setDashPattern ({5.0, 3.0});
@@ -1208,12 +1440,89 @@ void PartCanvas::paintEvent (QPaintEvent *)
       painter.drawLine (toScreen (dragStart_), toScreen (cursor_));
       live = T ("%1 mm  ∠ %2°").arg (num (QLineF (dragStart_, cursor_).length ()), num (angleOf (dragStart_, cursor_)));
    }
+   // ---- erase: what a click removes, in red
+   if (tool_ == Tool::Erase) {
+      QPen red (tc.danger, 3.0);
+      painter.setBrush (Qt::NoBrush);
+      if (hoverMark_ >= 0 && hoverMark_ < drawing_.marks.size ()) {
+         QPolygonF screen;
+         for (const QPointF &p : drawing_.marks[hoverMark_]) {
+            screen << toScreen (p);
+         }
+         painter.setPen (red);
+         painter.drawPolyline (screen);
+         live = T ("Click: remove this bend line");
+      } else if (hoverRing_ > 0 && hoverRing_ < drawing_.rings.size ()) {
+         QPolygonF screen;
+         for (const QPointF &p : drawing_.rings[hoverRing_]) {
+            screen << toScreen (p);
+         }
+         QColor fill = tc.danger;
+         fill.setAlpha (60);
+         painter.setPen (red);
+         painter.setBrush (fill);
+         painter.drawPolygon (screen);
+         painter.setBrush (Qt::NoBrush);
+         live = T ("Click: remove this hole");
+      }
+   }
+   // ---- a side to pick: lit under the cursor
+   if (pickingSide_ && hoverEdgeRing_ >= 0 && hoverEdgeRing_ < drawing_.rings.size ()) {
+      const QPolygonF &poly = drawing_.rings[hoverEdgeRing_];
+      if (hoverEdge_ >= 0 && hoverEdge_ < poly.size ()) {
+         painter.setPen (QPen (tc.accent, 4.0, Qt::SolidLine, Qt::RoundCap));
+         painter.drawLine (toScreen (poly[hoverEdge_]), toScreen (poly[(hoverEdge_ + 1) % poly.size ()]));
+      }
+   }
+   // ---- measure: the line, its figures; a round hole's diameter under the cursor
+   if (tool_ == Tool::Measure) {
+      if (measureState_ >= 1) {
+         const QPointF a = toScreen (measureA_), b = toScreen (measureState_ == 2 ? measureB_ : cursor_);
+         painter.setPen (QPen (tc.accent, 1.8));
+         painter.setBrush (tc.accent);
+         painter.drawLine (a, b);
+         painter.drawEllipse (a, 3.5, 3.5);
+         painter.drawEllipse (b, 3.5, 3.5);
+         QPen thin (tc.muted, 1.0, Qt::DotLine);
+         painter.setPen (thin);
+         painter.drawLine (a, QPointF (b.x (), a.y ()));
+         painter.drawLine (QPointF (b.x (), a.y ()), b);
+         painter.setBrush (Qt::NoBrush);
+         const QPointF to = measureState_ == 2 ? measureB_ : cursor_;
+         const QPointF d = to - measureA_;
+         const QString text = T ("%1 mm · ΔX %2 · ΔY %3 · ∠ %4°").arg (num (std::hypot (d.x (), d.y ())), num (std::fabs (d.x ())),
+                                                                       num (std::fabs (d.y ())), num (angleOf (measureA_, to)));
+         if (measureState_ == 2) {
+            const QFontMetricsF fm (font ());
+            const QPointF at = (a + b) / 2.0 + QPointF (10, -10);
+            const QRectF box (at.x () - 4, at.y () - fm.ascent () - 3, fm.horizontalAdvance (text) + 8, fm.height () + 6);
+            QColor back = tc.canvas;
+            back.setAlpha (225);
+            painter.setPen (QPen (tc.accent, 1.0));
+            painter.setBrush (back);
+            painter.drawRoundedRect (box, 4, 4);
+            painter.setPen (tc.text);
+            painter.drawText (at, text);
+            painter.setBrush (Qt::NoBrush);
+         } else {
+            live = text;
+         }
+      }
+      if (measureState_ != 1) {
+         const int r = ringAt (cursor_);
+         QPointF c;
+         double dia = 0.0;
+         if (r > 0 && PartGeometry::isCircle (drawing_.rings[r], &c, &dia)) {
+            live = T ("Ø %1 mm · centre %2; %3").arg (num (dia), num (c.x ()), num (c.y ()));
+         }
+      }
+   }
    if (tool_ == Tool::Polygon && !typed_.isEmpty ()) {
       live = (live.isEmpty () ? QString () : live + QStringLiteral ("   ")) + QStringLiteral ("⌨ ") + typed_ + QStringLiteral ("▏");
    }
 
    // ---- what the cursor snapped to
-   if (snapKind_ != 0 && !panning_ && tool_ != Tool::Edit) {
+   if (snapKind_ != 0 && !panning_ && tool_ != Tool::Edit && tool_ != Tool::Erase) {
       const QPointF s = toScreen (cursor_);
       painter.setPen (QPen (tc.accent, 1.6));
       painter.setBrush (Qt::NoBrush);

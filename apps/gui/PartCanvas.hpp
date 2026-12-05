@@ -22,7 +22,10 @@ public:
       Polygon, ///< Click point by point.
       Rectangle, ///< Drag from corner to corner.
       Circle, ///< Drag from the centre outwards.
-      Bend ///< Drag a bend (or marking) line: engraved, not cut.
+      Bend, ///< Drag a bend (or marking) line: engraved, not cut.
+      Erase, ///< Click a bend line or a hole to remove it (it lights up first).
+      Slot, ///< Drag the box of an oblong hole (a slot with round ends).
+      Measure ///< Click two points: distance, ΔX, ΔY and angle; the diameter of a round hole under the cursor.
    };
 
    explicit PartCanvas (QWidget *parent = nullptr);
@@ -74,6 +77,23 @@ public:
    void selectMark (int index);
    /// Adds a bend line.
    void addMark (const QPolygonF &line);
+   /// A bend line across the part parallel to side @p edge of ring @p ring, @p distance mm inside it,
+   /// from edge to edge of the outline, folding @p angle degrees. False if the line misses the part.
+   bool addParallelBend (int ring, int edge, double distance, double angle);
+   /// The next click on a side of the outline picks it (sidePicked); Esc gives up.
+   void startPickingSide ();
+   bool pickingSide () const { return pickingSide_; }
+   /// Removes what is at @p mm (a bend line near it, else the hole it is in), as the Erase tool's click.
+   /// Returns what it removed: 1 a bend line, 2 a hole, 0 nothing.
+   int eraseAt (const QPointF &mm);
+   /// A slot (round ends) filling the box from @p a to @p b, mm.
+   static QPolygonF slotRing (const QPointF &a, const QPointF &b);
+   /// The measure tool's last result ("123.4 mm · ΔX 100 · ΔY 72 · ∠ 35.8°"), empty if none.
+   QString measureText () const;
+   /// Measures from @p a to @p b (mm), as two clicks of the measure tool.
+   void measure (const QPointF &a, const QPointF &b);
+   /// Something is selected that deleteSelection () would remove.
+   bool hasSelection () const;
 
    void setShowDimensions (bool on);
    bool showDimensions () const { return showDims_; }
@@ -104,6 +124,9 @@ signals:
 
    /// What the transformations act on changed (the whole part or a selected hole).
    void selectionChanged ();
+
+   /// A side was clicked after startPickingSide ().
+   void sidePicked (int ring, int edge);
 
 protected:
    void paintEvent (QPaintEvent *event) override;
@@ -172,4 +195,11 @@ private:
    bool showDims_ {false};
    bool moved_ {false}; ///< the current edit drag already changed something (undo pushed)
    QPointF moveLast_;
+   // erase, measure, a side picked
+   int hoverMark_ {-1}; ///< what the Erase tool would remove now
+   int hoverRing_ {-1};
+   bool pickingSide_ {false};
+   int hoverEdgeRing_ {-1}, hoverEdge_ {-1};
+   int measureState_ {0}; ///< 0 nothing, 1 the first point given, 2 both
+   QPointF measureA_, measureB_;
 };

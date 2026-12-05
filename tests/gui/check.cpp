@@ -2550,6 +2550,144 @@ static void menusHaveEverything (MainWindow &w)
    CHECK (languages != nullptr && languages->actions ().size () >= 7);
 }
 
+// ---- the part editor's drawing tools: erase, slot, measure, a bend parallel to a side, Delete
+static void editorTools (MainWindow &w)
+{
+   PartEditor ed (&w);
+   ed.resize (1200, 780);
+   ed.show ();
+   pump (100);
+   std::printf ("tools: editor %d x %d (smallest %d x %d)\n", ed.width (), ed.height (), ed.minimumSizeHint ().width (), ed.minimumSizeHint ().height ());
+   CHECK (ed.minimumSizeHint ().width () <= 1280 && ed.minimumSizeHint ().height () <= 815); // no taller than before the new tools (789 in Spanish, 813 in Chinese)
+   // No text cut short in the side panel, in any language (buttons, radio buttons and check boxes clip, they do not elide).
+   CHECK (ed.findChild<QAbstractButton *> ("targetOutline") && ed.findChild<QAbstractButton *> ("targetHole") && ed.findChild<QAbstractButton *> ("snapToGrid"));
+   if (auto *side = ed.findChild<QWidget *> ("editorSide")) {
+      for (auto *b : side->findChildren<QAbstractButton *> ()) {
+         if (b->isVisible () && b->sizeHint ().width () > b->width ()) {
+            std::printf ("tools: «%s» needs %d px, has %d\n", b->text ().toUtf8 ().constData (), b->sizeHint ().width (), b->width ());
+            CHECK (b->sizeHint ().width () <= b->width ());
+         }
+      }
+   } else {
+      CHECK (false);
+   }
+   auto close = [] (double a, double b, double tol) { return std::abs (a - b) <= tol; };
+   auto tool = [&ed] (PartCanvas::Tool t) {
+      if (auto *b = ed.findChild<QToolButton *> (QStringLiteral ("tool%1").arg (int (t)))) b->click ();
+      pump (10);
+   };
+   PartCanvas *c = ed.canvas ();
+   auto lastMessage = std::make_shared<QString> ();
+   QObject::connect (c, &PartCanvas::message, [lastMessage] (const QString &m) { *lastMessage = m; });
+   Drawing plate;
+   plate.rings << PartGeometry::rectangle (QPointF (100, 50), 200, 100);
+   plate.rings << PartGeometry::circle (QPointF (40, 50), 20);
+   plate.marks << QPolygonF (QVector<QPointF> {QPointF (150, 0), QPointF (150, 100)});
+   plate.bends << 90.0;
+   c->setDrawing (plate, true);
+   c->fitView ();
+   pump (50);
+   // As after closing an outline or opening a part: what is drawn now are holes.
+   if (auto *hole = ed.findChild<QRadioButton *> ("targetHole")) hole->click ();
+   pump (10);
+   auto mouse = [c] (QEvent::Type type, const QPointF &mm, Qt::MouseButton button = Qt::LeftButton) {
+      const QPoint at = c->screenPoint (mm).toPoint ();
+      QMouseEvent e (type, at, c->mapToGlobal (at), type == QEvent::MouseMove ? Qt::NoButton : button,
+                     type == QEvent::MouseButtonRelease || type == QEvent::MouseMove ? Qt::NoButton : button, Qt::NoModifier);
+      QApplication::sendEvent (c, &e);
+   };
+   auto click = [&] (const QPointF &mm) {
+      mouse (QEvent::MouseMove, mm);
+      mouse (QEvent::MouseButtonPress, mm);
+      mouse (QEvent::MouseButtonRelease, mm);
+      pump (20);
+   };
+   // The tool buttons are there, with their shortcuts.
+   for (int t : {int (PartCanvas::Tool::Erase), int (PartCanvas::Tool::Slot), int (PartCanvas::Tool::Measure)}) {
+      CHECK (ed.findChild<QToolButton *> (QStringLiteral ("tool%1").arg (t)) != nullptr);
+   }
+   // Erase: the bend line under the cursor lights up, a click removes it; then the hole.
+   tool (PartCanvas::Tool::Erase);
+   CHECK (c->tool () == PartCanvas::Tool::Erase);
+   mouse (QEvent::MouseMove, QPointF (40, 50));
+   pump (50);
+   ed.grab ().save ("ui_103_editor_erase.png");
+   click (QPointF (150, 60));
+   std::printf ("tools: after erasing a line, %d lines, %d rings\n", int (c->drawing ().marks.size ()), int (c->drawing ().rings.size ()));
+   CHECK (c->drawing ().marks.isEmpty () && c->drawing ().bends.isEmpty () && c->drawing ().rings.size () == 2);
+   click (QPointF (40, 50));
+   CHECK (c->drawing ().rings.size () == 1);
+   click (QPointF (100, 20)); // the outline is not erased
+   CHECK (c->drawing ().rings.size () == 1);
+   c->undo ();
+   CHECK (c->drawing ().rings.size () == 2);
+   // Slot: dragging a box 60 × 16 gives an oblong hole with round ends.
+   tool (PartCanvas::Tool::Slot);
+   const QPolygonF slot = PartCanvas::slotRing (QPointF (0, 0), QPointF (60, 16));
+   const QRectF sb = slot.boundingRect ();
+   double slotArea = 0.0;
+   for (int i = 0; i < slot.size (); ++i) {
+      const QPointF a = slot[i], b = slot[(i + 1) % slot.size ()];
+      slotArea += a.x () * b.y () - b.x () * a.y ();
+   }
+   slotArea = std::abs (slotArea) / 2.0;
+   std::printf ("tools: slot %.2f x %.2f, area %.1f (exact %.1f)\n", sb.width (), sb.height (), slotArea, 44.0 * 16.0 + M_PI * 64.0);
+   CHECK (close (sb.width (), 60, 1e-9) && close (sb.height (), 16, 1e-9) && std::abs (slotArea - (44.0 * 16.0 + M_PI * 64.0)) < 2.0);
+   mouse (QEvent::MouseMove, QPointF (120, 40));
+   mouse (QEvent::MouseButtonPress, QPointF (120, 40));
+   mouse (QEvent::MouseMove, QPointF (180, 60));
+   mouse (QEvent::MouseButtonRelease, QPointF (180, 60));
+   pump (30);
+   std::printf ("tools: after the slot drag, %d rings, %s\n", int (c->drawing ().rings.size ()), lastMessage->toUtf8 ().constData ());
+   CHECK (c->drawing ().rings.size () == 3 && close (c->drawing ().rings[2].boundingRect ().width (), 60, 1e-6));
+   // Measure: from corner to corner of the plate.
+   tool (PartCanvas::Tool::Measure);
+   click (QPointF (0, 0));
+   click (QPointF (200, 100));
+   std::printf ("tools: measured %s\n", c->measureText ().toUtf8 ().constData ());
+   CHECK (c->measureText ().contains (QLocale ().toString (223.61, 'f', 2)) && c->measureText ().contains ("ΔX 200"));
+   ed.grab ().save ("ui_104_editor_measure.png");
+   // A bend line 30 mm in from the top side, folding down, from edge to edge.
+   ed.pendingSide_ = [] (DecimalSpinBox *distance, DecimalSpinBox *angle) {
+      distance->setValue (30.0);
+      angle->setValue (-90.0);
+      return true;
+   };
+   // With the Bend line tool, a click on the top side (no drag).
+   tool (PartCanvas::Tool::Bend);
+   click (QPointF (100, 0));
+   std::printf ("tools: bend click, %d lines, %s\n", int (c->drawing ().marks.size ()), lastMessage->toUtf8 ().constData ());
+   CHECK (c->drawing ().marks.size () == 1);
+   if (c->drawing ().marks.size () == 1) {
+      const QPolygonF m = c->drawing ().marks[0];
+      std::printf ("tools: parallel bend from (%.1f, %.1f) to (%.1f, %.1f), %.0f°\n", m.first ().x (), m.first ().y (), m.last ().x (), m.last ().y (),
+                   c->drawing ().bend (0));
+      CHECK (close (m.first ().y (), 30, 1e-6) && close (m.last ().y (), 30, 1e-6) && close (std::abs (m.last ().x () - m.first ().x ()), 200, 1e-6)
+             && c->drawing ().bend (0) == -90.0);
+   }
+   // Delete: the bend line selected (as just added), removed with the button.
+   auto *del = ed.findChild<QPushButton *> ("deleteSelected");
+   tool (PartCanvas::Tool::Edit);
+   c->selectMark (0);
+   pump (20);
+   CHECK (del && del->isEnabled ());
+   if (del) del->click ();
+   pump (20);
+   CHECK (c->drawing ().marks.isEmpty () && !del->isEnabled ());
+   // L, then a click on the left side: a line 25 mm in, as the dialog says.
+   ed.pendingSide_ = [] (DecimalSpinBox *distance, DecimalSpinBox *angle) {
+      distance->setValue (25.0);
+      angle->setValue (90.0);
+      return true;
+   };
+   c->startPickingSide ();
+   CHECK (c->pickingSide ());
+   click (QPointF (0, 50));
+   CHECK (!c->pickingSide () && c->drawing ().marks.size () == 1 && close (c->drawing ().marks[0].first ().x (), 25, 1e-6));
+   ed.grab ().save ("ui_105_editor_tools.png");
+   ed.pendingSide_ = nullptr;
+}
+
 // ---- for the community: a problem report, what's new, translations from a file
 static void community (MainWindow &w)
 {
@@ -3446,6 +3584,7 @@ int main (int argc, char **argv)
       bentExamples (w);
       production (w);
       community (w);
+      editorTools (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -4639,6 +4778,7 @@ int main (int argc, char **argv)
    bentExamples (w);
    production (w);
    community (w);
+   editorTools (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

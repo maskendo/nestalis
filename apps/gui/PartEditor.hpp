@@ -3,6 +3,8 @@
 #include "nestalis/Part.hpp"
 
 #include <QDialog>
+
+#include <functional>
 #include <QVector>
 
 class PartCanvas;
@@ -102,6 +104,14 @@ private:
    class QToolButton *dimsButton_ {nullptr};
    // 3D
    class QPushButton *view3dButton_ {nullptr};
+   class QPushButton *deleteButton_ {nullptr};
+   void onSidePicked (int ring, int edge);
+
+public:
+   /// For the checks: answers the side dialog instead of the user (sets the values, returns true to accept).
+   std::function<bool (class DecimalSpinBox *distance, class DecimalSpinBox *angle)> pendingSide_;
+
+private:
    QWidget *panel3d_ {nullptr};
    class QSplitter *split_ {nullptr};
    QVector<class QToolButton *> barTexts_; ///< buttons of the bar with a text: icons only while the 3D is shown
