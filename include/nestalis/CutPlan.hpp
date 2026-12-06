@@ -69,6 +69,11 @@ struct NESTALIS_API CutParams {
    /// where the loop would come near another contour are cut as usual.
    double cornerLoop {0.0};
    double cornerLoopAngle {95.0}; ///< Corners of the part sharper than this (degrees) get a loop.
+   /// Cutting power, % of full (the S word of the controls that take one). Below 100 when the
+   /// cutting table says so for the material (a CO2 laser on thin wood).
+   int power {100};
+   std::string gas; ///< Cutting gas from the cutting table ("O2", "N2", "Air"…): said in the program and the documents
+   double gasPressure {0.0}; ///< bar (0: not given)
 
    // ---- head shield (HeadShield.hpp): keep the head away from pieces that may tip
    bool headShield {false};

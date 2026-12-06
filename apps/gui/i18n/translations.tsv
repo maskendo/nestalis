@@ -2556,3 +2556,86 @@ Copies the whole program	Copia el programa entero	Kopiert das ganze Programm	Cop
 Wider	Ampliar	Breiter	Élargir	加宽
 Settings	Ajustes	Einstellungen	Réglages	设置
 Hides the settings to read the program at full width	Oculta los ajustes para leer el programa a todo el ancho	Blendet die Einstellungen aus, um das Programm in voller Breite zu lesen	Masque les réglages pour lire le programme sur toute la largeur	隐藏设置，以全宽查看程序
+Steel	Acero	Stahl	Acier	钢
+Stainless steel	Acero inoxidable	Edelstahl	Acier inoxydable	不锈钢
+Aluminium	Aluminio	Aluminium	Aluminium	铝
+Copper and brass	Cobre y latón	Kupfer und Messing	Cuivre et laiton	铜和黄铜
+Titanium	Titanio	Titan	Titane	钛
+Wood and boards	Madera y tableros	Holz und Platten	Bois et panneaux	木材和板材
+Plastics (acrylic…)	Plásticos (metacrilato…)	Kunststoffe (Acryl…)	Plastiques (acrylique…)	塑料（亚克力…）
+Unknown	Desconocido	Unbekannt	Inconnu	未知
+Air	Aire	Luft	Air	空气
+«%1» is not a material the tables know (steel, stainless, aluminium, copper and brass, titanium, wood, plastic).	«%1» no es un material que conozcan las tablas (acero, inoxidable, aluminio, cobre y latón, titanio, madera, plástico).	«%1» ist kein Werkstoff, den die Tabellen kennen (Stahl, Edelstahl, Aluminium, Kupfer und Messing, Titan, Holz, Kunststoff).	«%1» n'est pas un matériau que les tables connaissent (acier, inox, aluminium, cuivre et laiton, titane, bois, plastique).	表中没有“%1”这种材料（钢、不锈钢、铝、铜和黄铜、钛、木材、塑料）。
+The table has no rows for %1.	La tabla no tiene filas para %1.	Die Tabelle hat keine Zeilen für %1.	La table n'a pas de lignes pour %1.	该表没有%1的数据行。
+The table goes up to %1 mm of %2: %3 mm is thicker. The machine's own settings are used.	La tabla llega hasta %1 mm de %2: %3 mm es más grueso. Se usan los ajustes propios de la máquina.	Die Tabelle reicht bis %1 mm %2: %3 mm ist dicker. Die eigenen Einstellungen der Maschine werden verwendet.	La table va jusqu'à %1 mm de %2 : %3 mm est plus épais. Les réglages propres de la machine sont utilisés.	该表%2最厚到 %1 mm：%3 mm 超出范围。将使用机床自身的设置。
+%1, %2 mm	%1, %2 mm	%1, %2 mm	%1, %2 mm	%1，%2 mm
+%1, %2 mm (between %3 and %4 mm)	%1, %2 mm (entre %3 y %4 mm)	%1, %2 mm (zwischen %3 und %4 mm)	%1, %2 mm (entre %3 et %4 mm)	%1，%2 mm（介于 %3 与 %4 mm 之间）
+%1, %2 mm (as %3 mm, the thinnest in the table)	%1, %2 mm (como %3 mm, el más fino de la tabla)	%1, %2 mm (wie %3 mm, die dünnste der Tabelle)	%1, %2 mm (comme %3 mm, le plus mince de la table)	%1，%2 mm（按表中最薄的 %3 mm）
+%1 mm/min	%1 mm/min	%1 mm/min	%1 mm/min	%1 mm/min
+power %1 %	potencia %1 %	Leistung %1 %	puissance %1 %	功率 %1 %
+%1 at %2 bar	%1 a %2 bar	%1 bei %2 bar	%1 à %2 bar	%1，%2 bar
+pierce %1 s	perforación %1 s	Einstechen %1 s	perçage %1 s	穿孔 %1 s
+kerf %1 mm	sangría %1 mm	Schnittspalt %1 mm	saignée %1 mm	割缝 %1 mm
+holes under %1 mm to drill	agujeros de menos de %1 mm a taladrar	Löcher unter %1 mm zum Bohren	trous de moins de %1 mm à percer	小于 %1 mm 的孔留待钻孔
+No cutting table: the machine's own settings.	Sin tabla de corte: los ajustes propios de la máquina.	Keine Schneidtabelle: die eigenen Einstellungen der Maschine.	Pas de table de coupe : les réglages propres de la machine.	无切割参数表：使用机床自身设置。
+The machine's cutting table is no longer there: its own settings are used.	La tabla de corte de la máquina ya no está: se usan sus ajustes propios.	Die Schneidtabelle der Maschine ist nicht mehr vorhanden: Ihre eigenen Einstellungen werden verwendet.	La table de coupe de la machine n'existe plus : ses réglages propres sont utilisés.	机床的切割参数表已不存在：使用其自身设置。
+Cutting tables	Tablas de corte	Schneidtabellen	Tables de coupe	切割参数表
+How fast, with what pierce time, kerf, power and gas the machine cuts each material at each thickness. A machine that follows a table takes its settings from it whenever the job's material or thickness changes; between two thicknesses they are worked out. The tables that come with Nestalis are rough figures: duplicate one and put in those of your machine's manual.	A qué velocidad, con qué tiempo de perforación, sangría, potencia y gas corta la máquina cada material en cada espesor. Una máquina que sigue una tabla toma de ella sus ajustes cada vez que cambian el material o el espesor del trabajo; entre dos espesores se calculan. Las tablas que trae Nestalis son cifras aproximadas: duplica una y pon las del manual de tu máquina.	Wie schnell, mit welcher Einstechzeit, welchem Schnittspalt, welcher Leistung und welchem Gas die Maschine jeden Werkstoff in jeder Dicke schneidet. Eine Maschine, die einer Tabelle folgt, übernimmt daraus ihre Einstellungen, sobald sich Werkstoff oder Dicke des Auftrags ändern; zwischen zwei Dicken werden sie berechnet. Die mitgelieferten Tabellen sind grobe Richtwerte: Duplizieren Sie eine und tragen Sie die Werte aus dem Handbuch Ihrer Maschine ein.	À quelle vitesse, avec quel temps de perçage, quelle saignée, quelle puissance et quel gaz la machine coupe chaque matériau à chaque épaisseur. Une machine qui suit une table en prend ses réglages chaque fois que le matériau ou l'épaisseur du travail changent ; entre deux épaisseurs, ils sont calculés. Les tables fournies avec Nestalis sont des valeurs approximatives : dupliquez-en une et mettez-y celles du manuel de votre machine.	机床以什么速度、穿孔时间、割缝、功率和气体切割每种材料的每种厚度。机床跟随一张参数表时，每当作业的材料或厚度改变，就会从表中取得设置；介于两种厚度之间时会自动计算。Nestalis 自带的表仅为粗略数值：请复制一张，填入你的机床手册中的数据。
+Import CSV…	Importar CSV…	CSV importieren…	Importer un CSV…	导入 CSV…
+A table from a spreadsheet: columns material, thickness, feed and, if wanted, pierce, kerf, leadIn, power, gas, pressure, drillBelow, note	Una tabla de una hoja de cálculo: columnas material, espesor, velocidad y, si se quiere, perforación, sangría, entrada, potencia, gas, presión, taladrar, nota	Eine Tabelle aus einer Tabellenkalkulation: Spalten Werkstoff, Dicke, Vorschub und, wenn gewünscht, Einstechen, Schnittspalt, Anschnitt, Leistung, Gas, Druck, Bohren, Notiz	Une table d'un tableur : colonnes matériau, épaisseur, vitesse et, si besoin, perçage, saignée, amorce, puissance, gaz, pression, percer, note	来自电子表格的表：列为材料、厚度、速度，以及可选的穿孔、割缝、引入、功率、气体、压力、钻孔、备注
+Machine:	Máquina:	Maschine:	Machine :	机床：
+The tables that come with Nestalis cannot be changed: duplicate it to adapt it to your machine.	Las tablas que trae Nestalis no se pueden cambiar: duplícala para adaptarla a tu máquina.	Die mitgelieferten Tabellen können nicht geändert werden: Duplizieren Sie sie, um sie an Ihre Maschine anzupassen.	Les tables fournies avec Nestalis ne peuvent pas être modifiées : dupliquez-la pour l'adapter à votre machine.	Nestalis 自带的表不能修改：请复制后再按你的机床调整。
+Thickness (mm)	Espesor (mm)	Dicke (mm)	Épaisseur (mm)	厚度 (mm)
+Speed (mm/min)	Velocidad (mm/min)	Vorschub (mm/min)	Vitesse (mm/min)	速度 (mm/min)
+Pierce (s)	Perforación (s)	Einstechen (s)	Perçage (s)	穿孔 (s)
+Kerf (mm)	Sangría (mm)	Schnittspalt (mm)	Saignée (mm)	割缝 (mm)
+Lead-in (mm)	Entrada (mm)	Anschnitt (mm)	Amorce (mm)	引入 (mm)
+Power (%)	Potencia (%)	Leistung (%)	Puissance (%)	功率 (%)
+Gas	Gas	Gas	Gaz	气体
+Pressure (bar)	Presión (bar)	Druck (bar)	Pression (bar)	压力 (bar)
+Drill holes under (mm)	Taladrar agujeros de menos de (mm)	Löcher bohren unter (mm)	Percer les trous de moins de (mm)	钻孔：小于 (mm) 的孔
+Add a row	Añadir una fila	Zeile hinzufügen	Ajouter une ligne	添加一行
+Remove the row	Quitar la fila	Zeile entfernen	Supprimer la ligne	删除该行
+Try with:	Probar con:	Ausprobieren mit:	Essayer avec :	试算：
+Use for this machine	Usar en esta máquina	Für diese Maschine verwenden	Utiliser pour cette machine	用于此机床
+The machine takes its speed, pierce, kerf, lead-in, power and gas from this table, for the job's material and thickness	La máquina toma de esta tabla su velocidad, perforación, sangría, entrada, potencia y gas, según el material y el espesor del trabajo	Die Maschine übernimmt Vorschub, Einstechen, Schnittspalt, Anschnitt, Leistung und Gas aus dieser Tabelle, passend zu Werkstoff und Dicke des Auftrags	La machine prend dans cette table sa vitesse, son perçage, sa saignée, son amorce, sa puissance et son gaz, selon le matériau et l'épaisseur du travail	机床按作业的材料和厚度，从此表取得速度、穿孔、割缝、引入、功率和气体
+Machine without a table	Máquina sin tabla	Maschine ohne Tabelle	Machine sans table	机床不使用参数表
+The machine keeps the settings typed in its window, whatever the material	La máquina mantiene los ajustes escritos en su ventana, sea cual sea el material	Die Maschine behält die in ihrem Fenster eingegebenen Einstellungen, egal welcher Werkstoff	La machine garde les réglages saisis dans sa fenêtre, quel que soit le matériau	无论何种材料，机床都保持其窗口中输入的设置
+My table	Mi tabla	Meine Tabelle	Ma table	我的参数表
+Delete the table «%1»?	¿Borrar la tabla «%1»?	Tabelle «%1» löschen?	Supprimer la table «%1» ?	删除参数表“%1”？
+A cutting table	Una tabla de corte	Eine Schneidtabelle	Une table de coupe	切割参数表
+Tables (*.csv *.txt);;All files (*)	Tablas (*.csv *.txt);;Todos los archivos (*)	Tabellen (*.csv *.txt);;Alle Dateien (*)	Tables (*.csv *.txt);;Tous les fichiers (*)	参数表 (*.csv *.txt);;所有文件 (*)
+Export the table	Exportar la tabla	Tabelle exportieren	Exporter la table	导出参数表
+Tables (*.csv)	Tablas (*.csv)	Tabellen (*.csv)	Tables (*.csv)	参数表 (*.csv)
+built in	incluida	mitgeliefert	fournie	内置
+in use	en uso	in Gebrauch	utilisée	使用中
+Row %1, «%2»: «%3» is not a valid number.	Fila %1, «%2»: «%3» no es un número válido.	Zeile %1, «%2»: «%3» ist keine gültige Zahl.	Ligne %1, «%2» : «%3» n'est pas un nombre valide.	第 %1 行“%2”：“%3”不是有效数字。
+%1 (mine)	%1 (mía)	%1 (meine)	%1 (la mienne)	%1（我的）
+%1 is not a cutting table: %2	%1 no es una tabla de corte: %2	%1 ist keine Schneidtabelle: %2	%1 n'est pas une table de coupe : %2	%1 不是切割参数表：%2
+The machine follows this table	La máquina sigue esta tabla	Die Maschine folgt dieser Tabelle	La machine suit cette table	机床正在使用此表
+Tables…	Tablas…	Tabellen…	Tables…	参数表…
+See, adapt or bring in cutting tables	Ver, adaptar o traer tablas de corte	Schneidtabellen ansehen, anpassen oder einlesen	Voir, adapter ou importer des tables de coupe	查看、调整或导入切割参数表
+Cutting table	Tabla de corte	Schneidtabelle	Table de coupe	切割参数表
+With a table, the speed, pierce, kerf, lead-in, power and gas follow the job’s material and thickness	Con una tabla, la velocidad, perforación, sangría, entrada, potencia y gas siguen el material y el espesor del trabajo	Mit einer Tabelle folgen Vorschub, Einstechen, Schnittspalt, Anschnitt, Leistung und Gas dem Werkstoff und der Dicke des Auftrags	Avec une table, la vitesse, le perçage, la saignée, l'amorce, la puissance et le gaz suivent le matériau et l'épaisseur du travail	使用参数表时，速度、穿孔、割缝、引入、功率和气体随作业的材料和厚度变化
+None: the values below, whatever the material	Ninguna: los valores de abajo, sea cual sea el material	Keine: die Werte unten, egal welcher Werkstoff	Aucune : les valeurs ci-dessous, quel que soit le matériau	无：无论何种材料，都使用下方数值
+From the cutting table, for the job’s material and thickness	De la tabla de corte, según el material y el espesor del trabajo	Aus der Schneidtabelle, passend zu Werkstoff und Dicke des Auftrags	De la table de coupe, selon le matériau et l'épaisseur du travail	来自切割参数表，按作业的材料和厚度
+The speed, pierce, kerf and lead-in typed below are used for every material.	La velocidad, perforación, sangría y entrada escritas abajo se usan para cualquier material.	Die unten eingegebenen Werte für Vorschub, Einstechen, Schnittspalt und Anschnitt gelten für jeden Werkstoff.	La vitesse, le perçage, la saignée et l'amorce saisis ci-dessous valent pour tout matériau.	下方输入的速度、穿孔、割缝和引入适用于所有材料。
+Until it has a row for them, the values below are used.	Mientras no tenga una fila para ellos, se usan los valores de abajo.	Solange sie keine Zeile dafür hat, gelten die Werte unten.	Tant qu'elle n'a pas de ligne pour eux, les valeurs ci-dessous sont utilisées.	在表中有对应行之前，使用下方数值。
+The material of the sheet: the quote, the documents and the machine's cutting table follow it	El material de la chapa: el presupuesto, los documentos y la tabla de corte de la máquina lo siguen	Der Werkstoff des Blechs: Angebot, Dokumente und die Schneidtabelle der Maschine richten sich danach	Le matériau de la tôle : le devis, les documents et la table de coupe de la machine le suivent	板材的材料：报价、文档和机床的切割参数表都随之变化
+Thickness of the sheet	Espesor de la chapa	Dicke des Blechs	Épaisseur de la tôle	板材厚度
+Cutting tables…	Tablas de corte…	Schneidtabellen…	Tables de coupe…	切割参数表…
+Speed, pierce, kerf, power and gas for each material and thickness: the machine follows its table	Velocidad, perforación, sangría, potencia y gas para cada material y espesor: la máquina sigue su tabla	Vorschub, Einstechen, Schnittspalt, Leistung und Gas für jeden Werkstoff und jede Dicke: Die Maschine folgt ihrer Tabelle	Vitesse, perçage, saignée, puissance et gaz pour chaque matériau et épaisseur : la machine suit sa table	每种材料和厚度的速度、穿孔、割缝、功率和气体：机床跟随其参数表
+Cutting table: none.	Tabla de corte: ninguna.	Schneidtabelle: keine.	Table de coupe : aucune.	切割参数表：无。
+Choose one…	Elegir una…	Eine wählen…	En choisir une…	选择…
+With a cutting table, the machine's speed, pierce, kerf, lead-in, power and gas follow the material and thickness	Con una tabla de corte, la velocidad, perforación, sangría, entrada, potencia y gas de la máquina siguen el material y el espesor	Mit einer Schneidtabelle folgen Vorschub, Einstechen, Schnittspalt, Anschnitt, Leistung und Gas der Maschine dem Werkstoff und der Dicke	Avec une table de coupe, la vitesse, le perçage, la saignée, l'amorce, la puissance et le gaz de la machine suivent le matériau et l'épaisseur	使用切割参数表时，机床的速度、穿孔、割缝、引入、功率和气体随材料和厚度变化
+The machine keeps its own settings, whatever the material	La máquina mantiene sus ajustes propios, sea cual sea el material	Die Maschine behält ihre eigenen Einstellungen, egal welcher Werkstoff	La machine garde ses réglages propres, quel que soit le matériau	无论何种材料，机床都保持自身设置
+The machine follows the cutting table %1	La máquina sigue la tabla de corte %1	Die Maschine folgt der Schneidtabelle %1	La machine suit la table de coupe %1	机床正在使用切割参数表 %1
+Fibre laser 3 kW	Láser de fibra 3 kW	Faserlaser 3 kW	Laser fibre 3 kW	3 kW 光纤激光
+CO2 laser 100 W (wood and plastic)	Láser CO2 100 W (madera y plástico)	CO2-Laser 100 W (Holz und Kunststoff)	Laser CO2 100 W (bois et plastique)	100 W CO2 激光（木材和塑料）
+Air plasma 65 A	Plasma de aire 65 A	Luftplasma 65 A	Plasma à air 65 A	65 A 空气等离子
+Abrasive waterjet	Chorro de agua con abrasivo	Abrasiv-Wasserstrahl	Jet d'eau abrasif	磨料水刀
+Cutting power: %1 %	Potencia de corte: %1 %	Schneidleistung: %1 %	Puissance de coupe : %1 %	切割功率：%1 %
+Cutting gas: %1 at %2 bar	Gas de corte: %1 a %2 bar	Schneidgas: %1 bei %2 bar	Gaz de coupe : %1 à %2 bar	切割气体：%1，%2 bar
+Cutting gas: %1	Gas de corte: %1	Schneidgas: %1	Gaz de coupe : %1	切割气体：%1
+Power	Potencia	Leistung	Puissance	功率
+nothing for this material and thickness	nada para este material y espesor	nichts für diesen Werkstoff und diese Dicke	rien pour ce matériau et cette épaisseur	没有适用于此材料和厚度的数据

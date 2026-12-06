@@ -19,6 +19,7 @@
 #include <QProcess>
 #include "Stock.hpp"
 #include "QuoteDialog.hpp"
+#include "CutTables.hpp"
 #include "Ribbon.hpp"
 #include "WorkSheet.hpp"
 #include "CommandPalette.hpp"
@@ -413,6 +414,8 @@ MainWindow::MainWindow (QWidget *parent)
    view_->setMachineKind (static_cast<int> (machine_.kind));
    ribbon_ = buildRibbon ();
    centralLayout->insertWidget (0, ribbon_);
+   showMaterial ();
+   applyCutTable ();
    // The brand at the left of the menu bar, and the search of functions at its right.
    {
       auto *brand = new QWidget;
@@ -1293,6 +1296,31 @@ QWidget *MainWindow::buildSettingsPanel ()
    sheetGrid->addWidget (margin_, 2, 1);
    sheetGrid->addWidget (rowLabel (T ("Gap")), 2, 2);
    sheetGrid->addWidget (spacing_, 2, 3);
+   // What the sheet is made of: the quote, the documents and the cutting table follow it.
+   material_ = new QComboBox;
+   material_->setObjectName (QStringLiteral ("sheetMaterial"));
+   material_->setEditable (true);
+   material_->setInsertPolicy (QComboBox::NoInsert);
+   material_->setToolTip (T ("The material of the sheet: the quote, the documents and the machine's cutting table follow it"));
+   for (const Material &m : Quoting::materials ()) {
+      material_->addItem (I18n::text (m.name.toUtf8 ().constData ()));
+   }
+   thickness_ = mmSpin (0.1, 300, 2.0, 2);
+   thickness_->setObjectName (QStringLiteral ("sheetThickness"));
+   thickness_->setToolTip (T ("Thickness of the sheet"));
+   sheetGrid->addWidget (rowLabel (T ("Material")), 3, 0);
+   sheetGrid->addWidget (material_, 3, 1, 1, 2);
+   sheetGrid->addWidget (thickness_, 3, 3);
+   cutTableInfo_ = new QLabel;
+   cutTableInfo_->setObjectName (QStringLiteral ("cutTableInfo"));
+   cutTableInfo_->setWordWrap (true);
+   cutTableInfo_->setTextFormat (Qt::RichText);
+   cutTableInfo_->setCursor (Qt::PointingHandCursor);
+   connect (cutTableInfo_, &QLabel::linkActivated, this, [this] { showCutTables (); });
+   sheetGrid->addWidget (cutTableInfo_, 4, 0, 1, 4);
+   connect (material_->lineEdit (), &QLineEdit::editingFinished, this, &MainWindow::onMaterialChanged);
+   connect (material_, QOverload<int>::of (&QComboBox::activated), this, [this] { onMaterialChanged (); });
+   connect (thickness_, &QDoubleSpinBox::editingFinished, this, &MainWindow::onMaterialChanged);
    sheetLayout->addLayout (sheetGrid);
    v->addWidget (sheetCard);
 
@@ -1929,6 +1957,10 @@ void MainWindow::buildMenus ()
    simAction_ = viewMenu->addAction (T ("&Simulate the cut"), this, [this] { simBar_->isVisible () ? stopSimulation () : startSimulation (); });
    simAction_->setShortcut (QKeySequence (Qt::Key_F6));
    machineAction_ = viewMenu->addAction (T ("Cutting machine…"), this, &MainWindow::onMachineSettings);
+   cutTablesAction_ = viewMenu->addAction (T ("Cutting tables…"), this, &MainWindow::showCutTables);
+   cutTablesAction_->setIconText (T ("Cutting tables"));
+   cutTablesAction_->setIcon (Theme::icon (QStringLiteral ("table")));
+   cutTablesAction_->setToolTip (T ("Speed, pierce, kerf, power and gas for each material and thickness: the machine follows its table"));
    pressAction_ = viewMenu->addAction (T ("Press brake…"), this, [this] {
       PressBrakeDialog dialog (Quoting::loadSettings ().material.thickness, this);
       if (dialog.exec () == QDialog::Accepted) {
@@ -2108,6 +2140,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->beginTab (T ("Cut"), T ("The machine, its program and how it cuts"));
    r->beginGroup (T ("Machine"));
    r->addLarge (machineAction_);
+   r->addLarge (cutTablesAction_);
    r->addLarge (postAction_);
    r->addSmall ({compareAction_});
    r->beginGroup (T ("Program"));
@@ -4326,6 +4359,10 @@ std::vector<MachineResult> MainWindow::compareMachines () const
       r.current = m.name == machine_.name;
       if (r.current) {
          r.machine = machine_; // with the user's own values
+      } else {
+         // A machine of the workshop that follows a cutting table: its values for this material.
+         const QuoteSettings quote = Quoting::loadSettings ();
+         CutTables::applyTo (r.machine, quote.material.name, quote.material.thickness);
       }
       CutParams p = r.machine.params;
       // Same job: the user's micro-joints, engraving, order and common lines.
@@ -4453,6 +4490,108 @@ void MainWindow::setRemnantCut (bool on)
    updateWindowTitle ();
 }
 
+void MainWindow::showMaterial ()
+{
+   if (!material_) {
+      return;
+   }
+   const QuoteSettings quote = Quoting::loadSettings ();
+   const QSignalBlocker a (material_), b (thickness_);
+   material_->setCurrentText (quote.material.name);
+   thickness_->setValue (quote.material.thickness);
+}
+
+void MainWindow::onMaterialChanged ()
+{
+   QuoteSettings quote = Quoting::loadSettings ();
+   const QString name = material_->currentText ().trimmed ();
+   const double thickness = thickness_->value ();
+   if (name.isEmpty () || (name == quote.material.name && std::fabs (thickness - quote.material.thickness) < 1e-9)) {
+      applyCutTable ();
+      return;
+   }
+   if (name != quote.material.name) {
+      // One of the usual ones: its density and price too.
+      for (const Material &m : Quoting::materials ()) {
+         if (I18n::text (m.name.toUtf8 ().constData ()) == name) {
+            quote.material.density = m.density;
+            quote.material.pricePerKg = m.pricePerKg;
+         }
+      }
+      quote.material.name = name;
+   }
+   quote.material.thickness = thickness;
+   Quoting::saveSettings (quote);
+   applyCutTable ();
+   updatePartFlags (); // the thickness is part of the check
+   updateWindowTitle ();
+}
+
+void MainWindow::applyCutTable ()
+{
+   const QuoteSettings quote = Quoting::loadSettings ();
+   MachineProfile m = machine_;
+   QString status;
+   const bool applied = CutTables::applyTo (m, quote.material.name, quote.material.thickness, &status);
+   if (cutTableInfo_) {
+      if (machine_.cutTable.isEmpty ()) {
+         cutTableInfo_->setText (QStringLiteral ("<span style='color:gray'>%1</span> <a href='#'>%2</a>")
+                                       .arg (T ("Cutting table: none.").toHtmlEscaped (), T ("Choose one…").toHtmlEscaped ()));
+         cutTableInfo_->setToolTip (T ("With a cutting table, the machine's speed, pierce, kerf, lead-in, power and gas follow the material and thickness"));
+      } else {
+         // One short line (the card is tight on a laptop); all of it in the tooltip.
+         QString brief;
+         if (applied) {
+            const nestalis::CutParams &p = m.params;
+            QStringList bits {T ("%1 mm/min").arg (QLocale ().toString (std::round (p.feed), 'f', 0))};
+            if (!p.gas.empty ()) {
+               const QString gas = p.gas == "Air" ? T ("Air") : QString::fromStdString (p.gas);
+               bits << (p.gasPressure > 0 ? T ("%1 at %2 bar").arg (gas, QLocale ().toString (p.gasPressure, 'g', 3)) : gas);
+            }
+            if (p.power < 100) {
+               bits << T ("power %1 %").arg (p.power);
+            }
+            brief = bits.join (QStringLiteral (", "));
+         } else {
+            brief = T ("nothing for this material and thickness");
+         }
+         cutTableInfo_->setText (QStringLiteral ("<a href='#'>%1</a>: <span style='color:%3'>%2</span>")
+                                       .arg (T ("Cutting table").toHtmlEscaped (), brief.toHtmlEscaped (),
+                                             applied ? QStringLiteral ("gray") : QStringLiteral ("#d9822b")));
+         cutTableInfo_->setToolTip (status);
+      }
+   }
+   if (!applied) {
+      return;
+   }
+   const nestalis::CutParams &a = m.params, &b = machine_.params;
+   if (a.feed == b.feed && a.pierceSeconds == b.pierceSeconds && a.kerf == b.kerf && a.leadIn == b.leadIn && a.power == b.power && a.gas == b.gas
+       && a.gasPressure == b.gasPressure && a.markHolesBelow == b.markHolesBelow) {
+      return;
+   }
+   machine_ = m;
+   MachineDialog::save (machine_);
+   updateCutPanel ();
+   updatePartFlags (); // the kerf is part of the check
+}
+
+void MainWindow::showCutTables ()
+{
+   const QuoteSettings quote = Quoting::loadSettings ();
+   CutTableDialog dialog (machine_.cutTable, quote.material.name, quote.material.thickness, this);
+   dialog.exec ();
+   if (dialog.choseTable ()) {
+      MachineProfile m = machine_;
+      m.cutTable = dialog.chosen ();
+      setMachine (m);
+      statusBar ()->showMessage (m.cutTable.isEmpty () ? T ("The machine keeps its own settings, whatever the material")
+                                                       : T ("The machine follows the cutting table %1").arg (CutTables::find (m.cutTable) ? CutTables::name (*CutTables::find (m.cutTable)) : m.cutTable),
+                                 6000);
+   } else {
+      applyCutTable (); // a table of one's own may have changed
+   }
+}
+
 void MainWindow::setMachine (const MachineProfile &machine)
 {
    machine_ = machine;
@@ -4461,6 +4600,7 @@ void MainWindow::setMachine (const MachineProfile &machine)
    updateCutPanel ();
    updateWindowTitle ();
    updatePartFlags (); // the kerf is part of the check
+   applyCutTable ();
 }
 
 void MainWindow::onMachineSettings ()
@@ -5290,6 +5430,8 @@ void MainWindow::useStockItem (const StockItem &item)
       quote.material.thickness = item.thickness;
       Quoting::saveSettings (quote);
       updatePartFlags ();
+      showMaterial ();
+      applyCutTable ();
    }
    statusBar ()->showMessage (T ("Job sheet: %1 %2 (%3, %4 mm)")
                                     .arg (item.remnant ? T ("remnant of") : T ("sheet of"), item.sizeText (), item.material)
@@ -6844,6 +6986,8 @@ void MainWindow::onQuote ()
    QuoteDialog dialog (layout_, cutPlans_, cutItems_, machine_, effectiveCutParams (), this);
    dialog.exec ();
    updatePartFlags (); // the material (its thickness) may have changed
+   showMaterial ();
+   applyCutTable ();
 }
 
 bool MainWindow::exportQuotePdf (const QString &path)

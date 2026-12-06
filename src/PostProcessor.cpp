@@ -208,7 +208,13 @@ std::string PostProcessor::write (const std::vector<CutSheetPlan> &sheets, const
       return s;
    };
    auto machine = [&] (const CutPoint &p) { return CutPoint {p.x, flipY ? sheetHeight - p.y : p.y}; };
-   const int full = powerScale;
+   // The cutting power: full, or what the cutting table says for this material (CutParams::power).
+   const int cutPower = std::clamp (params.power, 1, 100);
+   const int full = static_cast<int> (std::lround (cutPower / 100.0 * powerScale));
+   std::string backToCutting = afterMarks;
+   if (cutPower != 100) {
+      replaceAll (backToCutting, "100 %", std::to_string (cutPower) + " %");
+   }
    const int markPower = static_cast<int> (std::lround (std::clamp (params.markPower, 0, 100) / 100.0 * powerScale));
 
    if (dialect == Dialect::Dxf) {
@@ -391,7 +397,7 @@ std::string PostProcessor::write (const std::vector<CutSheetPlan> &sheets, const
             line (essiFill (markOff.empty () ? beamOff : markOff));
          }
          if (!plan.marks.empty ()) {
-            line (essiFill (afterMarks));
+            line (essiFill (backToCutting));
          }
          for (const CutContour &c : plan.contours) {
             if (c.path.empty ()) {
@@ -744,6 +750,12 @@ std::string PostProcessor::write (const std::vector<CutSheetPlan> &sheets, const
    if (params.tabs > 0) {
       note (say ("Micro-joints: %1 per part of %2 mm", {std::to_string (params.tabs), num (params.tabWidth)}));
    }
+   if (cutPower != 100) {
+      note (say ("Cutting power: %1 %", {std::to_string (cutPower)}));
+   }
+   if (!params.gas.empty ()) {
+      note (params.gasPressure > 0 ? say ("Cutting gas: %1 at %2 bar", {params.gas, num (params.gasPressure)}) : say ("Cutting gas: %1", {params.gas}));
+   }
    for (const std::string &s : setup) {
       code (fill (setupLine (s)));
    }
@@ -801,8 +813,8 @@ std::string PostProcessor::write (const std::vector<CutSheetPlan> &sheets, const
             }
             up (std::string (), true);
          }
-         if (!useZ && !afterMarks.empty ()) {
-            code (fill (afterMarks));
+         if (!useZ && !backToCutting.empty ()) {
+            code (fill (backToCutting));
          }
       }
       for (const CutContour &c : plan.contours) {

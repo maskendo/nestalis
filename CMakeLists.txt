@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Nestalis VERSION 0.4.0 LANGUAGES CXX)
+project(Nestalis VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -96,6 +96,7 @@ set(NESTALIS_PUBLIC_HEADERS
   include/nestalis/PostProcessor.hpp
   include/nestalis/PostLearner.hpp
   include/nestalis/ManualAssistant.hpp
+  include/nestalis/CutTable.hpp
   include/nestalis/ProgramReader.hpp
   include/nestalis/Outline.hpp
   include/nestalis/io/DxfEntity.hpp
@@ -129,6 +130,7 @@ set(NESTALIS_SOURCES
   src/PostProcessor.cpp
   src/PostLearner.cpp
   src/ManualAssistant.cpp
+  src/CutTable.cpp
   src/ProgramReader.cpp
   src/Outline.cpp
   src/ToolpathOrder.cpp

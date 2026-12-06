@@ -290,6 +290,11 @@ public:
    const std::vector<nestalis::CutSheetPlan> &cutPlan () const { return cutPlans_; }
    const MachineProfile &machine () const { return machine_; }
    void setMachine (const MachineProfile &machine);
+   /// The job's material and thickness in the sheet card, as the settings have them.
+   void showMaterial ();
+   /// The machine's cutting table, for the job's material and thickness, on the machine.
+   void applyCutTable ();
+   void showCutTables ();
 
    /// Shows or hides the cutting path on the sheets.
    void setCutPathVisible (bool on);
@@ -400,6 +405,7 @@ private:
    // ---- cutting
    void updateCutPanel ();
    void onMachineSettings ();
+   void onMaterialChanged ();
    void onExportGcode ();
    void onSimulationTick ();
    void updateSimulationBar ();
@@ -504,6 +510,10 @@ private:
    // ---- settings panel
    QWidget *sheetCard_ {nullptr};
    QComboBox *sheetFormat_ {nullptr};
+   QComboBox *material_ {nullptr};
+   QDoubleSpinBox *thickness_ {nullptr};
+   QLabel *cutTableInfo_ {nullptr};
+   QAction *cutTablesAction_ {nullptr};
    QDoubleSpinBox *sheetWidth_ {nullptr};
    QDoubleSpinBox *sheetHeight_ {nullptr};
    QDoubleSpinBox *spacing_ {nullptr};

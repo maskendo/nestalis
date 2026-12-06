@@ -408,6 +408,12 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       // A label: the part names on the sheet.
       poly ({{4, 5}, {13, 5}, {20, 12}, {13, 19}, {4, 19}, {4, 5}});
       dot (8.5, 12, 1.5);
+   } else if (name == QLatin1String ("table")) {
+      // A grid: the cutting tables.
+      poly ({{4, 5}, {20, 5}, {20, 19}, {4, 19}, {4, 5}});
+      line (4, 9.5, 20, 9.5);
+      line (4, 14, 20, 14);
+      line (10, 5, 10, 19);
    } else if (name == QLatin1String ("doc")) {
       // A page with lines: the quote.
       poly ({{6, 3.5}, {14, 3.5}, {18.5, 8}, {18.5, 20.5}, {6, 20.5}, {6, 3.5}});

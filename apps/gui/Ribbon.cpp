@@ -62,7 +62,7 @@ void Ribbon::beginTab (const QString &caption, const QString &tip)
    auto *page = new QWidget;
    page->setObjectName (QStringLiteral ("ribbonPage"));
    row_ = new QHBoxLayout (page);
-   row_->setContentsMargins (10, 6, 10, 4);
+   row_->setContentsMargins (10, 3, 10, 3);
    row_->setSpacing (0);
    row_->addStretch (1); // the groups packed at the left; they go before it
    const int index = tabs_->addTab (page, caption);

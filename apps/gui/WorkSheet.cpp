@@ -186,7 +186,7 @@ bool writePdf (const QString &path, const Input &in)
    if (facts.size () % 2 == 1) {
       facts.push_back ({QString (), QString ()});
    }
-   const std::vector<std::pair<QString, QString>> machineFacts = {
+   std::vector<std::pair<QString, QString>> machineFacts = {
       {T ("Machine"), in.machine.name},
       {T ("Type"), MachineDialog::kindName (in.machine.kind)},
       {T ("Material"), in.material.isEmpty () ? T ("—") : in.material},
@@ -200,6 +200,14 @@ bool writePdf (const QString &path, const Input &in)
                                         : T ("no")},
       {T ("Program"), programText.isEmpty () ? T ("G-code exported from Nestalis (an M0 stop between sheets)") : programText},
    };
+   // What the cutting table gives besides: the gas and its pressure, a power under full.
+   if (!cp.gas.empty ()) {
+      const QString gas = cp.gas == "Air" ? T ("Air") : QString::fromStdString (cp.gas);
+      machineFacts.insert (machineFacts.begin () + 6, {T ("Gas"), cp.gasPressure > 0 ? T ("%1 at %2 bar").arg (gas, num (cp.gasPressure, 1)) : gas});
+   }
+   if (cp.power < 100) {
+      machineFacts.insert (machineFacts.begin () + 6, {T ("Power"), T ("%1 %").arg (cp.power)});
+   }
    facts.insert (facts.end (), machineFacts.begin (), machineFacts.end ());
    {
       bool marks = false;

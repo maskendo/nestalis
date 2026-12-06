@@ -33,6 +33,7 @@ add_executable(nestalis_tests
   test_post_formats.cpp
   test_post_learner.cpp
   test_manual_assistant.cpp
+  test_cut_table.cpp
 )
 
 # Example files of the program, read by the robustness tests

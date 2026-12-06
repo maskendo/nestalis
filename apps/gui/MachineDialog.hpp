@@ -28,6 +28,9 @@ struct MachineProfile {
    QString names {QStringLiteral ("{job}")}; ///< file name: {job} {wo} {customer} {material} {thickness} {machine} {date} (or their names in other languages)
    bool shortNames {false}; ///< 8 characters, capitals and digits (older controls)
    bool sheetPdf {false}; ///< the work sheet (PDF) goes along with the programs
+   /// The cutting table it follows (CutTables): speed, pierce, kerf, lead-in, power and gas come
+   /// from it for the job's material and thickness. Empty: its own settings, whatever the material.
+   QString cutTable;
 };
 
 /**
@@ -72,10 +75,15 @@ private:
    void onEdited ();
    void fillMachines (); ///< the workshop's machines, then the typical ones
    void updateNamePreview ();
+   void fillTables ();
+   /// With a cutting table, its values for the job's material in the fields it sets, which can then not be typed.
+   void followTable ();
 
    QComboBox *preset_ {nullptr};
    QComboBox *kind_ {nullptr};
    QComboBox *post_ {nullptr};
+   QComboBox *cutTable_ {nullptr};
+   QLabel *tableInfo_ {nullptr};
    QDoubleSpinBox *feed_ {nullptr};
    QDoubleSpinBox *rapid_ {nullptr};
    QDoubleSpinBox *pierce_ {nullptr};

@@ -2,6 +2,18 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.5.0
+
+Cutting tables: the machine's settings follow the sheet's material and thickness.
+
+### New
+
+- **Cutting tables** (Cut › *Cutting tables…*, also on the Cut tab): how fast, with what pierce time, kerf, lead-in, power and gas a machine cuts each material at each thickness. A machine that follows a table takes its settings from it whenever the sheet's material or thickness changes — those of that thickness, or worked out between the two nearest (speed on a logarithmic scale); thinner than the table, its thinnest row; thicker, nothing, and the card says so. Five typical tables to start from (fibre laser 3 kW, CO₂ laser 100 W, air plasma 65 A, oxy-fuel, abrasive waterjet); duplicate one and put in your machine's figures, or import and export **CSV** (semicolons or commas, decimal commas, column names in the five languages). Engine: `nestalis::CutTable`.
+- **Material and thickness in the sheet card**, with what the cutting table gives for them under it. The quote, documents, program names and the cutting table follow them (before, the material was only set in the quote or from the stock).
+- The machine window chooses the **table the machine follows**; the values it sets are shown and cannot be typed there. Workshop machines keep their table, also in projects.
+- **Cutting power and gas**: the power of the table goes in the S word of the controls that take one (CO₂ lasers on wood); the gas and its pressure in the program's comments and on the shop sheet. Without a table, programs are written exactly as before.
+- **Compare machines** works each workshop machine out with its own table for the job's material.
+
 ## 0.4.0
 
 Read a machine's manual, with a local AI if you want, and get its postprocessor.

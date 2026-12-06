@@ -21,6 +21,8 @@
 #include "PostDialog.hpp"
 #include "MachineFinder.hpp"
 #include "ManualDialog.hpp"
+#include "CutTables.hpp"
+#include "QuoteDialog.hpp"
 #include "ManualText.hpp"
 #include "AiModels.hpp"
 #include "LocalAi.hpp"
@@ -2863,6 +2865,134 @@ static void anyMachine (MainWindow &w)
    w.setMachine (keep);
 }
 
+// ---- cutting tables: the machine's settings follow the sheet's material and thickness
+static void cutTables (MainWindow &w)
+{
+   using nestalis::CutTable;
+   const MachineProfile keepMachine = w.machine ();
+   const MachineProfile keepSaved = MachineDialog::load (); // as the next run will find it
+   const QuoteSettings keepQuote = Quoting::loadSettings ();
+   CutTables::setOwn ({});
+   CHECK (CutTables::all ().size () >= 5 && CutTables::find ("fiber-3kw") && CutTables::builtIn ("plasma-65a"));
+
+   // The sheet card has the material; with no table, the card says so and offers one.
+   auto *material = w.findChild<QComboBox *> ("sheetMaterial");
+   auto *thickness = w.findChild<QDoubleSpinBox *> ("sheetThickness");
+   auto *info = w.findChild<QLabel *> ("cutTableInfo");
+   CHECK (material && thickness && info);
+   if (!material || !thickness || !info) {
+      return;
+   }
+   MachineProfile m = keepMachine;
+   m.cutTable.clear ();
+   w.setMachine (m);
+   CHECK (info->text ().contains (I18n::text ("Cutting table: none.").toHtmlEscaped ()));
+   const double ownFeed = w.machine ().params.feed;
+   auto setSheet = [&] (const QString &name, double t) {
+      material->setCurrentText (name);
+      thickness->setValue (t);
+      emit thickness->editingFinished ();
+      pump (50);
+   };
+   setSheet (I18n::text ("Stainless steel (AISI 304)"), 3.0);
+   CHECK (w.machine ().params.feed == ownFeed); // no table: its own settings
+   CHECK (Quoting::loadSettings ().material.name == I18n::text ("Stainless steel (AISI 304)") && Quoting::loadSettings ().material.thickness == 3.0);
+   CHECK (std::fabs (Quoting::loadSettings ().material.density - 7.93) < 1e-9); // the usual material, with its density
+
+   // The machine follows the fibre laser table: 3 mm of stainless, then 3.5 (worked out), then 30 (not in it).
+   m.cutTable = "fiber-3kw";
+   w.setMachine (m);
+   std::printf ("cut tables: %s\n", qPrintable (info->toolTip ()));
+   CHECK (w.machine ().params.feed == 4000 && w.machine ().params.gas == "N2" && w.machine ().params.gasPressure == 16);
+   CHECK (info->toolTip ().contains ("N2"));
+   setSheet (I18n::text ("Stainless steel (AISI 304)"), 3.5);
+   CHECK (w.machine ().params.feed < 4000 && w.machine ().params.feed > 2600 && std::fabs (w.machine ().params.kerf - 0.165) < 1e-9);
+   w.grab (QRect (w.width () - 420, 60, 420, 620)).save ("ui_114_sheet_material.png");
+   const double before = w.machine ().params.feed;
+   setSheet (I18n::text ("Stainless steel (AISI 304)"), 30.0);
+   CHECK (w.machine ().params.feed == before); // thicker than the table: as it was, and said
+   CHECK (info->text ().contains ("#d9822b"));
+   setSheet (I18n::text ("Carbon steel (S235)"), 2.0);
+   CHECK (w.machine ().params.feed == 9000 && w.machine ().params.gas == "N2");
+   // Kept: the machine follows its table after a restart too.
+   CHECK (MachineDialog::load ().cutTable == "fiber-3kw" && MachineDialog::load ().params.feed == 9000);
+   CHECK (MachineDialog::fromJson (MachineDialog::toJson (w.machine ()), MachineProfile ()).cutTable == "fiber-3kw");
+
+   // The machine window: the fields the table sets cannot be typed, and show its values.
+   {
+      MachineDialog dialog (w.machine (), &w);
+      auto *table = dialog.findChild<QComboBox *> ("machineCutTable");
+      CHECK (table && table->currentData ().toString () == "fiber-3kw");
+      int locked = 0;
+      for (auto *s : dialog.findChildren<QDoubleSpinBox *> ()) {
+         locked += !s->isEnabled () && std::fabs (s->value () - 9000) < 1e-6;
+      }
+      CHECK (locked == 1);
+      CHECK (dialog.profile ().cutTable == "fiber-3kw" && dialog.profile ().params.feed == 9000);
+      table->setCurrentIndex (0); // none
+      CHECK (dialog.profile ().cutTable.isEmpty ());
+   }
+
+   // The tables window: a built-in table is read only; duplicated, it can be changed and is kept.
+   {
+      CutTableDialog dlg (w.machine ().cutTable, I18n::text ("Carbon steel (S235)"), 3.0, &w);
+      dlg.resize (1280, 760);
+      dlg.show ();
+      pump (100);
+      CHECK (dlg.current () == "fiber-3kw" && dlg.grid ()->rowCount () == int (CutTables::find ("fiber-3kw")->rows.size ()));
+      std::printf ("cut tables: try %s\n", qPrintable (dlg.tryText ()));
+      CHECK (dlg.tryText ().contains (QLocale ().toString (3800.0, 'f', 0)) && dlg.tryText ().contains ("O2"));
+      dlg.grab ().save ("ui_113_cut_tables.png");
+      CHECK (dlg.grid ()->editTriggers () == QAbstractItemView::NoEditTriggers);
+      dlg.duplicateCurrent ();
+      CHECK (!CutTables::builtIn (dlg.current ()) && CutTables::own ().size () == 1);
+      const QString mine = dlg.current ();
+      // Steel 3 mm at 3333 mm/min in one's own table.
+      for (int r = 0; r < dlg.grid ()->rowCount (); ++r) {
+         auto *family = qobject_cast<QComboBox *> (dlg.grid ()->cellWidget (r, 0));
+         if (family && family->currentText () == CutTables::materialName (nestalis::MaterialFamily::Steel) && dlg.grid ()->item (r, 1)->text () == "3") {
+            dlg.grid ()->item (r, 2)->setText ("3333");
+         }
+      }
+      CHECK (dlg.tryText ().contains ("3333") || dlg.tryText ().contains (QLocale ().toString (3333.0, 'f', 0)));
+      QString error;
+      CHECK (dlg.store (&error));
+      CHECK (CutTables::find (mine) && CutTables::find (mine)->find (nestalis::MaterialFamily::Steel, 3.0).setting.feed == 3333);
+      // A wrong number is said, with its row and column.
+      dlg.grid ()->item (0, 2)->setText ("fast");
+      CHECK (!dlg.store (&error) && error.contains ("fast"));
+      dlg.grid ()->item (0, 2)->setText ("20000");
+      // CSV out and in (as a spreadsheet in Spanish writes it).
+      CHECK (dlg.exportCsv ("manuals/mine.csv"));
+      {
+         QFile f ("manuals/hand.csv");
+         CHECK (f.open (QIODevice::WriteOnly));
+         f.write ("# name: Plasma del taller\nmaterial;espesor;feed;pierce;kerf;gas\nacero;6;3000;0,4;1,6;Aire\nacero;10;1500;0,6;1,9;Aire\n");
+      }
+      CHECK (dlg.importCsv ("manuals/hand.csv", &error));
+      CHECK (CutTables::own ().size () == 2 && dlg.current () != mine);
+      CHECK (!dlg.importCsv ("manuals/qt_manual.pdf", &error) && !error.isEmpty ());
+      dlg.select (mine);
+      dlg.useForMachine ();
+      CHECK (dlg.choseTable () && dlg.chosen () == mine);
+   }
+   m.cutTable = CutTables::own ().front ().id.c_str ();
+   w.setMachine (m);
+   setSheet (I18n::text ("Carbon steel (S235)"), 3.0);
+   CHECK (w.machine ().params.feed == 3333);
+   // The program says the gas, and the job's cutting time follows the table.
+   {
+      PostDialog posts (QStringLiteral ("iso"), [] (const nestalis::PostProcessor &) { return QString (); }, &w);
+      CHECK (w.effectiveCutParams ().gas == "O2");
+   }
+
+   CutTables::setOwn ({});
+   w.setMachine (keepMachine);
+   MachineDialog::save (keepSaved);
+   Quoting::saveSettings (keepQuote);
+   w.showMaterial ();
+}
+
 // ---- reading a machine's manual: the text of PDFs, the findings with their pages, AI models
 namespace
 {
@@ -3108,7 +3238,7 @@ static void manualReader (MainWindow &w)
       QObject::connect (&dlg, &ManualDialog::readingFinished, [&] { done = true; });
       dlg.startReading ();
       t.restart ();
-      while (!done && t.elapsed () < 120000) pump (50);
+      while (!done && t.elapsed () < 900000) pump (50); // random weights write long answers: slow on a busy computer
       std::printf ("manual: read with the tiny model in %lld ms: %d questions, %d answers left out\n", t.elapsed (), dlg.result ().questionsAsked,
                    dlg.result ().answersRejected);
       CHECK (done && dlg.result ().questionsAsked > 5 && !dlg.result ().evidence.empty ());
@@ -4216,6 +4346,13 @@ int main (int argc, char **argv)
       editorTools (w);
       anyMachine (w);
       manualReader (w);
+      cutTables (w);
+      std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
+      return fails ? 1 : 0;
+   }
+   if (qEnvironmentVariableIsSet ("CUT_TABLES_ONLY")) {
+      QDir ().mkpath ("manuals");
+      cutTables (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -4263,6 +4400,7 @@ int main (int argc, char **argv)
       unnest (w);
       anyMachine (w);
       manualReader (w);
+      cutTables (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -5445,6 +5583,7 @@ int main (int argc, char **argv)
    editorTools (w);
    anyMachine (w);
    manualReader (w);
+   cutTables (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

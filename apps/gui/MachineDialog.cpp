@@ -2,6 +2,8 @@
 #include "I18n.hpp"
 #include "PostDialog.hpp"
 #include "DecimalSpinBox.hpp"
+#include "CutTables.hpp"
+#include "QuoteDialog.hpp"
 
 #include "Theme.hpp"
 
@@ -202,6 +204,10 @@ MachineProfile MachineDialog::load ()
    m.names = s.value (QStringLiteral ("names"), m.names).toString ();
    m.shortNames = s.value (QStringLiteral ("shortNames"), m.shortNames).toBool ();
    m.sheetPdf = s.value (QStringLiteral ("sheetPdf"), m.sheetPdf).toBool ();
+   m.cutTable = s.value (QStringLiteral ("cutTable"), m.cutTable).toString ();
+   m.params.power = s.value (QStringLiteral ("power"), m.params.power).toInt ();
+   m.params.gas = s.value (QStringLiteral ("gas"), QString::fromStdString (m.params.gas)).toString ().toStdString ();
+   m.params.gasPressure = get ("gasPressure", m.params.gasPressure);
    s.endGroup ();
    return m;
 }
@@ -243,6 +249,10 @@ void MachineDialog::save (const MachineProfile &m)
    s.setValue (QStringLiteral ("names"), m.names);
    s.setValue (QStringLiteral ("shortNames"), m.shortNames);
    s.setValue (QStringLiteral ("sheetPdf"), m.sheetPdf);
+   s.setValue (QStringLiteral ("cutTable"), m.cutTable);
+   s.setValue (QStringLiteral ("power"), m.params.power);
+   s.setValue (QStringLiteral ("gas"), QString::fromStdString (m.params.gas));
+   s.setValue (QStringLiteral ("gasPressure"), m.params.gasPressure);
    s.endGroup ();
 }
 
@@ -279,6 +289,16 @@ QJsonObject MachineDialog::toJson (const MachineProfile &m)
    machine[QStringLiteral ("escudoMinimo")] = p.shieldMinSize;
    machine[QStringLiteral ("cambioChapa")] = p.sheetChange;
    machine[QStringLiteral ("postprocesador")] = m.post;
+   if (!m.cutTable.isEmpty ()) {
+      machine[QStringLiteral ("tablaCorte")] = m.cutTable;
+   }
+   if (p.power != 100) {
+      machine[QStringLiteral ("potencia")] = p.power;
+   }
+   if (!p.gas.empty ()) {
+      machine[QStringLiteral ("gas")] = QString::fromStdString (p.gas);
+      machine[QStringLiteral ("presionGas")] = p.gasPressure;
+   }
    QJsonObject out;
    out[QStringLiteral ("carpeta")] = m.folder;
    out[QStringLiteral ("nombres")] = m.names;
@@ -322,6 +342,10 @@ MachineProfile MachineDialog::fromJson (const QJsonObject &machine, const Machin
    p.shieldMinSize = machine.value (QStringLiteral ("escudoMinimo")).toDouble (p.shieldMinSize);
    p.sheetChange = machine.value (QStringLiteral ("cambioChapa")).toDouble (p.sheetChange);
    m.post = machine.value (QStringLiteral ("postprocesador")).toString (QStringLiteral ("iso"));
+   m.cutTable = machine.value (QStringLiteral ("tablaCorte")).toString ();
+   p.power = std::clamp (machine.value (QStringLiteral ("potencia")).toInt (100), 1, 100);
+   p.gas = machine.value (QStringLiteral ("gas")).toString ().toStdString ();
+   p.gasPressure = machine.value (QStringLiteral ("presionGas")).toDouble (0.0);
    const QJsonObject out = machine.value (QStringLiteral ("salida")).toObject ();
    if (!out.isEmpty ()) {
       m.folder = out.value (QStringLiteral ("carpeta")).toString (m.folder);
@@ -442,6 +466,46 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
                           T ("Your control’s G-code dialect: GRBL, LinuxCNC, Mach3, Hypertherm, Fanuc, Sinumerik, "
                              "router, HP-GL…\nTo see them and create your own: Cut › Postprocessors.")),
                     1, 0, 1, 2);
+   // The cutting table: speed, pierce, kerf, lead-in, power and gas for the job's material.
+   cutTable_ = new QComboBox;
+   cutTable_->setObjectName (QStringLiteral ("machineCutTable"));
+   auto *tables = new QPushButton (T ("Tables…"));
+   tables->setToolTip (T ("See, adapt or bring in cutting tables"));
+   auto *tableRow = new QHBoxLayout;
+   tableRow->setSpacing (6);
+   tableRow->addWidget (cutTable_, 1);
+   tableRow->addWidget (tables);
+   auto *tableBox = new QVBoxLayout;
+   tableBox->setSpacing (4);
+   auto *tableLabel = new QLabel (T ("Cutting table"));
+   tableLabel->setObjectName (QStringLiteral ("fieldLabel"));
+   tableLabel->setToolTip (T ("With a table, the speed, pierce, kerf, lead-in, power and gas follow the job’s material and thickness"));
+   tableBox->addWidget (tableLabel);
+   tableBox->addLayout (tableRow);
+   tableInfo_ = new QLabel;
+   tableInfo_->setObjectName (QStringLiteral ("muted"));
+   tableInfo_->setWordWrap (true);
+   tableBox->addWidget (tableInfo_);
+   top->addLayout (tableBox, 2, 0, 1, 2);
+   fillTables ();
+   connect (cutTable_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, [this] {
+      if (!filling_) {
+         followTable ();
+         onEdited ();
+      }
+   });
+   connect (tables, &QPushButton::clicked, this, [this] {
+      const QuoteSettings job = Quoting::loadSettings ();
+      CutTableDialog dialog (cutTable_->currentData ().toString (), job.material.name, job.material.thickness, this);
+      dialog.exec ();
+      const QString keep = dialog.choseTable () ? dialog.chosen () : cutTable_->currentData ().toString ();
+      filling_ = true;
+      fillTables ();
+      cutTable_->setCurrentIndex (std::max (0, cutTable_->findData (keep)));
+      filling_ = false;
+      followTable ();
+      onEdited ();
+   });
    top->setColumnStretch (0, 3);
    top->setColumnStretch (1, 2);
    v->addLayout (top);
@@ -737,8 +801,50 @@ void MachineDialog::fill (const MachineProfile &m)
    names_->setText (m.names == QLatin1String ("{job}") || m.names == QLatin1String ("{trabajo}") ? T ("{job}") : m.names);
    shortNames_->setChecked (m.shortNames);
    sheetPdf_->setChecked (m.sheetPdf);
+   cutTable_->setCurrentIndex (std::max (0, cutTable_->findData (m.cutTable)));
    filling_ = false;
    updateNamePreview ();
+   followTable ();
+}
+
+void MachineDialog::fillTables ()
+{
+   const QSignalBlocker block (cutTable_);
+   cutTable_->clear ();
+   cutTable_->addItem (T ("None: the values below, whatever the material"), QString ());
+   for (const nestalis::CutTable &t : CutTables::all ()) {
+      cutTable_->addItem (CutTables::name (t) + QStringLiteral ("  ·  ") + CutTables::processName (t.process), QString::fromStdString (t.id));
+   }
+}
+
+void MachineDialog::followTable ()
+{
+   const QString id = cutTable_->currentData ().toString ();
+   const bool on = !id.isEmpty ();
+   const QString from = T ("From the cutting table, for the job’s material and thickness");
+   for (QDoubleSpinBox *s : {feed_, pierce_, leadIn_, kerf_, drill_}) {
+      s->setEnabled (!on);
+      s->setToolTip (on ? from : QString ());
+   }
+   if (!on) {
+      tableInfo_->setText (T ("The speed, pierce, kerf and lead-in typed below are used for every material."));
+      return;
+   }
+   MachineProfile m = profile ();
+   const QuoteSettings job = Quoting::loadSettings ();
+   QString status;
+   const bool applied = CutTables::applyTo (m, job.material.name, job.material.thickness, &status);
+   tableInfo_->setText (status + (applied ? QString () : QStringLiteral ("\n") + T ("Until it has a row for them, the values below are used.")));
+   if (applied) {
+      const bool was = filling_;
+      filling_ = true;
+      feed_->setValue (m.params.feed);
+      pierce_->setValue (m.params.pierceSeconds);
+      leadIn_->setValue (m.params.leadIn);
+      kerf_->setValue (m.params.kerf);
+      drill_->setValue (m.params.markHolesBelow);
+      filling_ = was;
+   }
 }
 
 void MachineDialog::fillMachines ()
@@ -879,5 +985,11 @@ MachineProfile MachineDialog::profile () const
    m.names = names_->text ().trimmed ().isEmpty () || names_->text ().trimmed () == T ("{job}") ? QStringLiteral ("{job}") : names_->text ().trimmed ();
    m.shortNames = shortNames_->isChecked ();
    m.sheetPdf = sheetPdf_->isChecked ();
+   // Power and gas come only from a cutting table.
+   m.cutTable = cutTable_ ? cutTable_->currentData ().toString () : QString ();
+   if (!m.cutTable.isEmpty ()) {
+      const QuoteSettings job = Quoting::loadSettings ();
+      CutTables::applyTo (m, job.material.name, job.material.thickness);
+   }
    return m;
 }

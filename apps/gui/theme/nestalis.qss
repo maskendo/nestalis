@@ -180,7 +180,7 @@ QLabel#warning { color: @warning; background: @card; border: 1px solid @warning;
 QTabWidget#ribbonTabs::pane { border: none; background: @panel; }
 QWidget#ribbonPage { background: @panel; }
 QTabWidget#ribbonTabs > QTabBar { background: @panel; }
-QTabWidget#ribbonTabs > QTabBar::tab { background: transparent; border: none; border-bottom: 2px solid transparent; padding: 6px 14px 4px 14px; margin: 2px 2px 0 2px; color: @muted; }
+QTabWidget#ribbonTabs > QTabBar::tab { background: transparent; border: none; border-bottom: 2px solid transparent; padding: 4px 13px 3px 13px; margin: 1px 2px 0 2px; color: @muted; }
 QTabWidget#ribbonTabs > QTabBar::tab:first { margin-left: 10px; }
 QTabWidget#ribbonTabs > QTabBar::tab:hover { color: @text; }
 QTabWidget#ribbonTabs > QTabBar::tab:selected { color: @text; border-bottom: 2px solid @accent; font-weight: 600; }
