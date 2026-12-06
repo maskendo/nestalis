@@ -1,4 +1,5 @@
 #include "AiModels.hpp"
+#include "HelpDialog.hpp"
 #include "I18n.hpp"
 #include "LocalAi.hpp"
 #include "Theme.hpp"
@@ -803,6 +804,7 @@ AiModelsDialog::AiModelsDialog (QWidget *parent) : QDialog (parent), choice_ (Ai
    connect (openFolder, &QPushButton::clicked, this, [] { QDesktopServices::openUrl (QUrl::fromLocalFile (AiModels::folder ())); });
    auto *close = new QPushButton (T ("Close"));
    connect (close, &QPushButton::clicked, this, &QDialog::accept);
+   bottom->addWidget (HelpDialog::button (QStringLiteral ("ai"), this));
    bottom->addWidget (openFolder);
    bottom->addStretch ();
    bottom->addWidget (close);

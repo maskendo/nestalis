@@ -22,6 +22,7 @@
 #include "MachineFinder.hpp"
 #include "ManualDialog.hpp"
 #include "CutTables.hpp"
+#include "HelpDialog.hpp"
 #include "QuoteDialog.hpp"
 #include "ManualText.hpp"
 #include "AiModels.hpp"
@@ -2865,6 +2866,55 @@ static void anyMachine (MainWindow &w)
    w.setMachine (keep);
 }
 
+// ---- the user manual (F1, the ? beside the tabs, a Help button in the windows)
+static void helpManual (MainWindow &w)
+{
+   const std::vector<HelpDialog::Topic> topics = HelpDialog::topics ();
+   QStringList ids;
+   for (const auto &t : topics) {
+      ids << t.id;
+      CHECK (!t.title.isEmpty () && t.text.size () > 200);
+   }
+   std::printf ("help: %d topics: %s\n", int (topics.size ()), qPrintable (ids.join (' ')));
+   CHECK (ids == QStringList ({"start", "window", "parts", "sheet", "nesting", "cutting", "cuttables", "posts", "ai", "send", "documents", "shortcuts", "faq"}));
+   // The English manual has the same topics (the other languages read it).
+   {
+      QFile en (":/help/manual.md");
+      CHECK (en.open (QIODevice::ReadOnly));
+      const QString text = QString::fromUtf8 (en.readAll ());
+      for (const QString &id : ids) {
+         CHECK (text.contains ("<!-- id: " + id + " -->"));
+      }
+   }
+   CHECK (w.helpAction () && w.helpAction ()->shortcut () == QKeySequence (QKeySequence::HelpContents));
+   HelpDialog dlg ("posts", &w);
+   dlg.resize (1080, 760);
+   dlg.show ();
+   pump (100);
+   CHECK (dlg.current () == "posts" && dlg.text ().contains (topics[7].title));
+   dlg.grab ().save ("ui_115_help.png");
+   // Searching without accents finds words with them; links go to other topics.
+   dlg.search (I18n::current () == "es" ? "perforacion" : "pierce");
+   std::printf ("help: «pierce» in %d topics, showing %s\n", dlg.shownTopics (), qPrintable (dlg.current ()));
+   CHECK (dlg.shownTopics () >= 2 && dlg.shownTopics () < int (topics.size ()));
+   dlg.grab ().save ("ui_116_help_search.png");
+   dlg.search ("xyzzyq");
+   CHECK (dlg.shownTopics () == 0);
+   dlg.search ("");
+   CHECK (dlg.shownTopics () == int (topics.size ()));
+   dlg.showTopic ("ai");
+   CHECK (dlg.current () == "ai");
+   // The windows that need it have their Help button, which opens their topic.
+   {
+      PostDialog posts (QStringLiteral ("iso"), [] (const nestalis::PostProcessor &) { return QString (); }, &w);
+      CHECK (posts.findChild<QPushButton *> ("helpButton") != nullptr);
+   }
+   {
+      MachineDialog machine (w.machine (), &w);
+      CHECK (machine.findChild<QPushButton *> ("helpButton") != nullptr);
+   }
+}
+
 // ---- cutting tables: the machine's settings follow the sheet's material and thickness
 static void cutTables (MainWindow &w)
 {
@@ -4266,6 +4316,11 @@ int main (int argc, char **argv)
    w.resize (1400, 900);
    w.show ();
    pump (200);
+   // An empty job: the first steps over the sheet.
+   {
+      auto *welcome = w.findChild<QFrame *> ("welcomeCard");
+      CHECK (welcome && welcome->isVisible ());
+   }
    w.grab ().save ("ui_1_empty.png");
    if (qEnvironmentVariableIsSet ("MAKE_EXAMPLES")) {
       // The example files that come with the program.
@@ -4347,11 +4402,13 @@ int main (int argc, char **argv)
       anyMachine (w);
       manualReader (w);
       cutTables (w);
+      helpManual (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
    if (qEnvironmentVariableIsSet ("CUT_TABLES_ONLY")) {
       QDir ().mkpath ("manuals");
+      helpManual (w);
       cutTables (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
@@ -4408,6 +4465,7 @@ int main (int argc, char **argv)
    w.loadDemo (1);
    pump (100);
    w.grab ().save ("ui_2_parts.png");
+   CHECK (!w.findChild<QFrame *> ("welcomeCard")->isVisible ()); // with parts, out of the way
    w.setManualMode (true);
    pump (100);
    NestView *v = w.view ();
@@ -5584,6 +5642,7 @@ int main (int argc, char **argv)
    anyMachine (w);
    manualReader (w);
    cutTables (w);
+   helpManual (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

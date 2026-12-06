@@ -295,6 +295,7 @@ public:
    /// The machine's cutting table, for the job's material and thickness, on the machine.
    void applyCutTable ();
    void showCutTables ();
+   QAction *helpAction () const { return helpAction_; }
 
    /// Shows or hides the cutting path on the sheets.
    void setCutPathVisible (bool on);
@@ -514,6 +515,10 @@ private:
    QDoubleSpinBox *thickness_ {nullptr};
    QLabel *cutTableInfo_ {nullptr};
    QAction *cutTablesAction_ {nullptr};
+   QAction *helpAction_ {nullptr};
+   QFrame *welcome_ {nullptr};
+   void buildWelcome ();
+   void placeWelcome ();
    QDoubleSpinBox *sheetWidth_ {nullptr};
    QDoubleSpinBox *sheetHeight_ {nullptr};
    QDoubleSpinBox *spacing_ {nullptr};

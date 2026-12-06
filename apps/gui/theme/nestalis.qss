@@ -9,6 +9,10 @@ QLabel { background: transparent; }
 QFrame#card { background: @card; border: 1px solid @border; border-radius: 12px; }
 QLabel#cardTitle { color: @muted; font-size: 8pt; font-weight: 600; }
 QLabel#sectionTitle { font-weight: 600; padding-top: 2px; }
+QFrame#welcomeCard { background: @panel; border: 1px solid @border; border-radius: 14px; }
+QLabel#welcomeTitle { font-size: 14pt; font-weight: 700; }
+QLabel#welcomeNumber { background: @accent; color: white; border-radius: 13px; font-weight: 700; }
+QLabel#welcomeStep { color: @text; }
 QLabel#appName { font-size: 14pt; font-weight: 600; }
 QLabel#appTagline { color: @muted; font-size: 8.5pt; }
 QLabel#fieldLabel { color: @muted; }

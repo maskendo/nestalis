@@ -408,6 +408,16 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
       // A label: the part names on the sheet.
       poly ({{4, 5}, {13, 5}, {20, 12}, {13, 19}, {4, 19}, {4, 5}});
       dot (8.5, 12, 1.5);
+   } else if (name == QLatin1String ("help")) {
+      // A question mark in a circle.
+      p.drawEllipse (QPointF (12, 12), 8.5, 8.5);
+      QPainterPath q;
+      q.moveTo (9.3, 9.6);
+      q.cubicTo (9.3, 7.9, 10.6, 7.0, 12.0, 7.0);
+      q.cubicTo (13.6, 7.0, 14.8, 8.0, 14.8, 9.5);
+      q.cubicTo (14.8, 11.4, 12.2, 11.6, 12.2, 13.6);
+      p.drawPath (q);
+      p.drawPoint (QPointF (12.2, 16.6));
    } else if (name == QLatin1String ("table")) {
       // A grid: the cutting tables.
       poly ({{4, 5}, {20, 5}, {20, 19}, {4, 19}, {4, 5}});

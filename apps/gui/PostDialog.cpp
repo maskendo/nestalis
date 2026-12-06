@@ -4,6 +4,7 @@
 #include "MachineDialog.hpp"
 #include "MachineFinder.hpp"
 #include "ManualDialog.hpp"
+#include "HelpDialog.hpp"
 #include "Theme.hpp"
 #include "nestalis/PostLearner.hpp"
 
@@ -867,6 +868,7 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    auto *use = buttons->addButton (T ("Use on this machine"), QDialogButtonBox::AcceptRole);
    use->setObjectName (QStringLiteral ("accent"));
    use->setAutoDefault (false);
+   buttons->addButton (HelpDialog::button (QStringLiteral ("posts"), this), QDialogButtonBox::HelpRole);
    v->addWidget (buttons);
    connect (buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
    connect (use, &QPushButton::clicked, this, [this] {

@@ -127,6 +127,8 @@ La ventana se lee de izquierda a derecha, sigue el orden del trabajo y cabe en u
 
 **Informe del resultado** (el botón bajo Corte, F7, Ver › Informe del resultado, o un clic en cualquier cifra) despliega sobre la vista el resultado con palabras: retal, avisos, metros de corte, programas y el tiempo de máquina de cada chapa, con **Exportar** en su título. Cuando hay algo que mirar (piezas que no caben, solapes, un anidado desactualizado) el botón se pone naranja («Hay algo que mirar») y la cifra de piezas muestra «475 / 486». Los bloques de la derecha se pliegan con un clic en su nombre (se recuerda), para pantallas pequeñas (en una de 768 píxeles de alto, pliega uno). La marca está a la izquierda de la barra de menús y **Buscar una función** (Ctrl+K) a su derecha. Lo que ya está en el ribbon no se repite en los bloques: las exportaciones, los documentos, el G-code y el envío están en el ribbon (y en **Exportar** del informe).
 
+**Ayuda.** **F1**, o el **?** a la derecha de las pestañas, abre el **manual de usuario** ([MANUAL.es.md](MANUAL.es.md)): primeros pasos, cada parte del trabajo y problemas frecuentes, con buscador. Las ventanas de la máquina, los postprocesadores, las tablas de corte y los modelos de IA tienen un botón **Ayuda** que abre su tema. Con el trabajo vacío, una tarjeta sobre la chapa muestra los **cuatro pasos** y abre un ejemplo ya preparado.
+
 Entre los menús y la ventana hay una **barra de herramientas (ribbon)** con lo más usado, en **pestañas que siguen los pasos del trabajo**. Cada pestaña tiene pocos botones, así que todos se ven con su texto; se recuerda la última pestaña usada.
 
 | Pestaña | Botones |
@@ -155,7 +157,7 @@ Los menús repiten esa misma estructura:
 
 Antes, el menú Ver mezclaba la vista con todo lo del corte. Ahora lo del corte tiene su menú, y Archivo agrupa las exportaciones y los documentos en dos submenús. Son las mismas acciones, con los mismos atajos: no se ha quitado ninguna. El G-code está en Archivo › Exportar y en Corte.
 
-**Atajos de teclado** (F1, o Ayuda › Atajos de teclado). Muestra todos los atajos agrupados por menú, más las teclas de la vista (rueda, girar, quitar…) y las de la simulación.
+**Atajos de teclado** (Ctrl+/, o Ayuda › Atajos de teclado). Muestra todos los atajos agrupados por menú, más las teclas de la vista (rueda, girar, quitar…) y las de la simulación.
 
 **Buscar función** (Ctrl+K o Ctrl+Mayús+P). Es una paleta de comandos, como en los editores de código: escribes unas letras de lo que quieres hacer («retal», «guardar», «medir») y pulsas Intro. Están todas las funciones de los menús, con su menú y su atajo. No distingue mayúsculas ni acentos, y acepta las letras en orden con huecos: «gpr» encuentra *Guardar proyecto*. Lo que no se puede usar en ese momento sale en gris y al final. Sin escribir nada, lo último que usaste sale primero.
 

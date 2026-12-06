@@ -1,5 +1,6 @@
 #include "CutTables.hpp"
 #include "DecimalSpinBox.hpp"
+#include "HelpDialog.hpp"
 #include "I18n.hpp"
 #include "QuoteDialog.hpp"
 #include "Theme.hpp"
@@ -389,6 +390,7 @@ CutTableDialog::CutTableDialog (const QString &machineTable, const QString &mate
    auto *none = new QPushButton (T ("Machine without a table"));
    none->setToolTip (T ("The machine keeps the settings typed in its window, whatever the material"));
    auto *close = new QPushButton (T ("Close"));
+   bottom->addWidget (HelpDialog::button (QStringLiteral ("cuttables"), this));
    bottom->addWidget (use_);
    bottom->addWidget (none);
    bottom->addStretch ();

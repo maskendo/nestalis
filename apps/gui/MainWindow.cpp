@@ -20,6 +20,7 @@
 #include "Stock.hpp"
 #include "QuoteDialog.hpp"
 #include "CutTables.hpp"
+#include "HelpDialog.hpp"
 #include "Ribbon.hpp"
 #include "WorkSheet.hpp"
 #include "CommandPalette.hpp"
@@ -807,6 +808,7 @@ QWidget *MainWindow::buildWorkspace ()
       return parts_[static_cast<size_t> (row)];
    });
    v->addWidget (view_, 1);
+   buildWelcome ();
 
    // Simulation bar, under the view while the cutting job is being played.
    simBar_ = new QWidget;
@@ -2164,11 +2166,7 @@ Ribbon *MainWindow::buildRibbon ()
    r->addSmall ({pressAction_});
 
    // For any moment, beside the tabs.
-   if (shortcutsAction_) {
-      r->addCorner ({paletteAction_, shortcutsAction_, languageAction_, themeAction_});
-   } else {
-      r->addCorner ({paletteAction_, languageAction_, themeAction_});
-   }
+   r->addCorner ({paletteAction_, shortcutsAction_, languageAction_, themeAction_, helpAction_});
    return r;
 }
 
@@ -3163,6 +3161,10 @@ void MainWindow::refreshParts ()
    }
 
    partsStack_->setCurrentIndex (parts_.empty () ? 0 : 1);
+   if (welcome_) {
+      welcome_->setVisible (parts_.empty ());
+      placeWelcome ();
+   }
    // The search box, from ten kinds of part on (or while something is being searched).
    partsFilter_->setVisible (parts_.size () >= 10 || !partsFilter_->text ().isEmpty ());
    applyPartsFilter ();
@@ -4887,6 +4889,7 @@ bool MainWindow::eventFilter (QObject *watched, QEvent *event)
    }
    if (watched == view_ && event->type () == QEvent::Resize) {
       placeReportPanel ();
+      placeWelcome ();
    }
    if (event->type () == QEvent::MouseButtonRelease && watched->property ("kpiBox").toBool ()) {
       showReport (!reportPanel_->isVisible ());
@@ -5801,11 +5804,23 @@ void MainWindow::arrangeMenus ()
    add (cut, {nullptr, gcodeAction_, nullptr, nextCutAction_, noneCutAction_});
 
    QMenu *help = bar->addMenu (T ("&Help"));
+   // The user manual, at the topic of what is being done.
+   helpAction_ = new QAction (T ("&User manual"), this);
+   helpAction_->setShortcut (QKeySequence::HelpContents);
+   Ribbon::setIcon (helpAction_, QStringLiteral ("help"));
+   helpAction_->setIconText (T ("Help"));
+   helpAction_->setToolTip (T ("The user manual: how to do each thing, step by step (F1)"));
+   connect (helpAction_, &QAction::triggered, this, [this] { HelpDialog::open (parts_.empty () ? QStringLiteral ("start") : QString (), this); });
+   HelpDialog::setActionHandler ([this] (const QString &what) {
+      if (what == QLatin1String ("shortcuts")) {
+         showShortcuts ();
+      }
+   });
    shortcutsAction_ = new QAction (T ("&Keyboard shortcuts"), this);
-   shortcutsAction_->setShortcut (QKeySequence::HelpContents);
+   shortcutsAction_->setShortcut (QKeySequence (Qt::CTRL | Qt::Key_Slash));
    Ribbon::setIcon (shortcutsAction_, QStringLiteral ("keyboard"));
    shortcutsAction_->setIconText (T ("Shortcuts"));
-   shortcutsAction_->setToolTip (T ("All keyboard shortcuts (F1)"));
+   shortcutsAction_->setToolTip (T ("All keyboard shortcuts (Ctrl+/)"));
    connect (shortcutsAction_, &QAction::triggered, this, &MainWindow::showShortcuts);
    whatsNewAction_ = new QAction (T ("&What's new"), this);
    connect (whatsNewAction_, &QAction::triggered, this, [this] {
@@ -5844,7 +5859,7 @@ void MainWindow::arrangeMenus ()
                              "purposes.</p><p>It uses Qt %1 (LGPL v3), Clipper2 (Boost Software License), pugixml "
                              "(MIT) and the Inter font (SIL OFL 1.1); their licences are in "
                              "THIRD_PARTY_NOTICES.md, next to the source code.</p><p>Ctrl+K finds any function and "
-                             "F1 shows the keyboard shortcuts. Without the window, from the command line: "
+                             "F1 opens the user manual. Without the window, from the command line: "
                              "<code>Nestalis --batch list.csv --out folder</code> (more in <code>Nestalis "
                              "--help</code>).</p>")
                                 .arg (QString::fromLatin1 (qVersion ()), version)
@@ -5865,7 +5880,7 @@ void MainWindow::arrangeMenus ()
          statusBar ()->showMessage (T ("The system details are on the clipboard"), 4000);
       }
    });
-   add (help, {paletteAction_, shortcutsAction_, nullptr, whatsNewAction_, problemAction_, nullptr, aboutAction_});
+   add (help, {helpAction_, paletteAction_, shortcutsAction_, nullptr, whatsNewAction_, problemAction_, nullptr, aboutAction_});
 
    // The heat button of the simulation bar is the heat-map action.
    heatButton_->setChecked (heatAction_->isChecked ());
@@ -7116,4 +7131,77 @@ bool MainWindow::exportSvg (const QString &path)
 
    const QByteArray bytes = out.toUtf8 ();
    return file.write (bytes) == bytes.size ();
+}
+
+// ---- the first steps, over the empty sheet: what to do, in order, and where to start
+void MainWindow::buildWelcome ()
+{
+   welcome_ = new QFrame (view_);
+   welcome_->setObjectName (QStringLiteral ("welcomeCard"));
+   welcome_->setAttribute (Qt::WA_StyledBackground, true);
+   auto *v = new QVBoxLayout (welcome_);
+   v->setContentsMargins (26, 22, 26, 22);
+   v->setSpacing (12);
+   auto *title = new QLabel (T ("Four steps to cut"));
+   title->setObjectName (QStringLiteral ("welcomeTitle"));
+   v->addWidget (title);
+   const struct {
+      const char *head, *text;
+   } steps[] = {
+      {"Add the parts", "Open an SVG or DXF file (or drag it here), take one from the library, or draw it."},
+      {"Choose the sheet and its material", "Format, edge and gap, material and thickness: in the Sheet block, on the right."},
+      {"Nest", "Press Nest (F5): the parts go on as few sheets as possible."},
+      {"Simulate and send", "See how the machine will cut, then send the program to it."},
+   };
+   int n = 1;
+   for (const auto &s : steps) {
+      auto *row = new QHBoxLayout;
+      row->setSpacing (12);
+      auto *number = new QLabel (QString::number (n++));
+      number->setObjectName (QStringLiteral ("welcomeNumber"));
+      number->setAlignment (Qt::AlignCenter);
+      number->setFixedSize (26, 26);
+      auto *text = new QLabel (QStringLiteral ("<b>%1</b><br><span>%2</span>").arg (T (s.head).toHtmlEscaped (), T (s.text).toHtmlEscaped ()));
+      text->setObjectName (QStringLiteral ("welcomeStep"));
+      text->setWordWrap (true);
+      row->addWidget (number, 0, Qt::AlignTop);
+      row->addWidget (text, 1);
+      v->addLayout (row);
+   }
+   v->addSpacing (4);
+   auto *buttons = new QHBoxLayout;
+   buttons->setSpacing (8);
+   auto *example = new QPushButton (Theme::icon (QStringLiteral ("example")), T ("Try an example"));
+   example->setObjectName (QStringLiteral ("accent"));
+   example->setToolTip (T ("Opens a job already nested, to simulate it and look around"));
+   auto *add = new QPushButton (Theme::icon (QStringLiteral ("open")), T ("Open parts…"));
+   auto *manual = new QPushButton (Theme::icon (QStringLiteral ("help")), T ("User manual"));
+   manual->setToolTip (T ("How to do each thing, step by step (F1)"));
+   for (QPushButton *b : {example, add, manual}) {
+      b->setCursor (Qt::PointingHandCursor);
+      buttons->addWidget (b);
+   }
+   v->addLayout (buttons);
+   connect (example, &QPushButton::clicked, this, [this] {
+      const QString job = QDir (examplesFolder ()).filePath (QStringLiteral ("02 Complete nested job.nestalis"));
+      if (!QFileInfo::exists (job) || !openProject (job)) {
+         openFrom (examplesFolder ());
+      }
+   });
+   connect (add, &QPushButton::clicked, this, [this] { openButton_->click (); });
+   connect (manual, &QPushButton::clicked, this, [this] { HelpDialog::open (QStringLiteral ("start"), this); });
+   welcome_->setVisible (true);
+   placeWelcome ();
+}
+
+void MainWindow::placeWelcome ()
+{
+   if (!welcome_ || !welcome_->isVisible ()) {
+      return;
+   }
+   const int w = std::min (600, view_->width () - 40);
+   welcome_->setFixedWidth (std::max (280, w));
+   welcome_->adjustSize ();
+   welcome_->move ((view_->width () - welcome_->width ()) / 2, std::max (12, (view_->height () - welcome_->height ()) / 2));
+   welcome_->raise ();
 }

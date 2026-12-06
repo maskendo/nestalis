@@ -89,6 +89,8 @@ add_executable(nestalis_gui WIN32
   ManualDialog.cpp
   CutTables.hpp
   CutTables.cpp
+  HelpDialog.hpp
+  HelpDialog.cpp
   LocalAi.hpp
   LocalAi.cpp
   AiModels.hpp

@@ -16,6 +16,8 @@
     <file>theme/chevron-up.png</file>
     <file>theme/chevron-down.png</file>
     <file>ai/models.json</file>
+    <file alias="help/manual.md">../../docs/MANUAL.md</file>
+    <file alias="help/manual.es.md">../../docs/MANUAL.es.md</file>
     <file>theme/check.png</file>
     <file>theme/dot.png</file>
     <file>theme/logo.png</file>

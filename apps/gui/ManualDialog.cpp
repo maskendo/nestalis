@@ -1,5 +1,6 @@
 #include "ManualDialog.hpp"
 #include "AiModels.hpp"
+#include "HelpDialog.hpp"
 #include "I18n.hpp"
 #include "LocalAi.hpp"
 #include "PostDialog.hpp"
@@ -243,6 +244,7 @@ ManualDialog::ManualDialog (QWidget *parent) : QDialog (parent), stop_ (std::mak
    create_->setObjectName (QStringLiteral ("makePost"));
    create_->setEnabled (false);
    auto *close = new QPushButton (T ("Close"));
+   buttons->addWidget (HelpDialog::button (QStringLiteral ("ai"), this));
    buttons->addStretch ();
    buttons->addWidget (create_);
    buttons->addWidget (close);

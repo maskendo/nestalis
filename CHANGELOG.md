@@ -2,6 +2,20 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.5.1
+
+Help in the program, and a friendlier start.
+
+### New
+
+- **User manual in the program** (**F1**, the **?** at the right of the ribbon's tabs, or Help › *User manual*): thirteen topics — first steps, the window, parts, sheet and material, placement, cutting, cutting tables, postprocessors, reading a manual with AI, sending to the machine, documents, shortcuts and common problems — with a search that finds words with or without accents and marks them in the page. In Spanish and English (the other languages read the English one for now). The same text is in `docs/MANUAL.es.md` and `docs/MANUAL.md`.
+- **Help buttons** in the windows of the machine, the postprocessors, the cutting tables, reading a manual and the AI models: they open the manual at their topic (F1 there too). The help window stays open beside the work.
+- **Four steps to cut**: on an empty job, a card over the sheet says what to do, in order, with **Try an example** (opens a job already nested, ready to simulate), **Open parts…** and the manual. It goes away as soon as there are parts.
+
+### Changed
+
+- **F1** opens the manual; the list of keyboard shortcuts moves to **Ctrl+/** (and stays in Help and beside the tabs).
+
 ## 0.5.0
 
 Cutting tables: the machine's settings follow the sheet's material and thickness.
