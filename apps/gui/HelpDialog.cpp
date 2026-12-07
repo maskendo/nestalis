@@ -283,6 +283,7 @@ void HelpDialog::open (const QString &topic, QWidget *parent)
       shown->setAttribute (Qt::WA_DeleteOnClose);
       shown->setModal (false);
    } else if (!topic.isEmpty ()) {
+      shown->search (QString ()); // a search left there could hide the topic asked for
       shown->showTopic (topic);
    }
    shown->show ();

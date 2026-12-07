@@ -1148,6 +1148,13 @@ static void collectTexts (QWidget *root, const QString &where)
 
 static void translation (MainWindow &w, const QString &code)
 {
+   // Every usual material, in this language, is one the cutting tables know.
+   for (const Material &m : Quoting::materials ()) {
+      if (nestalis::materialFamily (m.name.toStdString ()) == nestalis::MaterialFamily::Unknown) {
+         std::printf ("translation: «%s» is not a material the cutting tables know\n", qPrintable (m.name));
+         CHECK (false);
+      }
+   }
    const QString p = "tr_" + code + "_";
    CHECK (I18n::current () == code);
    CHECK (code == "en" || I18n::translatedCount () > 1400);
@@ -3006,7 +3013,7 @@ static void cutTables (MainWindow &w)
       for (int r = 0; r < dlg.grid ()->rowCount (); ++r) {
          auto *family = qobject_cast<QComboBox *> (dlg.grid ()->cellWidget (r, 0));
          if (family && family->currentText () == CutTables::materialName (nestalis::MaterialFamily::Steel) && dlg.grid ()->item (r, 1)->text () == "3") {
-            dlg.grid ()->item (r, 2)->setText ("3333");
+            dlg.grid ()->item (r, 2)->setText ("3.333"); // with a thousands point, as typed in Spanish
          }
       }
       CHECK (dlg.tryText ().contains ("3333") || dlg.tryText ().contains (QLocale ().toString (3333.0, 'f', 0)));

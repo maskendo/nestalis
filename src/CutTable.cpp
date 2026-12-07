@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <regex>
 #include <sstream>
 
 namespace nestalis
@@ -396,6 +397,17 @@ bool CutTable::fromCsv (const std::string &text, CutTable &table, std::string *e
       }
       if (!number (get (2), r.feed) || r.feed <= 0) {
          return fail ("line " + std::to_string (lineNo) + ": the feed is not a number");
+      }
+      // "3.800" in a spreadsheet in Spanish or German is three thousand eight hundred, not 3.8:
+      // a speed written with thousands points (a speed is never a few mm/min with three decimals).
+      {
+         static const std::regex thousands (R"(^\d{1,3}(\.\d{3})+$)");
+         const std::string f = trim (get (2));
+         if (std::regex_match (f, thousands)) {
+            std::string whole = f;
+            whole.erase (std::remove (whole.begin (), whole.end (), '.'), whole.end ());
+            r.feed = std::atof (whole.c_str ());
+         }
       }
       const struct {
          int k;

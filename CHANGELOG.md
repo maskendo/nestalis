@@ -2,6 +2,21 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.5.3
+
+More fixes from a second review.
+
+### Fixed
+
+- **Cutting tables: a speed written "3.800"** (with a thousands point, as spreadsheets and people in Spanish or German write it) was read as 3.8 mm/min, in an imported CSV and in the table's window. It is now 3800 (only in the speed column: a kerf of 0.150 stays 0.15).
+- **Cutting tables: a line break pasted into a cell** (the gas or the note) made the whole table disappear the next time the program started. Line breaks are now turned into spaces.
+- **Help: opening a topic** (with a window's Help button) while a search was left in the help window could show it hidden in the list; the search is now cleared.
+
+### Checked
+
+- The application checks under AddressSanitizer and UndefinedBehaviorSanitizer, with everything added since 0.4.0: nothing found.
+- Every usual material of the list, in each of the five languages, is one the cutting tables recognise (now in the checks).
+
 ## 0.5.2
 
 Fixes found in a review of 0.4–0.5.1, and small improvements.

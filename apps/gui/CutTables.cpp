@@ -18,6 +18,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSplitter>
 #include <QTableWidget>
@@ -622,7 +623,7 @@ void CutTableDialog::addRow (const CutSetting &s)
 bool CutTableDialog::read (CutTable &table, QString *error) const
 {
    table.rows.clear ();
-   table.name = name_->text ().trimmed ().toStdString ();
+   table.name = name_->text ().simplified ().toStdString ();
    table.process = process_->currentData ().toString ().toStdString ();
    const Column numeric[] = {CThickness, CFeed, CPierce, CKerf, CLeadIn, CPower, CPressure, CDrill};
    for (int r = 0; r < grid_->rowCount (); ++r) {
@@ -631,6 +632,11 @@ bool CutTableDialog::read (CutTable &table, QString *error) const
       double values[Columns] = {0};
       for (Column c : numeric) {
          QString text = grid_->item (r, c) ? grid_->item (r, c)->text ().trimmed () : QString ();
+         // A speed typed as 3.800 (with a thousands point) is 3800, as in the CSV files.
+         static const QRegularExpression thousands (QStringLiteral ("^\\d{1,3}(\\.\\d{3})+$"));
+         if (c == CFeed && thousands.match (text).hasMatch ()) {
+            text.remove (QLatin1Char ('.'));
+         }
          text.replace (QLatin1Char (','), QLatin1Char ('.'));
          if (text.isEmpty () && (c == CPressure || c == CDrill)) {
             continue;
@@ -655,8 +661,10 @@ bool CutTableDialog::read (CutTable &table, QString *error) const
       s.power = static_cast<int> (std::lround (values[CPower]));
       s.pressure = values[CPressure];
       s.drillBelow = values[CDrill];
-      s.gas = grid_->item (r, CGas) ? grid_->item (r, CGas)->text ().trimmed ().toStdString () : std::string ();
-      s.note = grid_->item (r, CNote) ? grid_->item (r, CNote)->text ().trimmed ().toStdString () : std::string ();
+      // One line each (a pasted text may bring line breaks, which a CSV row cannot hold).
+      auto oneLine = [] (const QTableWidgetItem *item) { return item ? item->text ().simplified ().toStdString () : std::string (); };
+      s.gas = oneLine (grid_->item (r, CGas));
+      s.note = oneLine (grid_->item (r, CNote));
       table.rows.push_back (s);
    }
    return true;

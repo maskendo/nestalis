@@ -148,6 +148,12 @@ TEST (CutTable, CsvBothWays)
    EXPECT_EQ (mine.rows[0].material, MaterialFamily::Stainless);
    ASSERT_TRUE (CutTable::fromCsv ("Matériau;Épaisseur;Vitesse\nacier;2;5000\n", mine, &error)) << error;
    EXPECT_EQ (mine.rows[0].material, MaterialFamily::Steel);
+   // Speeds with thousands points, as spreadsheets in Spanish or German write them: 3.800 is 3800.
+   ASSERT_TRUE (CutTable::fromCsv ("material;thickness;feed;kerf\nsteel;3;3.800;0.150\nsteel;1;12.500;0,1\nsteel;0,5;1.5;0,1\n", mine, &error)) << error;
+   EXPECT_DOUBLE_EQ (mine.rows[0].feed, 3800);
+   EXPECT_DOUBLE_EQ (mine.rows[0].kerf, 0.15); // only the speed: a kerf of 0.150 stays 0.15
+   EXPECT_DOUBLE_EQ (mine.rows[1].feed, 12500);
+   EXPECT_DOUBLE_EQ (mine.rows[2].feed, 1.5);
    // Commas, as in English.
    ASSERT_TRUE (CutTable::fromCsv ("material,thickness,feed,power\nwood,3,1500,70\n", mine, &error)) << error;
    EXPECT_EQ (mine.rows[0].power, 70);
