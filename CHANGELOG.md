@@ -2,6 +2,24 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.5.2
+
+Fixes found in a review of 0.4–0.5.1, and small improvements.
+
+### Fixed
+
+- **Cutting tables: a thickness the table does not cover kept the values of the material before.** Going from 3 mm of steel to 30 mm of stainless (thicker than the table) left the machine at 3 mm steel's speed and gas, though the card said "the machine's own settings". The machine's own values are now kept aside when it starts following a table, and put back whenever the table has nothing for the sheet, or the machine stops following a table. They travel with the machine in the settings and in projects.
+- **Projects did not keep the sheet's material.** A project opened another day took the material in use, so the quote, the documents and the cutting table could be those of another job. The material, thickness, density and price now go in the project and come back with it (older projects keep the one in use).
+- **Cutting tables window: closing it with Esc or its ×** lost what had been edited in a table of one's own; now it is kept, as with Close (and if a cell is wrong, it asks).
+- **Thickness in the sheet card:** changing it with the arrows or the mouse wheel did not reach the cutting table until the field lost focus; now it does, a moment after.
+- **A model server written without http://** ("localhost:11434", as Ollama's address is often given) could not be reached; it is now taken as http://.
+
+### Checked
+
+- AI models whose folder has accents or other scripts in its name (C:\Users\José…) load (now in the checks, on Linux and Windows).
+- The download addresses of the six models of the list were checked against their pages on Hugging Face.
+- Static analysis (clang-tidy: bugprone, performance, clang-analyzer) of the code added since 0.4.0: nothing to fix.
+
 ## 0.5.1
 
 Help in the program, and a friendlier start.

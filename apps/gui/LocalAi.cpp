@@ -395,6 +395,10 @@ std::string LocalModel::complete (const std::string &system, const std::string &
 
 ServerModel::ServerModel (const QString &url, const QString &model) : url_ (url.trimmed ()), model_ (model.trimmed ())
 {
+   // "localhost:11434", as people write it, is http://localhost:11434.
+   if (!url_.isEmpty () && !url_.contains (QLatin1String ("://"))) {
+      url_.prepend (QStringLiteral ("http://"));
+   }
    while (url_.endsWith (QLatin1Char ('/'))) {
       url_.chop (1);
    }

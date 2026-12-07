@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QString>
 
+#include <optional>
 #include <vector>
 
 class QComboBox;
@@ -27,8 +28,10 @@ namespace CutTables
 std::vector<nestalis::CutTable> all ();
 std::vector<nestalis::CutTable> own ();
 void setOwn (const std::vector<nestalis::CutTable> &tables);
-/// Null if there is none with that id.
-const nestalis::CutTable *find (const QString &id);
+/// Empty if there is none with that id.
+std::optional<nestalis::CutTable> find (const QString &id);
+/// A machine's own speed, pierce, kerf… (what a cutting table sets), to keep or put back.
+nestalis::CutSetting ownSettings (const nestalis::CutParams &params);
 bool builtIn (const QString &id);
 /// A new id for a table of one's own.
 QString newId ();
@@ -45,8 +48,10 @@ std::string processOf (MachineKind kind);
 QString describe (const nestalis::CutTable &table, const QString &material, double thickness);
 
 /**
- * Puts on the machine what its table says for this material and thickness. False (the machine as
- * it was) if it follows no table or the table has nothing for them; @p status says which, in words.
+ * Puts on the machine what its table says for this material and thickness. The machine's own
+ * values are kept aside the first time (MachineProfile::own) and put back when the table has
+ * nothing for this material or thickness, or the machine stops following a table: never the
+ * values of another material. True if the table's values are on; @p status says what, in words.
  */
 bool applyTo (MachineProfile &machine, const QString &material, double thickness, QString *status = nullptr);
 } // namespace CutTables
@@ -79,6 +84,9 @@ public:
    void useForMachine ();
    /// Saves what was edited in the table shown (one's own); false and why if a cell is wrong.
    bool store (QString *error = nullptr);
+
+   /// Closing the window (Esc, its ×) keeps what was edited too, as Close does.
+   void reject () override;
 
 private:
    void fillList ();

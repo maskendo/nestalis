@@ -1,5 +1,6 @@
 #pragma once
 #include "nestalis/CutPlan.hpp"
+#include "nestalis/CutTable.hpp"
 
 #include <QDialog>
 #include <QJsonObject>
@@ -31,6 +32,10 @@ struct MachineProfile {
    /// The cutting table it follows (CutTables): speed, pierce, kerf, lead-in, power and gas come
    /// from it for the job's material and thickness. Empty: its own settings, whatever the material.
    QString cutTable;
+   /// Its own speed, pierce, kerf, lead-in, power and gas, kept while it follows a cutting table:
+   /// put back when the table has nothing for the material, or it stops following one.
+   bool hasOwn {false};
+   nestalis::CutSetting own;
 };
 
 /**
@@ -84,6 +89,8 @@ private:
    QComboBox *post_ {nullptr};
    QComboBox *cutTable_ {nullptr};
    QLabel *tableInfo_ {nullptr};
+   bool hasOwn_ {false};
+   nestalis::CutSetting own_;
    QDoubleSpinBox *feed_ {nullptr};
    QDoubleSpinBox *rapid_ {nullptr};
    QDoubleSpinBox *pierce_ {nullptr};

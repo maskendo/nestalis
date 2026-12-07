@@ -229,6 +229,12 @@ QByteArray toJson (const ProjectData &d)
       job[QStringLiteral ("colada")] = d.job.batch;
       root[QStringLiteral ("trabajo")] = job;
    }
+   if (!d.material.isEmpty ()) {
+      root[QStringLiteral ("material")] = QJsonObject {{QStringLiteral ("nombre"), d.material},
+                                                       {QStringLiteral ("espesor"), d.thickness},
+                                                       {QStringLiteral ("densidad"), d.density},
+                                                       {QStringLiteral ("precioKg"), d.pricePerKg}};
+   }
    if (!d.cutSheets.empty ()) {
       QJsonArray cut; // production: the sheets already cut
       for (int s : d.cutSheets) {
@@ -376,6 +382,14 @@ bool fromJson (const QByteArray &json, ProjectData &d, QString *error)
             Posts::setCustom (mine);
          }
       }
+   }
+   const QJsonObject material = root.value (QStringLiteral ("material")).toObject ();
+   out.material = material.value (QStringLiteral ("nombre")).toString ().left (200);
+   out.thickness = std::clamp (material.value (QStringLiteral ("espesor")).toDouble (0.0), 0.0, 1000.0);
+   out.density = std::clamp (material.value (QStringLiteral ("densidad")).toDouble (0.0), 0.0, 30.0);
+   out.pricePerKg = std::clamp (material.value (QStringLiteral ("precioKg")).toDouble (0.0), 0.0, 100000.0);
+   if (out.thickness <= 0.0) {
+      out.material.clear ();
    }
    const QJsonObject job = root.value (QStringLiteral ("trabajo")).toObject ();
    out.job.order = job.value (QStringLiteral ("orden")).toString ();

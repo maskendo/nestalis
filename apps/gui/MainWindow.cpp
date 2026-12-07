@@ -1323,6 +1323,12 @@ QWidget *MainWindow::buildSettingsPanel ()
    connect (material_->lineEdit (), &QLineEdit::editingFinished, this, &MainWindow::onMaterialChanged);
    connect (material_, QOverload<int>::of (&QComboBox::activated), this, [this] { onMaterialChanged (); });
    connect (thickness_, &QDoubleSpinBox::editingFinished, this, &MainWindow::onMaterialChanged);
+   // The arrows and the wheel change it too, without finishing an edit: a moment after.
+   auto *thicknessPause = new QTimer (this);
+   thicknessPause->setSingleShot (true);
+   thicknessPause->setInterval (500);
+   connect (thicknessPause, &QTimer::timeout, this, &MainWindow::onMaterialChanged);
+   connect (thickness_, QOverload<double>::of (&QDoubleSpinBox::valueChanged), thicknessPause, QOverload<>::of (&QTimer::start));
    sheetLayout->addLayout (sheetGrid);
    v->addWidget (sheetCard);
 
@@ -4563,12 +4569,10 @@ void MainWindow::applyCutTable ()
          cutTableInfo_->setToolTip (status);
       }
    }
-   if (!applied) {
-      return;
-   }
+   // The table's values, or the machine's own ones back (never another material's).
    const nestalis::CutParams &a = m.params, &b = machine_.params;
    if (a.feed == b.feed && a.pierceSeconds == b.pierceSeconds && a.kerf == b.kerf && a.leadIn == b.leadIn && a.power == b.power && a.gas == b.gas
-       && a.gasPressure == b.gasPressure && a.markHolesBelow == b.markHolesBelow) {
+       && a.gasPressure == b.gasPressure && a.markHolesBelow == b.markHolesBelow && m.hasOwn == machine_.hasOwn) {
       return;
    }
    machine_ = m;
@@ -6453,6 +6457,13 @@ ProjectData MainWindow::projectData () const
    d.commonLine = commonLine_;
    d.headShield = headShield_;
    d.job = jobInfo_;
+   {
+      const QuoteSettings quote = Quoting::loadSettings ();
+      d.material = quote.material.name;
+      d.thickness = quote.material.thickness;
+      d.density = quote.material.density;
+      d.pricePerKg = quote.material.pricePerKg;
+   }
    for (size_t s = 0; s < cutSheets_.size () && static_cast<int> (s) < layout_.sheetCount (); ++s) {
       if (cutSheets_[s]) {
          d.cutSheets.push_back (static_cast<int> (s));
@@ -6663,6 +6674,21 @@ bool MainWindow::loadProject (const QString &path, bool recovered)
       }
    }
    jobInfo_ = d.job;
+   if (!d.material.isEmpty ()) {
+      // The job's material comes with it: the quote, the documents and the cutting table follow.
+      QuoteSettings quote = Quoting::loadSettings ();
+      quote.material.name = d.material;
+      quote.material.thickness = d.thickness;
+      if (d.density > 0) {
+         quote.material.density = d.density;
+      }
+      if (d.pricePerKg > 0) {
+         quote.material.pricePerKg = d.pricePerKg;
+      }
+      Quoting::saveSettings (quote);
+   }
+   showMaterial ();
+   applyCutTable ();
    cutSheets_.clear ();
    for (int s : d.cutSheets) {
       if (s >= 0 && s < 100000) {

@@ -23,6 +23,7 @@
 #include "ManualDialog.hpp"
 #include "CutTables.hpp"
 #include "HelpDialog.hpp"
+#include "Project.hpp"
 #include "QuoteDialog.hpp"
 #include "ManualText.hpp"
 #include "AiModels.hpp"
@@ -2937,7 +2938,9 @@ static void cutTables (MainWindow &w)
    m.cutTable.clear ();
    w.setMachine (m);
    CHECK (info->text ().contains (I18n::text ("Cutting table: none.").toHtmlEscaped ()));
-   const double ownFeed = w.machine ().params.feed;
+   m = w.machine (); // its own values, as they are now
+   CHECK (!m.hasOwn);
+   const double ownFeed = m.params.feed, ownKerf = m.params.kerf;
    auto setSheet = [&] (const QString &name, double t) {
       material->setCurrentText (name);
       thickness->setValue (t);
@@ -2960,7 +2963,9 @@ static void cutTables (MainWindow &w)
    w.grab (QRect (w.width () - 420, 60, 420, 620)).save ("ui_114_sheet_material.png");
    const double before = w.machine ().params.feed;
    setSheet (I18n::text ("Stainless steel (AISI 304)"), 30.0);
-   CHECK (w.machine ().params.feed == before); // thicker than the table: as it was, and said
+   // Thicker than the table: the machine's own values (not those of the last thickness), and said.
+   std::printf ("cut tables: 30 mm gives %.0f mm/min (own %.0f, last %.0f)\n", w.machine ().params.feed, ownFeed, before);
+   CHECK (w.machine ().params.feed == ownFeed && w.machine ().params.kerf == ownKerf && w.machine ().params.gas.empty () && w.machine ().hasOwn);
    CHECK (info->text ().contains ("#d9822b"));
    setSheet (I18n::text ("Carbon steel (S235)"), 2.0);
    CHECK (w.machine ().params.feed == 9000 && w.machine ().params.gas == "N2");
@@ -3025,6 +3030,11 @@ static void cutTables (MainWindow &w)
       dlg.select (mine);
       dlg.useForMachine ();
       CHECK (dlg.choseTable () && dlg.chosen () == mine);
+      // Closing with Esc or the window's × keeps what was edited too.
+      const int last = dlg.grid ()->rowCount () - 1;
+      dlg.grid ()->item (last, 10)->setText ("nozzle 2.0");
+      dlg.reject ();
+      CHECK (CutTables::find (mine) && CutTables::find (mine)->rows.back ().note == "nozzle 2.0");
    }
    m.cutTable = CutTables::own ().front ().id.c_str ();
    w.setMachine (m);
@@ -3036,6 +3046,34 @@ static void cutTables (MainWindow &w)
       CHECK (w.effectiveCutParams ().gas == "O2");
    }
 
+   // Without a table again: its own values back, and nothing kept aside any more.
+   m = w.machine ();
+   m.cutTable.clear ();
+   w.setMachine (m);
+   CHECK (w.machine ().params.feed == ownFeed && w.machine ().params.kerf == ownKerf && !w.machine ().hasOwn && w.machine ().params.gas.empty ());
+   // A project keeps its material (and brings it back on opening).
+   {
+      ProjectData d;
+      d.material = "Aluminio (5754)";
+      d.thickness = 4.0;
+      d.density = 2.66;
+      d.pricePerKg = 4.5;
+      ProjectData back;
+      QString error;
+      CHECK (Project::fromJson (Project::toJson (d), back, &error));
+      CHECK (back.material == d.material && back.thickness == 4.0 && back.density == 2.66 && back.pricePerKg == 4.5);
+      ProjectData old;
+      CHECK (Project::fromJson (Project::toJson (old), back, &error) && back.material.isEmpty ());
+   }
+   // The machine (with its own values kept aside) goes through the project file.
+   {
+      MachineProfile kept = w.machine ();
+      kept.cutTable = "fiber-3kw";
+      kept.hasOwn = true;
+      kept.own.feed = 1234;
+      const MachineProfile back = MachineDialog::fromJson (MachineDialog::toJson (kept), MachineProfile ());
+      CHECK (back.hasOwn && back.own.feed == 1234 && back.cutTable == "fiber-3kw");
+   }
    CutTables::setOwn ({});
    w.setMachine (keepMachine);
    MachineDialog::save (keepSaved);
@@ -3254,6 +3292,20 @@ static void manualReader (MainWindow &w)
       LocalModel lm;
       QString error;
       CHECK (lm.load (tiny, &error) && lm.loaded ());
+      // A folder with accents in its name (C:\Users\José…): it loads all the same.
+      {
+         const QString accented = QStringLiteral ("manuals/modèle ñ 模型.gguf");
+         QFile::remove (accented);
+         if (QFile::copy (tiny, accented)) {
+            LocalModel other;
+            QString why;
+            CHECK (other.load (accented, &why) && other.loaded ());
+            std::printf ("manual: a model in a path with accents: %s\n", other.loaded () ? "loaded" : qPrintable (why));
+         } else {
+            // (Wine with a C locale cannot name such files; Windows and Linux can.)
+            std::printf ("manual: this system cannot name a file with accents: not tried\n");
+         }
+      }
       std::printf ("manual: tiny model %s (%s)\n", qPrintable (lm.modelDescription ()), qPrintable (error));
       CHECK (lm.formatted ("SYS", "USER").find ("<|im_start|>user\nUSER<|im_end|>") != std::string::npos);
       const auto &q = nestalis::ManualAssistant::questions ().front ();
@@ -3346,6 +3398,8 @@ static void manualReader (MainWindow &w)
       QString error;
       const QStringList offered = ServerModel::models (url, &error);
       CHECK (offered == QStringList ({"qwen3.5:4b", "phi4-mini"}));
+      // Written without http:// (as Ollama's address is usually given).
+      CHECK (ServerModel::models (QStringLiteral ("127.0.0.1:%1").arg (api.serverPort ()), &error) == offered);
       const AiModels::Choice keep = AiModels::saved ();
       AiModels::Choice server;
       server.kind = AiModels::Choice::Server;

@@ -209,6 +209,17 @@ MachineProfile MachineDialog::load ()
    m.params.power = s.value (QStringLiteral ("power"), m.params.power).toInt ();
    m.params.gas = s.value (QStringLiteral ("gas"), QString::fromStdString (m.params.gas)).toString ().toStdString ();
    m.params.gasPressure = get ("gasPressure", m.params.gasPressure);
+   m.hasOwn = s.value (QStringLiteral ("own/kept"), false).toBool ();
+   if (m.hasOwn) {
+      m.own.feed = get ("own/feed", m.params.feed);
+      m.own.pierceSeconds = get ("own/pierce", m.params.pierceSeconds);
+      m.own.kerf = get ("own/kerf", m.params.kerf);
+      m.own.leadIn = get ("own/leadIn", m.params.leadIn);
+      m.own.power = s.value (QStringLiteral ("own/power"), 100).toInt ();
+      m.own.gas = s.value (QStringLiteral ("own/gas")).toString ().toStdString ();
+      m.own.pressure = get ("own/pressure", 0.0);
+      m.own.drillBelow = get ("own/drill", m.params.markHolesBelow);
+   }
    s.endGroup ();
    return m;
 }
@@ -254,6 +265,15 @@ void MachineDialog::save (const MachineProfile &m)
    s.setValue (QStringLiteral ("power"), m.params.power);
    s.setValue (QStringLiteral ("gas"), QString::fromStdString (m.params.gas));
    s.setValue (QStringLiteral ("gasPressure"), m.params.gasPressure);
+   s.setValue (QStringLiteral ("own/kept"), m.hasOwn);
+   s.setValue (QStringLiteral ("own/feed"), m.own.feed);
+   s.setValue (QStringLiteral ("own/pierce"), m.own.pierceSeconds);
+   s.setValue (QStringLiteral ("own/kerf"), m.own.kerf);
+   s.setValue (QStringLiteral ("own/leadIn"), m.own.leadIn);
+   s.setValue (QStringLiteral ("own/power"), m.own.power);
+   s.setValue (QStringLiteral ("own/gas"), QString::fromStdString (m.own.gas));
+   s.setValue (QStringLiteral ("own/pressure"), m.own.pressure);
+   s.setValue (QStringLiteral ("own/drill"), m.own.drillBelow);
    s.endGroup ();
 }
 
@@ -292,6 +312,16 @@ QJsonObject MachineDialog::toJson (const MachineProfile &m)
    machine[QStringLiteral ("postprocesador")] = m.post;
    if (!m.cutTable.isEmpty ()) {
       machine[QStringLiteral ("tablaCorte")] = m.cutTable;
+   }
+   if (m.hasOwn) {
+      machine[QStringLiteral ("propios")] = QJsonObject {{QStringLiteral ("avance"), m.own.feed},
+                                                         {QStringLiteral ("perforacion"), m.own.pierceSeconds},
+                                                         {QStringLiteral ("sangria"), m.own.kerf},
+                                                         {QStringLiteral ("entrada"), m.own.leadIn},
+                                                         {QStringLiteral ("potencia"), m.own.power},
+                                                         {QStringLiteral ("gas"), QString::fromStdString (m.own.gas)},
+                                                         {QStringLiteral ("presion"), m.own.pressure},
+                                                         {QStringLiteral ("taladrar"), m.own.drillBelow}};
    }
    if (p.power != 100) {
       machine[QStringLiteral ("potencia")] = p.power;
@@ -344,6 +374,18 @@ MachineProfile MachineDialog::fromJson (const QJsonObject &machine, const Machin
    p.sheetChange = machine.value (QStringLiteral ("cambioChapa")).toDouble (p.sheetChange);
    m.post = machine.value (QStringLiteral ("postprocesador")).toString (QStringLiteral ("iso"));
    m.cutTable = machine.value (QStringLiteral ("tablaCorte")).toString ();
+   const QJsonObject own = machine.value (QStringLiteral ("propios")).toObject ();
+   m.hasOwn = !own.isEmpty ();
+   if (m.hasOwn) {
+      m.own.feed = own.value (QStringLiteral ("avance")).toDouble (p.feed);
+      m.own.pierceSeconds = own.value (QStringLiteral ("perforacion")).toDouble (p.pierceSeconds);
+      m.own.kerf = own.value (QStringLiteral ("sangria")).toDouble (p.kerf);
+      m.own.leadIn = own.value (QStringLiteral ("entrada")).toDouble (p.leadIn);
+      m.own.power = std::clamp (own.value (QStringLiteral ("potencia")).toInt (100), 1, 100);
+      m.own.gas = own.value (QStringLiteral ("gas")).toString ().toStdString ();
+      m.own.pressure = own.value (QStringLiteral ("presion")).toDouble (0.0);
+      m.own.drillBelow = own.value (QStringLiteral ("taladrar")).toDouble (p.markHolesBelow);
+   }
    p.power = std::clamp (machine.value (QStringLiteral ("potencia")).toInt (100), 1, 100);
    p.gas = machine.value (QStringLiteral ("gas")).toString ().toStdString ();
    p.gasPressure = machine.value (QStringLiteral ("presionGas")).toDouble (0.0);
@@ -804,6 +846,8 @@ void MachineDialog::fill (const MachineProfile &m)
    shortNames_->setChecked (m.shortNames);
    sheetPdf_->setChecked (m.sheetPdf);
    cutTable_->setCurrentIndex (std::max (0, cutTable_->findData (m.cutTable)));
+   hasOwn_ = m.hasOwn;
+   own_ = m.own;
    filling_ = false;
    updateNamePreview ();
    followTable ();
@@ -828,16 +872,19 @@ void MachineDialog::followTable ()
       s->setEnabled (!on);
       s->setToolTip (on ? from : QString ());
    }
-   if (!on) {
-      tableInfo_->setText (T ("The speed, pierce, kerf and lead-in typed below are used for every material."));
-      return;
-   }
    MachineProfile m = profile ();
    const QuoteSettings job = Quoting::loadSettings ();
    QString status;
    const bool applied = CutTables::applyTo (m, job.material.name, job.material.thickness, &status);
-   tableInfo_->setText (status + (applied ? QString () : QStringLiteral ("\n") + T ("Until it has a row for them, the values below are used.")));
-   if (applied) {
+   const bool restored = !on && hasOwn_;
+   hasOwn_ = m.hasOwn;
+   own_ = m.own;
+   if (!on) {
+      tableInfo_->setText (T ("The speed, pierce, kerf and lead-in typed below are used for every material."));
+   } else {
+      tableInfo_->setText (status + (applied ? QString () : QStringLiteral ("\n") + T ("Until it has a row for them, the machine's own values are used.")));
+   }
+   if (on || restored) {
       const bool was = filling_;
       filling_ = true;
       feed_->setValue (m.params.feed);
@@ -989,7 +1036,10 @@ MachineProfile MachineDialog::profile () const
    m.sheetPdf = sheetPdf_->isChecked ();
    // Power and gas come only from a cutting table.
    m.cutTable = cutTable_ ? cutTable_->currentData ().toString () : QString ();
+   m.hasOwn = hasOwn_;
+   m.own = own_;
    if (!m.cutTable.isEmpty ()) {
+      // The fields hold the table's values: its own ones are those kept.
       const QuoteSettings job = Quoting::loadSettings ();
       CutTables::applyTo (m, job.material.name, job.material.thickness);
    }

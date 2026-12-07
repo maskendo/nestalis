@@ -101,16 +101,28 @@ std::vector<CutTable> all ()
    return out;
 }
 
-const CutTable *find (const QString &id)
+std::optional<CutTable> find (const QString &id)
 {
-   static std::vector<CutTable> cache; // the tables found last (own ones change)
-   cache = all ();
-   for (const CutTable &t : cache) {
+   for (const CutTable &t : all ()) {
       if (QString::fromStdString (t.id) == id) {
-         return &t;
+         return t;
       }
    }
-   return nullptr;
+   return std::nullopt;
+}
+
+CutSetting ownSettings (const nestalis::CutParams &p)
+{
+   CutSetting s;
+   s.feed = p.feed;
+   s.pierceSeconds = p.pierceSeconds;
+   s.kerf = p.kerf;
+   s.leadIn = p.leadIn;
+   s.power = p.power;
+   s.gas = p.gas;
+   s.pressure = p.gasPressure;
+   s.drillBelow = p.markHolesBelow;
+   return s;
 }
 
 bool builtIn (const QString &id)
@@ -254,14 +266,27 @@ QString describe (const CutTable &table, const QString &material, double thickne
 
 bool applyTo (MachineProfile &machine, const QString &material, double thickness, QString *status)
 {
+   // Back to its own values (those it had before following a table).
+   auto restore = [&machine] {
+      if (machine.hasOwn) {
+         CutTable::apply (machine.own, machine.params);
+      }
+   };
    if (machine.cutTable.isEmpty ()) {
+      restore ();
+      machine.hasOwn = false;
       if (status) {
          *status = T ("No cutting table: the machine's own settings.");
       }
       return false;
    }
-   const CutTable *table = find (machine.cutTable);
+   if (!machine.hasOwn) {
+      machine.own = ownSettings (machine.params);
+      machine.hasOwn = true;
+   }
+   const std::optional<CutTable> table = find (machine.cutTable);
    if (!table) {
+      restore ();
       if (status) {
          *status = T ("The machine's cutting table is no longer there: its own settings are used.");
       }
@@ -272,6 +297,7 @@ bool applyTo (MachineProfile &machine, const QString &material, double thickness
       *status = name (*table) + QStringLiteral (" · ") + describe (*table, material, thickness);
    }
    if (!m.usable ()) {
+      restore ();
       return false;
    }
    CutTable::apply (m.setting, machine.params);
@@ -540,7 +566,7 @@ void CutTableDialog::select (const QString &id)
 
 void CutTableDialog::showTable (const QString &id)
 {
-   const CutTable *t = CutTables::find (id);
+   const std::optional<CutTable> t = CutTables::find (id);
    if (!t) {
       return;
    }
@@ -663,7 +689,7 @@ void CutTableDialog::duplicateCurrent ()
 {
    store ();
    CutTable t;
-   const CutTable *from = CutTables::find (current_);
+   const std::optional<CutTable> from = CutTables::find (current_);
    if (!from) {
       return;
    }
@@ -748,6 +774,18 @@ void CutTableDialog::updateTry ()
    tryResult_->setText (CutTables::describe (t, tryMaterial_->currentText (), tryThickness_->value ()));
    use_->setEnabled (current_ != machineTable_);
    use_->setText (current_ == machineTable_ ? T ("The machine follows this table") : T ("Use for this machine"));
+}
+
+void CutTableDialog::reject ()
+{
+   QString error;
+   if (!store (&error)) {
+      if (QMessageBox::question (this, T ("Cutting tables"), error + QStringLiteral ("\n\n") + T ("Close without keeping the changes to this table?"))
+          != QMessageBox::Yes) {
+         return;
+      }
+   }
+   QDialog::reject ();
 }
 
 QString CutTableDialog::tryText () const

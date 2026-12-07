@@ -53,6 +53,9 @@ struct ProjectData {
    bool layoutLost {false}; ///< the placement was damaged: only the list of parts could be read
    JobInfo job;
    std::vector<int> cutSheets; ///< the sheets marked as cut (production), by index
+   /// The sheet's material (empty in projects of 0.5.1 and before: the one in use is kept).
+   QString material;
+   double thickness {0.0}, density {0.0}, pricePerKg {0.0};
 };
 
 namespace Project
