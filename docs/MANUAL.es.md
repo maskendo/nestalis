@@ -26,6 +26,7 @@ Abajo de la vista, la **barra de resultados** da en todo momento las piezas, las
 - **Izquierda:** la lista de piezas. El botón derecho sobre una pieza abre todo lo que se puede hacer con ella.
 - **Centro:** las chapas. Rueda del ratón para acercar, arrastrar el fondo para mover, doble clic (o **F**) para verlas enteras.
 - **Derecha:** los bloques Chapa, Colocación y Corte. La flecha junto al título de cada bloque lo pliega.
+- **Ayuda en cada ventana.** Cada ventana abre este manual en su propio tema de tres formas, todas iguales: el botón **Ayuda** de abajo, la tecla **F1** y, en Windows, el **?** de la barra de título. En la ventana principal, **F1** o el **?** de arriba a la derecha.
 
 **¿No encuentras algo?** Pulsa **Ctrl+K** y escribe lo que buscas («hoja de taller», «girar», «retal»…): sale la función, con su atajo, y se ejecuta con Intro. Todas las funciones están también en los menús.
 

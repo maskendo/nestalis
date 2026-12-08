@@ -91,7 +91,13 @@
 #include <QPainterPath>
 #include <QFileInfo>
 #include <QMenuBar>
+#ifdef Q_OS_WIN
+// Only this, not <windows.h>: its macros ("hyper", "small"…) clash with the names of the checks.
+extern "C" __declspec (dllimport) std::intptr_t __stdcall SendMessageW (void *window, unsigned message, std::uintptr_t w, std::intptr_t l);
+#endif
+#include <QDialogButtonBox>
 #include <QKeyEvent>
+#include <QWhatsThis>
 #include <QToolButton>
 #include <QComboBox>
 #include <algorithm>
@@ -1148,9 +1154,102 @@ static void collectTexts (QWidget *root, const QString &where)
    }
 }
 
+// The same help in every window: the «?» of the title bar and F1 open the manual at the window's
+// topic (the «?» did nothing), and a window with a topic and the usual buttons has «Help».
+static void sameHelp (QWidget *root, const QString &where)
+{
+   auto *dialog = qobject_cast<QDialog *> (root);
+   if (!dialog || root->window () != root || qobject_cast<HelpDialog *> (root)) {
+      return;
+   }
+   const QString topic = HelpDialog::topicOf (root);
+   auto *button = root->findChild<QPushButton *> (QStringLiteral ("helpButton"));
+   bool box = false;
+   for (QDialogButtonBox *b : root->findChildren<QDialogButtonBox *> ()) {
+      box = box || (b->window () == root && b->isVisible ());
+   }
+   std::printf ("help: %s (%s): topic «%s», Help button %s\n", qPrintable (where), root->metaObject ()->className (), qPrintable (topic),
+                button && button->isVisible () ? "yes" : "no");
+   CHECK (!topic.isEmpty ());
+   (void) box;
+   CHECK (button && button->isVisible ()); // every window with a topic has «Help»
+   const auto shownHelp = [] () -> HelpDialog * {
+      for (QWidget *top : QApplication::topLevelWidgets ()) {
+         if (auto *h = qobject_cast<HelpDialog *> (top); h && h->isVisible ()) {
+            return h;
+         }
+      }
+      return nullptr;
+   };
+   const auto closeHelp = [&] {
+      if (HelpDialog *h = shownHelp ()) {
+         h->close ();
+      }
+      pump (50);
+      CHECK (shownHelp () == nullptr);
+   };
+   closeHelp ();
+   const auto opened = [&] (const char *how) {
+      pump (400); // F1 presses the «Help» button, which clicks itself 100 ms later (as it shows it pressed)
+      HelpDialog *h = shownHelp ();
+      std::printf ("help: %s: %s opens %s\n", qPrintable (where), how, h ? qPrintable ("«" + h->current () + "»") : "nothing");
+      CHECK (h != nullptr);
+      CHECK (!QWhatsThis::inWhatsThisMode ());
+      if (h) {
+         CHECK (h->current () == topic);
+         CHECK (!(h->windowFlags () & Qt::WindowContextHelpButtonHint)); // the help has no «?» of its own
+      }
+      closeHelp ();
+   };
+   // The «?» of the title bar.
+   root->activateWindow ();
+   QApplication::setActiveWindow (root);
+   pump (20);
+#ifdef Q_OS_WIN
+   // As Windows sends it when the «?» is clicked.
+   SendMessageW (reinterpret_cast<void *> (root->winId ()), 0x0112 /* WM_SYSCOMMAND */, 0xF180 /* SC_CONTEXTHELP */, 0);
+#else
+   QEvent whatsThis (QEvent::EnterWhatsThisMode);
+   QCoreApplication::sendEvent (qApp, &whatsThis);
+#endif
+   opened ("the «?»");
+   QApplication::setActiveWindow (root);
+   // F1.
+   QWidget *target = root->focusWidget () ? root->focusWidget () : root;
+   QKeyEvent f1 (QEvent::KeyPress, Qt::Key_F1, Qt::NoModifier);
+   QCoreApplication::sendEvent (target, &f1);
+   opened ("F1");
+   if (button) {
+      button->click ();
+      opened ("the Help button");
+   }
+   QApplication::setActiveWindow (root);
+}
+
+static void helpEverywhere (MainWindow &w)
+{
+   // In the windows the connection checks open (they run under Windows too).
+   {
+      JobDialog dlg (w.jobInfo (), "project", &w);
+      dlg.show ();
+      pump (100);
+      sameHelp (&dlg, "job");
+   }
+   StockDialog *sd = w.showStock ();
+   pump (200);
+   sameHelp (sd, "stock");
+   sd->close ();
+   ConnectionDialog *d = w.showConnection ();
+   pump (200);
+   sameHelp (d, "connection");
+   d->close ();
+   pump (50);
+}
+
 // Texts that do not fit in their label or button (a word cut at the edge), in a window as shown.
 static int clippedTexts (QWidget *root, const QString &where)
 {
+   sameHelp (root, where);
    int found = 0;
    for (QWidget *child : root->findChildren<QWidget *> ()) {
       if (!child->isVisible () || child->window () != root->window ()) {
@@ -2994,11 +3093,17 @@ static void helpManual (MainWindow &w)
    // The windows that need it have their Help button, which opens their topic.
    {
       PostDialog posts (QStringLiteral ("iso"), [] (const nestalis::PostProcessor &) { return QString (); }, &w);
+      posts.show ();
+      pump (50);
       CHECK (posts.findChild<QPushButton *> ("helpButton") != nullptr);
+      sameHelp (&posts, "postprocessors");
    }
    {
       MachineDialog machine (w.machine (), &w);
+      machine.show ();
+      pump (50);
       CHECK (machine.findChild<QPushButton *> ("helpButton") != nullptr);
+      sameHelp (&machine, "machine");
    }
 }
 
@@ -4542,6 +4647,7 @@ int main (int argc, char **argv)
       anyMachine (w);
       manualReader (w);
       cutTables (w);
+      helpEverywhere (w);
       helpManual (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
@@ -4598,6 +4704,7 @@ int main (int argc, char **argv)
       anyMachine (w);
       manualReader (w);
       cutTables (w);
+      helpEverywhere (w);
       std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
       return fails ? 1 : 0;
    }
@@ -5793,6 +5900,7 @@ int main (int argc, char **argv)
    manualReader (w);
    cutTables (w);
    helpManual (w);
+   helpEverywhere (w);
    unnest (w);
    std::printf (fails ? "RESULT: %d FAILED\n" : "RESULT: all correct\n", fails);
    return fails ? 1 : 0;

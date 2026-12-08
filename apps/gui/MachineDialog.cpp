@@ -755,7 +755,6 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    ok->setIcon (QIcon ());
    buttons->button (QDialogButtonBox::Cancel)->setText (T ("Cancel"));
    buttons->button (QDialogButtonBox::Cancel)->setIcon (QIcon ());
-   buttons->addButton (HelpDialog::button (QStringLiteral ("cutting"), this), QDialogButtonBox::HelpRole);
    root->addWidget (buttons);
    connect (buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
    connect (buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

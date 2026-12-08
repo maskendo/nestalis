@@ -1,4 +1,5 @@
 #include "ProgramViewer.hpp"
+#include "HelpDialog.hpp"
 #include "I18n.hpp"
 #include "Theme.hpp"
 
@@ -645,6 +646,14 @@ ProgramViewer::ProgramViewer (Hooks hooks, QWidget *parent) : QDialog (parent), 
    bar->addWidget (new QLabel (T ("Show")));
    bar->addWidget (sheets_);
    root->addLayout (bar);
+   // Like every window: «Help» on the left, «Close» on the right.
+   auto *closeRow = new QHBoxLayout;
+   closeRow->addWidget (HelpDialog::button (QStringLiteral ("posts"), this));
+   closeRow->addStretch ();
+   auto *closeButton = new QPushButton (T ("Close"));
+   connect (closeButton, &QPushButton::clicked, this, &QDialog::close);
+   closeRow->addWidget (closeButton);
+   root->addLayout (closeRow);
 
    timer_ = new QTimer (this);
    timer_->setInterval (30);

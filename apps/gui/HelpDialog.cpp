@@ -2,7 +2,10 @@
 #include "I18n.hpp"
 #include "Theme.hpp"
 
+#include <QApplication>
 #include <QDesktopServices>
+#include <QDialogButtonBox>
+#include <QKeyEvent>
 #include <QFile>
 #include <QHash>
 #include <QShortcut>
@@ -101,6 +104,7 @@ std::vector<HelpDialog::Topic> HelpDialog::topics ()
 HelpDialog::HelpDialog (const QString &topic, QWidget *parent) : QDialog (parent), topics_ (topics ())
 {
    setWindowTitle (T ("Nestalis help"));
+   setWindowFlag (Qt::WindowContextHelpButtonHint, false); // it is the help
    setObjectName (QStringLiteral ("helpDialog"));
    resize (1080, 760);
    auto *v = new QVBoxLayout (this);
@@ -274,7 +278,8 @@ void HelpDialog::open (const QString &topic, QWidget *parent)
    // One help window, beside the work (not modal: one can read and do at once). Opened from a
    // window that blocks the others, it belongs to that window, or it could not be used.
    QWidget *top = parent ? parent->window () : nullptr;
-   if (shown && shown->parentWidget () != top) {
+   // A help window just closed is on its way out (it deletes itself): a new one, not that one.
+   if (shown && (shown->parentWidget () != top || !shown->isVisible ())) {
       shown->deleteLater ();
       shown = nullptr;
    }
@@ -298,7 +303,146 @@ QPushButton *HelpDialog::button (const QString &topic, QWidget *parent)
    b->setToolTip (T ("What this window is for, in the manual (F1)"));
    b->setShortcut (QKeySequence::HelpContents);
    QObject::connect (b, &QPushButton::clicked, b, [b, topic] { HelpDialog::open (topic, b); });
+   if (parent) {
+      parent->setProperty ("helpTopic", topic); // the «?» and F1 open the same topic
+   }
    return b;
+}
+
+namespace
+{
+/// The topic of each window of the program, by its class (one place, so none is forgotten).
+QString topicOfClass (const QWidget *w)
+{
+   static const QHash<QString, QString> topics {
+      {QStringLiteral ("PartEditor"), QStringLiteral ("parts")},
+      {QStringLiteral ("PartLibraryDialog"), QStringLiteral ("parts")},
+      {QStringLiteral ("PartInfoDialog"), QStringLiteral ("parts")},
+      {QStringLiteral ("PartCheckDialog"), QStringLiteral ("parts")},
+      {QStringLiteral ("BentPartDialog"), QStringLiteral ("parts")},
+      {QStringLiteral ("TextPartsDialog"), QStringLiteral ("parts")},
+      {QStringLiteral ("ImagePartsDialog"), QStringLiteral ("parts")},
+      {QStringLiteral ("PressBrakeDialog"), QStringLiteral ("parts")},
+      {QStringLiteral ("KFactorDialog"), QStringLiteral ("parts")},
+      {QStringLiteral ("StockDialog"), QStringLiteral ("sheet")},
+      {QStringLiteral ("SheetCompareDialog"), QStringLiteral ("sheet")},
+      {QStringLiteral ("SheetZonesDialog"), QStringLiteral ("sheet")},
+      {QStringLiteral ("MachineDialog"), QStringLiteral ("cutting")},
+      {QStringLiteral ("MachineCompareDialog"), QStringLiteral ("cutting")},
+      {QStringLiteral ("ShieldDialog"), QStringLiteral ("cutting")},
+      {QStringLiteral ("CutTableDialog"), QStringLiteral ("cuttables")},
+      {QStringLiteral ("PostDialog"), QStringLiteral ("posts")},
+      {QStringLiteral ("ProgramViewer"), QStringLiteral ("posts")},
+      {QStringLiteral ("MachineFinder"), QStringLiteral ("posts")},
+      {QStringLiteral ("ManualDialog"), QStringLiteral ("ai")},
+      {QStringLiteral ("AiModelsDialog"), QStringLiteral ("ai")},
+      {QStringLiteral ("ConnectionDialog"), QStringLiteral ("send")},
+      {QStringLiteral ("JobDialog"), QStringLiteral ("send")},
+      {QStringLiteral ("QuoteDialog"), QStringLiteral ("documents")},
+      {QStringLiteral ("JobLogDialog"), QStringLiteral ("documents")},
+      {QStringLiteral ("WhatsNewDialog"), QStringLiteral ("start")},
+      {QStringLiteral ("ReportDialog"), QStringLiteral ("faq")},
+   };
+   const QString own = w->property ("helpTopic").toString ();
+   return own.isEmpty () ? topics.value (QString::fromLatin1 (w->metaObject ()->className ())) : own;
+}
+
+class HelpEverywhere : public QObject
+{
+public:
+   bool eventFilter (QObject *watched, QEvent *event) override
+   {
+      switch (event->type ()) {
+      case QEvent::EnterWhatsThisMode: {
+         // The «?» of the title bar: Qt would wait for a click on a part of the window to tell
+         // about it, and none has such a text; it opens the manual instead, at the window's topic.
+         QWidget *w = QApplication::activeWindow () ? QApplication::activeWindow () : QApplication::activeModalWidget ();
+         if (w && !qobject_cast<HelpDialog *> (w)) {
+            HelpDialog::open (HelpDialog::topicOf (w), w);
+         }
+         return true;
+      }
+      case QEvent::KeyPress: {
+         // F1 in any window (the main window has its own).
+         const auto *key = static_cast<QKeyEvent *> (event);
+         auto *widget = qobject_cast<QWidget *> (watched);
+         if (key->key () == Qt::Key_F1 && key->modifiers () == Qt::NoModifier && widget && qobject_cast<QDialog *> (widget->window ())
+             && !qobject_cast<HelpDialog *> (widget->window ())) {
+            HelpDialog::open (HelpDialog::topicOf (widget->window ()), widget->window ());
+            return true;
+         }
+         break;
+      }
+      case QEvent::Show: {
+         // A window with its own topic and the usual buttons at the bottom gets a «Help» button.
+         auto *dialog = qobject_cast<QDialog *> (watched);
+         if (!dialog || qobject_cast<HelpDialog *> (dialog) || dialog->findChild<QPushButton *> (QStringLiteral ("helpButton"))) {
+            break;
+         }
+         const QString topic = topicOfClass (dialog);
+         if (topic.isEmpty ()) {
+            break;
+         }
+         // With the usual buttons (OK, Cancel…): «Help» on their left, at the left edge (the box
+         // itself would put it on the right in Linux and on the left in Windows).
+         for (QDialogButtonBox *box : dialog->findChildren<QDialogButtonBox *> ()) {
+            if (box->window () != dialog || box->orientation () != Qt::Horizontal) {
+               continue;
+            }
+            for (QLayout *layout : dialog->findChildren<QLayout *> ()) {
+               if (layout->indexOf (box) < 0) {
+                  continue;
+               }
+               auto *row = new QWidget;
+               auto *h = new QHBoxLayout (row);
+               h->setContentsMargins (0, 0, 0, 0);
+               layout->replaceWidget (box, row);
+               h->addWidget (HelpDialog::button (topic, dialog));
+               h->addWidget (box, 1);
+               return QObject::eventFilter (watched, event);
+            }
+         }
+         // A row of its own with «Close»: «Help» goes first in that row, as in the other windows.
+         for (QPushButton *close : dialog->findChildren<QPushButton *> ()) {
+            if (close->window () != dialog || close->text () != T ("Close")) {
+               continue;
+            }
+            for (QBoxLayout *row : dialog->findChildren<QBoxLayout *> ()) {
+               if (row->indexOf (close) >= 0) {
+                  row->insertWidget (0, HelpDialog::button (topic, dialog));
+                  return QObject::eventFilter (watched, event);
+               }
+            }
+         }
+         break;
+      }
+      default:
+         break;
+      }
+      return QObject::eventFilter (watched, event);
+   }
+};
+} // namespace
+
+QString HelpDialog::topicOf (const QWidget *window)
+{
+   for (const QWidget *w = window; w; w = w->parentWidget ()) {
+      const QString topic = topicOfClass (w);
+      if (!topic.isEmpty ()) {
+         return topic;
+      }
+   }
+   return QString ();
+}
+
+void HelpDialog::installEverywhere ()
+{
+   static HelpEverywhere *filter = nullptr;
+   if (!filter && qApp) {
+      filter = new HelpEverywhere;
+      filter->setParent (qApp);
+      qApp->installEventFilter (filter);
+   }
 }
 
 void HelpDialog::setActionHandler (std::function<void (const QString &)> handler)

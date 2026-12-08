@@ -399,6 +399,7 @@ static bool isCncProgram (const QString &path)
 MainWindow::MainWindow (QWidget *parent)
    : QMainWindow (parent)
 {
+   HelpDialog::installEverywhere (); // «?», F1 and «Help» open the same topic in every window
    setWindowTitle (T ("Nestalis"));
    setWindowIcon (QIcon (QStringLiteral (":/theme/logo.png")));
    resize (1440, 900);
@@ -6019,6 +6020,7 @@ void MainWindow::showShortcuts ()
 {
    QDialog dialog (this);
    dialog.setWindowTitle (T ("Keyboard shortcuts"));
+   dialog.setProperty ("helpTopic", QStringLiteral ("shortcuts"));
    auto *v = new QVBoxLayout (&dialog);
    auto *text = new QLabel (shortcutsText ());
    text->setTextFormat (Qt::RichText);

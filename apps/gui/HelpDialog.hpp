@@ -34,6 +34,12 @@ public:
    static void open (const QString &topic, QWidget *parent);
    /// A «Help» button that opens the manual at a topic, for the bottom of a window.
    static QPushButton *button (const QString &topic, QWidget *parent);
+   /// The topic of the manual that tells about a window: its own, or that of the window it was
+   /// opened from (a small window of the part editor tells about parts). Empty if none.
+   static QString topicOf (const QWidget *window);
+   /// The same help in every window of the program: the «?» of the title bar (Windows), F1 and the
+   /// «Help» button (added at the bottom of the windows that have a topic) open its topic.
+   static void installEverywhere ();
    /// What a link "help:action-…" asks of the main window (the full list of shortcuts).
    static void setActionHandler (std::function<void (const QString &)> handler);
 

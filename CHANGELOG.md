@@ -2,6 +2,23 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.5.5
+
+The same help in every window.
+
+### Fixed
+
+- **The «?» of the title bar (Windows) did nothing useful**: it turned the pointer into a question mark that waited for a click, and no part of the windows had anything to tell. It now opens the manual at the window's topic, as the «Help» button does.
+- **Only five windows had a «Help» button.** Every window with a topic in the manual now has one, always in the same place, at the left of the bottom row: library, job, stock, job log, connection, program viewer and the others with the usual buttons at the bottom The topic of each window is set in one place, so a new window cannot be forgotten.
+- **F1 worked only in the windows with a «Help» button**; it now works in every window. A small window (the corners or the size of a part) opens the topic of the window it comes from.
+- **The help window had a «?» of its own**, which opened nothing; it no longer has it.
+- **Help closed and opened again quickly** (with F1, say) could stay closed; it now opens.
+- The connection window and the program viewer end, as the others, with «Help» and «Close».
+
+### Changed
+
+- The manual (The window) tells how to open the help from any window.
+
 ## 0.5.4
 
 Texts that did not fit, above all on Windows.

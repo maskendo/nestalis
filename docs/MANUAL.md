@@ -26,6 +26,7 @@ Under the view, the **results bar** always gives the parts, the sheets, the use 
 - **Left:** the list of parts. The right mouse button on a part opens everything that can be done with it.
 - **Centre:** the sheets. Mouse wheel to zoom, drag the background to move, double-click (or **F**) to see them whole.
 - **Right:** the Sheet, Placement and Cutting blocks. The arrow next to each block's title folds it.
+- **Help in every window.** Each window opens this manual at its own topic in three ways, all alike: the **Help** button at the bottom, the **F1** key and, on Windows, the **?** of the title bar. In the main window, **F1** or the **?** at the top right.
 
 **Can't find something?** Press **Ctrl+K** and type what you are looking for ("shop sheet", "rotate", "remnant"…): the command comes up, with its shortcut, and runs with Enter. Every command is also in the menus.
 

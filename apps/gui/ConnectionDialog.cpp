@@ -1,4 +1,5 @@
 #include "ConnectionDialog.hpp"
+#include "HelpDialog.hpp"
 #include "I18n.hpp"
 #include "nestalis/ProgramReader.hpp"
 #include "MachineLink.hpp"
@@ -58,7 +59,6 @@ QString stateName (const QString &grbl)
 ConnectionDialog::ConnectionDialog (GrblLink *link, Hooks hooks, QWidget *parent) : QDialog (parent), link_ (link), hooks_ (std::move (hooks))
 {
    setWindowTitle (T ("Connection with the machine"));
-   setWindowFlag (Qt::WindowContextHelpButtonHint, false);
    auto *v = new QVBoxLayout (this);
    auto *intro = new QLabel (T ("Sends the job to the real machine. With a folder, the machine loads the programs you "
                                 "leave in it (network or USB stick). Over USB or network, for GRBL controls, Nestalis "
@@ -244,6 +244,14 @@ ConnectionDialog::ConnectionDialog (GrblLink *link, Hooks hooks, QWidget *parent
    command_ = new QLineEdit;
    command_->setPlaceholderText (T ("Command for the machine (for example $$, G0 X0 Y0) and Enter"));
    v->addWidget (command_);
+   // Like every window: «Help» on the left, «Close» on the right.
+   auto *closeRow = new QHBoxLayout;
+   closeRow->addWidget (HelpDialog::button (QStringLiteral ("send"), this));
+   closeRow->addStretch ();
+   auto *closeButton = new QPushButton (T ("Close"));
+   connect (closeButton, &QPushButton::clicked, this, &QDialog::close);
+   closeRow->addWidget (closeButton);
+   v->addLayout (closeRow);
 
    // Each kind of connection takes the room of its own settings: the stack took that of the
    // tallest page, and left a gap under the short ones (the virtual machine, the folder).
