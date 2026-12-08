@@ -72,6 +72,8 @@ add_executable(nestalis_gui WIN32
   Community.cpp
   View3D.hpp
   View3D.cpp
+  CornerTools.hpp
+  CornerTools.cpp
   FlowLayout.hpp
   FlowLayout.cpp
   PartInfo.hpp

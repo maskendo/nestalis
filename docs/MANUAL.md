@@ -37,6 +37,7 @@ Under the view, the **results bar** always gives the parts, the sheets, the use 
 - **Library** (Ctrl+B): 40 typical shapes to measure (plates, flanges, washers, gears, sprockets, brackets, signs…). Type the measurements, look at the preview and add it. With the right button on a part of the list, **Save to my library** keeps it for other jobs.
 - **Draw** opens the part editor: rectangles, circles, polygons, arcs, holes, chamfers and fillets, with dimensions.
 - **Text to parts**, **Image to part** (traces a logo or a drawing) and **Bent part** (a profile or a tray from its dimensions, with its exact flat pattern) are on the Parts tab.
+- **The 3D view** (in the part editor, **See in 3D**, and in the bent part): drag to turn it, the wheel zooms. The buttons in its top right corner **fit** it, show it **over the whole window** (the drawing or the flat pattern hidden; the same button brings it back) and, in the editor, **close** it (the drawing alone). Keys: **F** to fit, **1 2 3 4** for the views, arrows to turn it.
 - **Bill of materials (CSV)** from the ERP or the CAD: **⋯** menu of the Parts block › *Import part list (CSV)…*
 - **Check the parts** (F8) looks for what may not come out well with that thickness and that machine: areas thinner than the beam, holes too small, parts that do not fit…
 - **Right button on a part:** details and how many fit, rotations allowed (for example only 0° and 180°, to keep the grain), urgent part (goes on the first sheets), filler part (only in the free space), mirror…

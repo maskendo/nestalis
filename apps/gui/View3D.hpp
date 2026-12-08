@@ -32,6 +32,8 @@ public:
 
    void setPreset (Preset preset);
    void fit ();
+   /// The buttons over its top right corner: «Fit» always; the window it is in adds the others.
+   class CornerTools *corner () const { return corner_; }
    /// Turns the view: degrees about the vertical, and down from looking straight down.
    void setAngles (double yaw, double tilt);
    double yaw () const { return yaw_; }
@@ -60,6 +62,7 @@ protected:
    void wheelEvent (QWheelEvent *e) override;
    void leaveEvent (QEvent *e) override;
    void resizeEvent (QResizeEvent *e) override;
+   void keyPressEvent (QKeyEvent *e) override;
 
 private:
    struct Camera {
@@ -73,6 +76,7 @@ private:
    void prepare (); ///< edges worth drawing, from the mesh
    void draw (QImage &image, std::vector<float> &depth, double ss) const;
 
+   class CornerTools *corner_ {nullptr};
    nestalis::Mesh mesh_;
    std::vector<std::array<int, 2>> edges_; ///< outline and sharp edges (vertex indices)
    double yaw_ {-35.0}, tilt_ {60.0}, scale_ {1.0};

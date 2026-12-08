@@ -7,6 +7,7 @@
 #include "Theme.hpp"
 #include "DecimalSpinBox.hpp"
 #include "View3D.hpp"
+#include "CornerTools.hpp"
 
 #include "nestalis/Config.hpp"
 
@@ -329,8 +330,14 @@ PartEditor::PartEditor (QWidget *parent)
    // The drawing and, beside it when asked, the part in 3D.
    build3DPanel ();
    auto *canvasWidget = new QWidget;
+   canvasWidget_ = canvasWidget;
    canvasColumn->setContentsMargins (0, 0, 0, 0);
    canvasWidget->setLayout (canvasColumn);
+   // Over the 3D view, beside «Fit»: the 3D alone (the drawing hidden), or back with it; and close
+   // it (the drawing alone).
+   expand3d_ = CornerViews::addExpand (view3d_->corner (), {canvasWidget});
+   connect (view3d_->corner ()->add (QStringLiteral ("close"), T ("Close the 3D view"), QStringLiteral ("close")), &QToolButton::clicked, this,
+            [this] { show3D (false); });
    auto *split = new QSplitter (Qt::Horizontal);
    split_ = split;
    split->setChildrenCollapsible (false);
@@ -1317,6 +1324,9 @@ void PartEditor::show3D (bool on)
    if (view3dButton_->isChecked () != on) {
       const QSignalBlocker block (view3dButton_);
       view3dButton_->setChecked (on);
+   }
+   if (!on && expand3d_ && expand3d_->isChecked ()) {
+      expand3d_->setChecked (false); // the drawing comes back
    }
    if (on == is3DShown ()) {
       return;

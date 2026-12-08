@@ -2,6 +2,27 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.5.6
+
+The 3D view: fit it, close it, or see it alone.
+
+### Added
+
+- **Buttons in the top right corner of every 3D view** (part editor, bent part, part details):
+  - **Fit view**, after turning or zooming it by hand (before, only a double click did it, and nothing said so).
+  - **Over the whole window**: the 3D view alone, with the drawing (part editor) or the flat pattern (bent part) hidden; the same button brings it back.
+  - **Close** (part editor): the drawing alone again, as with «See in 3D».
+- **The flat pattern of the bent part** can also be shown over the whole right side, the 3D view hidden.
+- **Keys in the 3D view**: F or Home fits it, 1 2 3 4 for the views (iso, top, front, side), the arrows turn it.
+
+### Fixed
+
+- Chinese: the «Fit view» buttons had an unusual wording.
+
+### Changed
+
+- The manual (Parts) tells about the 3D view and its buttons.
+
 ## 0.5.5
 
 The same help in every window.

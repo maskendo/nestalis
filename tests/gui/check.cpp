@@ -2397,6 +2397,39 @@ static void bentPart (MainWindow &w)
       const nestalis::Part p = dlg.part ();
       CHECK (p.bendAngles.size () == 2 && p.bendAngles[0] == 90.0 && QString::fromStdString (p.id).startsWith (I18n::text ("Channel") + " 30×60×30"));
       dlg.grab ().save ("ui_84_bent_channel.png");
+      // The 3D view or the flat pattern over the whole right side, the other hidden, and back.
+      {
+         QToolButton *expand3d = nullptr, *expandFlat = nullptr;
+         QWidget *flatView = nullptr;
+         for (QToolButton *b : dlg.findChildren<QToolButton *> ("cornerTool")) {
+            if (b->property ("cornerName").toString () != QLatin1String ("expand")) {
+               continue;
+            }
+            QWidget *host = b->parentWidget ()->parentWidget (); // the button's row, then the view
+            if (host == dlg.view3D ()) {
+               expand3d = b;
+            } else {
+               expandFlat = b;
+               flatView = host;
+            }
+         }
+         CHECK (expand3d && expandFlat && flatView);
+         if (expand3d && expandFlat && flatView) {
+            const int h = dlg.view3D ()->height ();
+            expand3d->click ();
+            pump (100);
+            CHECK (!flatView->isVisible () && dlg.view3D ()->height () > h + 60);
+            expand3d->click ();
+            pump (50);
+            expandFlat->click ();
+            pump (100);
+            CHECK (!dlg.view3D ()->isVisible () && flatView->isVisible ());
+            dlg.grab ().save ("ui_84b_bent_flat_alone.png");
+            expandFlat->click ();
+            pump (50);
+            CHECK (dlg.view3D ()->isVisible () && flatView->isVisible ());
+         }
+      }
       // Holes on the base: four of 10 mm, 25 mm from the ends; too many are refused.
       dlg.setHoles (1, 10.0, 4, 25.0);
       pump (100);
@@ -3906,6 +3939,55 @@ static void part3D (MainWindow &w)
                 ed.solid3D ().mesh.volume () / 1000.0, ed.solid3D ().problem.empty () ? "" : " (problem)");
    CHECK (ed.solid3D ().bends == 2 && ed.solid3D ().problem.empty ());
    ed.grab ().save ("ui_82_part3d.png");
+   // The buttons over the 3D view: fit it, the 3D alone (the drawing hidden) and close it.
+   {
+      View3D *view = ed.view3D ();
+      auto corner = [view] (const char *name) -> QToolButton * {
+         for (QToolButton *b : view->findChildren<QToolButton *> ("cornerTool")) {
+            if (b->property ("cornerName").toString () == QLatin1String (name)) {
+               return b;
+            }
+         }
+         return nullptr;
+      };
+      QToolButton *fitButton = corner ("fit"), *expand = corner ("expand"), *close = corner ("close");
+      CHECK (fitButton && expand && close && fitButton->isVisible () && close->isVisible ());
+      if (fitButton && expand && close) {
+         // Fit: after turning and zooming by hand, it fills the view again as at first.
+         const QImage fitted = view->render (view->size ());
+         view->setAngles (view->yaw () + 40.0, view->tilt () - 20.0);
+         QWheelEvent wheel (QPointF (60, 60), QPointF (view->mapToGlobal (QPoint (60, 60))), QPoint (), QPoint (0, 480), Qt::NoButton, Qt::NoModifier,
+                            Qt::NoScrollPhase, false);
+         QCoreApplication::sendEvent (view, &wheel);
+         CHECK (view->render (view->size ()) != fitted);
+         view->setPreset (View3D::Preset::Iso);
+         QWheelEvent wheel2 (QPointF (60, 60), QPointF (view->mapToGlobal (QPoint (60, 60))), QPoint (), QPoint (0, 480), Qt::NoButton, Qt::NoModifier,
+                             Qt::NoScrollPhase, false);
+         QCoreApplication::sendEvent (view, &wheel2);
+         fitButton->click ();
+         pump (50);
+         CHECK (view->render (view->size ()) == fitted);
+         // The 3D alone, over the drawing's place, and back.
+         const int before = view->width ();
+         expand->click ();
+         pump (100);
+         std::printf ("3d: alone %d px wide (beside the drawing %d px), drawing %s\n", view->width (), before, ed.canvas ()->isVisible () ? "shown" : "hidden");
+         CHECK (!ed.canvas ()->isVisible () && view->isVisible () && view->width () > before + 200);
+         ed.grab ().save ("ui_82b_part3d_alone.png");
+         expand->click ();
+         pump (100);
+         CHECK (ed.canvas ()->isVisible () && view->isVisible ());
+         // Close it while it is alone: the drawing comes back, alone.
+         expand->click ();
+         pump (50);
+         close->click ();
+         pump (100);
+         CHECK (!ed.is3DShown () && ed.canvas ()->isVisible () && !expand->isChecked ());
+         ed.show3D (true);
+         pump (100);
+         CHECK (ed.is3DShown () && ed.canvas ()->isVisible ());
+      }
+   }
    // A tray: four flanges round a base, the corners cut away a little more than the bends take.
    {
       Drawing box;

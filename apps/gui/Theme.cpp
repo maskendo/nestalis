@@ -619,6 +619,16 @@ void drawIcon (QPainter &p, const QString &name, const QColor &color)
    } else if (name == QLatin1String ("close")) {
       line (7, 7, 17, 17);
       line (17, 7, 7, 17);
+   } else if (name == QLatin1String ("expand")) { // a view over the whole window: arrows outwards
+      poly ({{14, 4}, {20, 4}, {20, 10}});
+      line (20, 4, 13.5, 10.5);
+      poly ({{10, 20}, {4, 20}, {4, 14}});
+      line (4, 20, 10.5, 13.5);
+   } else if (name == QLatin1String ("collapse")) { // back beside the other: arrows inwards
+      poly ({{13.5, 4.5}, {13.5, 10.5}, {19.5, 10.5}});
+      line (13.5, 10.5, 20, 4);
+      poly ({{10.5, 19.5}, {10.5, 13.5}, {4.5, 13.5}});
+      line (10.5, 13.5, 4, 20);
    } else if (name == QLatin1String ("plus")) {
       line (12, 5, 12, 19);
       line (5, 12, 19, 12);

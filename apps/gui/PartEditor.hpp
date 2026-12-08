@@ -113,6 +113,8 @@ public:
 
 private:
    QWidget *panel3d_ {nullptr};
+   QWidget *canvasWidget_ {nullptr}; ///< the drawing with its bar (hidden while the 3D view is over the whole window)
+   class QToolButton *expand3d_ {nullptr};
    class QSplitter *split_ {nullptr};
    QVector<class QToolButton *> barTexts_; ///< buttons of the bar with a text: icons only while the 3D is shown
    class View3D *view3d_ {nullptr};

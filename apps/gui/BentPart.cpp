@@ -1,4 +1,5 @@
 #include "BentPart.hpp"
+#include "CornerTools.hpp"
 #include "DecimalSpinBox.hpp"
 #include "PressBrake.hpp"
 #include "I18n.hpp"
@@ -419,6 +420,9 @@ BentPartDialog::BentPartDialog (double thickness, double density, QWidget *paren
    right->setStretchFactor (0, 3);
    right->setStretchFactor (1, 2);
    right->setChildrenCollapsible (false);
+   // Either view over the whole right side (the other hidden), with the button in its corner.
+   CornerViews::addExpand (view_->corner (), {flat_});
+   CornerViews::addExpand (new CornerTools (flat_), {view_});
 
    // Holes: a row of round ones along a leg (bolts, rivets, fixings).
    holes_ = new QCheckBox (T ("Holes"));

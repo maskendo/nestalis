@@ -1,10 +1,13 @@
 #include "View3D.hpp"
+#include "CornerTools.hpp"
 #include "I18n.hpp"
 #include "Theme.hpp"
 
 #include <QLocale>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QToolButton>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -35,7 +38,13 @@ View3D::View3D (QWidget *parent) : QWidget (parent)
    setMouseTracking (true);
    setMinimumSize (240, 200);
    setFocusPolicy (Qt::ClickFocus);
-   setToolTip (T ("Drag to turn the part · wheel to zoom · right button to move it · double click to fit"));
+   setToolTip (T ("Drag to turn the part · wheel to zoom · right button to move it · double click to fit") + QStringLiteral ("\n")
+               + T ("Keys: F or Home to fit, 1 2 3 4 for the views, arrows to turn it"));
+   corner_ = new CornerTools (this);
+   connect (corner_->add (QStringLiteral ("fit"), T ("Fit view"), QStringLiteral ("fit")), &QToolButton::clicked, this, [this] {
+      touched_ = false; // and it keeps filling the view, as at first
+      fit ();
+   });
 }
 
 void View3D::setMesh (Mesh mesh, bool keepView)
@@ -357,6 +366,28 @@ void View3D::mouseReleaseEvent (QMouseEvent *)
 {
    dragging_ = Qt::NoButton;
    unsetCursor ();
+}
+
+void View3D::keyPressEvent (QKeyEvent *e)
+{
+   switch (e->key ()) {
+   case Qt::Key_F:
+   case Qt::Key_Home:
+      touched_ = false;
+      fit ();
+      update ();
+      return;
+   case Qt::Key_1: setPreset (Preset::Iso); return;
+   case Qt::Key_2: setPreset (Preset::Top); return;
+   case Qt::Key_3: setPreset (Preset::Front); return;
+   case Qt::Key_4: setPreset (Preset::Right); return;
+   case Qt::Key_Left: setAngles (yaw_ - 15.0, tilt_); return;
+   case Qt::Key_Right: setAngles (yaw_ + 15.0, tilt_); return;
+   case Qt::Key_Up: setAngles (yaw_, tilt_ - 10.0); return;
+   case Qt::Key_Down: setAngles (yaw_, tilt_ + 10.0); return;
+   default:
+      QWidget::keyPressEvent (e);
+   }
 }
 
 void View3D::mouseDoubleClickEvent (QMouseEvent *)

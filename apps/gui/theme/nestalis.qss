@@ -39,6 +39,10 @@ QPushButton:pressed, QToolButton:pressed { background: @buttonPressed; }
 QPushButton:disabled, QToolButton:disabled { color: @disabled; background: @buttonDisabled; border-color: @buttonDisabledBorder; }
 QPushButton:focus, QToolButton:focus { border-color: @accent; }
 QToolButton:checked { background: @selectionStrong; border-color: @accent; color: @checkedText; }
+/* The small buttons over the corner of a view (fit, over the whole window, close). */
+QToolButton#cornerTool { padding: 4px; border-radius: 6px; background: @panel; border: 1px solid @border; }
+QToolButton#cornerTool:hover { background: @buttonHover; border-color: @borderStrong; }
+QToolButton#cornerTool:checked { background: @selectionStrong; border-color: @accent; }
 
 QPushButton#primary {
    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 @gradientA, stop:1 @gradientB);

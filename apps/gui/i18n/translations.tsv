@@ -539,7 +539,7 @@ First nesting ready. Looking for a better one…	Primer anidado listo. Buscando 
 Fit	Ajustar	Anpassen	Ajuster	适合
 Fit to window	Ajustar a la ventana	An Fenster anpassen	Ajuster à la fenêtre	适合窗口
 Fit to window (F)	Ajustar a la ventana (F)	An Fenster anpassen (F)	Ajuster à la fenêtre (F)	适合窗口（F）
-Fit view	Ajustar vista	Ansicht anpassen	Ajuster la vue	适合视图
+Fit view	Ajustar vista	Ansicht anpassen	Ajuster la vue	适应视图
 Flange	Brida	Flansch	Bride	法兰
 Flange thickness	Grueso del ala	Schenkeldicke	Épaisseur de l’aile	翼缘厚度
 Flange width	Ancho del ala	Flanschbreite	Largeur de l’aile	翼缘宽度
@@ -2662,3 +2662,7 @@ User manual	Manual de usuario	Benutzerhandbuch	Manuel d'utilisation	用户手册
 How to do each thing, step by step (F1)	Cómo hacer cada cosa, paso a paso (F1)	Wie man jede Sache macht, Schritt für Schritt (F1)	Comment faire chaque chose, pas à pas (F1)	逐步说明每项操作 (F1)
 Until it has a row for them, the machine's own values are used.	Mientras no tenga una fila para ellos, se usan los valores propios de la máquina.	Solange sie keine Zeile dafür hat, gelten die eigenen Werte der Maschine.	Tant qu'elle n'a pas de ligne pour eux, les valeurs propres de la machine sont utilisées.	在表中有对应行之前，使用机床自身的数值。
 Close without keeping the changes to this table?	¿Cerrar sin guardar los cambios de esta tabla?	Schließen, ohne die Änderungen an dieser Tabelle zu behalten?	Fermer sans garder les modifications de cette table ?	关闭且不保存此表的修改？
+Over the whole window (hides the view beside it)	A toda la ventana (oculta la vista de al lado)	Über das ganze Fenster (blendet die Ansicht daneben aus)	Sur toute la fenêtre (masque la vue d'à côté)	铺满整个窗口（隐藏旁边的视图）
+Back beside the other view	Volver junto a la otra vista	Zurück neben die andere Ansicht	Revenir à côté de l'autre vue	恢复与另一个视图并排
+Close the 3D view	Cerrar la vista 3D	3D-Ansicht schließen	Fermer la vue 3D	关闭三维视图
+Keys: F or Home to fit, 1 2 3 4 for the views, arrows to turn it	Teclas: F o Inicio para ajustar la vista, 1 2 3 4 para las vistas, flechas para girarla	Tasten: F oder Pos1 zum Einpassen, 1 2 3 4 für die Ansichten, Pfeile zum Drehen	Touches : F ou Origine pour ajuster, 1 2 3 4 pour les vues, flèches pour la tourner	按键：F 或 Home 适应视图，1 2 3 4 切换视图，方向键旋转
