@@ -102,6 +102,8 @@
 #include "I18n.hpp"
 #include <QTabWidget>
 #include <QMessageBox>
+#include <QScreen>
+#include <QStackedWidget>
 #include <QTabBar>
 #include <QLabel>
 #include <QAbstractButton>
@@ -1146,6 +1148,55 @@ static void collectTexts (QWidget *root, const QString &where)
    }
 }
 
+// Texts that do not fit in their label or button (a word cut at the edge), in a window as shown.
+static int clippedTexts (QWidget *root, const QString &where)
+{
+   int found = 0;
+   for (QWidget *child : root->findChildren<QWidget *> ()) {
+      if (!child->isVisible () || child->window () != root->window ()) {
+         continue;
+      }
+      QString text;
+      int room = 0, need = 0;
+      if (auto *label = qobject_cast<QLabel *> (child)) {
+         text = label->text ();
+         if (label->property ("shrinksToFit").toBool () || label->wordWrap () || text.isEmpty () || text.contains ('\n') || Qt::mightBeRichText (text) || label->textFormat () == Qt::RichText) {
+            continue;
+         }
+         text.remove (QRegularExpression (QStringLiteral ("&(?!&)")));
+         room = label->contentsRect ().width () - 2 * std::max (0, label->indent ());
+         need = label->fontMetrics ().horizontalAdvance (text);
+      } else if (auto *edit = qobject_cast<QLineEdit *> (child); edit && qobject_cast<QAbstractSpinBox *> (child->parentWidget ())) {
+         // The value of a spin box or a date: a box too narrow shows only part of it.
+         text = edit->text ();
+         if (text.isEmpty ()) {
+            continue;
+         }
+         room = edit->contentsRect ().width () - 4; // the line edit's own margins
+         need = edit->fontMetrics ().horizontalAdvance (text);
+      } else if (auto *button = qobject_cast<QAbstractButton *> (child)) {
+         auto *tool = qobject_cast<QToolButton *> (button);
+         if (button->text ().isEmpty () || (tool && tool->toolButtonStyle () == Qt::ToolButtonIconOnly) || qobject_cast<QTabBar *> (button->parentWidget ())) {
+            continue;
+         }
+         text = button->text ();
+         room = button->width ();
+         need = button->sizeHint ().width () - 2;
+      } else {
+         continue;
+      }
+      if (room > 0 && room < need && child->toolTip () == text) {
+         continue; // it ends in "…", with the whole text in its tip
+      }
+      if (room > 0 && room < need) {
+         std::printf ("clipped: %s: «%s» (%s) has %d px, needs %d\n", qPrintable (where), qPrintable (text.left (60)), child->metaObject ()->className (), room, need);
+         ++found;
+      }
+   }
+   CHECK (found == 0);
+   return found;
+}
+
 static void translation (MainWindow &w, const QString &code)
 {
    // Every usual material, in this language, is one the cutting tables know.
@@ -1161,6 +1212,7 @@ static void translation (MainWindow &w, const QString &code)
    CHECK (w.loadSvgFile (QDir (MainWindow::examplesFolder ()).filePath ("02 Complete nested job.nestalis")));
    pump (400);
    w.grab ().save (p + "1_main.png");
+   clippedTexts (&w, p + "1_main.png");
    collectTexts (&w, "main");
    w.grab (QRect (0, 0, w.width (), 200)).save (p + "2_ribbon.png");
    for (QMenu *m : w.menuBar ()->findChildren<QMenu *> ()) {
@@ -1179,6 +1231,7 @@ static void translation (MainWindow &w, const QString &code)
          pump (120);
          collectTexts (t->widget (i), "ribbon " + t->tabText (i));
          if (tabShots < 6) w.grab (QRect (0, 0, w.width (), 190)).save (p + QString ("2_cinta_%1.png").arg (++tabShots));
+         clippedTexts (&w, p + "ribbon " + t->tabText (i));
       }
       t->setCurrentIndex (0);
    }
@@ -1187,6 +1240,7 @@ static void translation (MainWindow &w, const QString &code)
       dlg.show ();
       pump (200);
       dlg.grab ().save (p + "3_library.png");
+      clippedTexts (&dlg, p + "3_library.png");
       collectTexts (&dlg, "library");
    }
    {
@@ -1194,13 +1248,24 @@ static void translation (MainWindow &w, const QString &code)
       dlg.show ();
       pump (200);
       dlg.grab ().save (p + "4_machine.png");
+      clippedTexts (&dlg, p + "4_machine.png");
       collectTexts (&dlg, "machine");
+      // As tall as its settings where the screen allows (it opened with a scroll bar even on a
+      // large screen), and never taller than the screen.
+      if (auto *scroll = dlg.findChild<QScrollArea *> ("settingsScroll")) {
+         const int room = dlg.screen ()->availableGeometry ().height ();
+         const int content = scroll->widget ()->sizeHint ().height ();
+         std::printf ("machine window: %d px tall, settings %d px, screen %d px\n", dlg.height (), content, room);
+         CHECK (dlg.height () <= room);
+         CHECK (scroll->sizeHint ().height () >= std::min (content, room - 170));
+      }
    }
    {
       JobDialog dlg (w.jobInfo (), "project", &w);
       dlg.show ();
       pump (100);
       dlg.grab ().save (p + "5_job.png");
+      clippedTexts (&dlg, p + "5_job.png");
       collectTexts (&dlg, "job");
    }
    {
@@ -1211,6 +1276,7 @@ static void translation (MainWindow &w, const QString &code)
       dlg.show ();
       pump (300);
       dlg.grab ().save (p + "6_postprocessors.png");
+      clippedTexts (&dlg, p + "6_postprocessors.png");
       collectTexts (&dlg, "postprocessors");
       std::printf ("postprocessors: the program shown has %d lines\n", int (dlg.previewText ().count ('\n')));
       CHECK (dlg.previewText ().count ('\n') > 1000); // the whole program, not its first lines
@@ -1218,6 +1284,7 @@ static void translation (MainWindow &w, const QString &code)
          wide->click ();
          pump (100);
          dlg.grab ().save (p + "6_postprocessors_wide.png");
+         clippedTexts (&dlg, p + "6_postprocessors_wide.png");
          wide->click ();
       }
       CHECK (code == "es" || code == "zh" || !dlg.previewText ().contains ("Chapa 1 de"));
@@ -1228,33 +1295,45 @@ static void translation (MainWindow &w, const QString &code)
       dlg.show ();
       pump (200);
       dlg.grab ().save (p + "6_manual.png");
+      clippedTexts (&dlg, p + "6_manual.png");
       collectTexts (&dlg, "manual");
       AiModelsDialog models (&w);
       models.resize (800, 900);
       models.show ();
       pump (200);
       models.grab ().save (p + "6_ai_models.png");
+      clippedTexts (&models, p + "6_ai_models.png");
       collectTexts (&models, "ai models");
    }
    ProgramViewer *pv = w.showProgramViewer ();
    CHECK (pv->showJob ());
    pump (400);
    pv->window ()->grab ().save (p + "7_viewer.png");
+   clippedTexts (pv->window (), p + "7_viewer.png");
    collectTexts (pv->window (), "viewer");
    pv->window ()->close ();
    StockDialog *sd = w.showStock ();
    pump (200);
    sd->grab ().save (p + "8_stock.png");
+   clippedTexts (sd, p + "8_stock.png");
    collectTexts (sd, "stock");
    sd->close ();
    ConnectionDialog *d = w.showConnection ();
    pump (200);
    d->grab ().save (p + "9_connection.png");
+   clippedTexts (d, p + "9_connection.png");
+   // The settings of the chosen connection, without the gap of a taller page.
+   if (auto *pages = d->findChild<QStackedWidget *> ()) {
+      const int need = pages->currentWidget ()->sizeHint ().height ();
+      std::printf ("connection: settings %d px tall, %d px needed\n", pages->height (), need);
+      CHECK (pages->height () <= need + 6);
+   }
    collectTexts (d, "connection");
    d->close ();
    JobLogDialog *log = w.showJobLog ();
    pump (200);
    log->grab ().save (p + "10_log.png");
+   clippedTexts (log, p + "10_log.png");
    collectTexts (log, "log");
    log->close ();
    const auto progs = w.programs (nestalis::PostProcessor::byId ("iso"));
@@ -4995,6 +5074,16 @@ int main (int argc, char **argv)
             }
          }
          std::printf ("ribbon: tab %s, %d buttons, %d without text (window %d px)\n", qPrintable (ribbon->tabText (tab)), shown, iconOnly, w.width ());
+         // The chosen tab, written in semibold, has room for all its name (it was cut).
+         if (auto *bar = ribbon->findChild<QTabBar *> ()) {
+            QFont bold = bar->font ();
+            bold.setWeight (QFont::DemiBold);
+            const int need = QFontMetrics (bold).horizontalAdvance (bar->tabText (tab)) + 30; // the 13 px padding and 2 px margin at each side
+            if (bar->tabRect (tab).width () < need) {
+               std::printf ("ribbon: the tab %s is %d px wide, its name needs %d\n", qPrintable (bar->tabText (tab)), bar->tabRect (tab).width (), need);
+               CHECK (false);
+            }
+         }
          CHECK (shown >= 2 && iconOnly == 0);
          buttons += shown;
          if (ribbon->tabText (tab) == I18n::text ("Cut")) {

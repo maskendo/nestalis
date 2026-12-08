@@ -4,6 +4,9 @@
 #include "Theme.hpp"
 
 #include <QAction>
+#include <QFontMetrics>
+
+#include <algorithm>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -28,6 +31,30 @@ QString tipFor (QAction *action)
    }
    return tip;
 }
+
+// The chosen tab is written in semibold (see the style sheet), but Qt measures every tab with
+// the normal font: a long word ("Placement", "Platzierung") was cut when its tab was chosen,
+// above all on Windows and with screen scaling. Each tab is measured as wide as it is in bold.
+class TabBar : public QTabBar
+{
+public:
+   QSize tabSizeHint (int index) const override
+   {
+      QSize size = QTabBar::tabSizeHint (index);
+      QFont bold = font ();
+      bold.setWeight (QFont::DemiBold);
+      const QString text = tabText (index);
+      const int extra = QFontMetrics (bold).horizontalAdvance (text) - fontMetrics ().horizontalAdvance (text);
+      size.rwidth () += std::max (0, extra) + 4; // and a little room for rounding at 125 % or 150 %
+      return size;
+   }
+};
+
+class TabWidget : public QTabWidget
+{
+public:
+   TabWidget () { setTabBar (new TabBar); }
+};
 } // namespace
 
 Ribbon::Ribbon (QWidget *parent)
@@ -38,7 +65,7 @@ Ribbon::Ribbon (QWidget *parent)
    auto *v = new QVBoxLayout (this);
    v->setContentsMargins (0, 0, 0, 0);
    v->setSpacing (0);
-   tabs_ = new QTabWidget;
+   tabs_ = new TabWidget;
    tabs_->setObjectName (QStringLiteral ("ribbonTabs"));
    tabs_->setDocumentMode (true);
    tabs_->tabBar ()->setDrawBase (false);

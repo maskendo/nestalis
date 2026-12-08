@@ -245,6 +245,15 @@ ConnectionDialog::ConnectionDialog (GrblLink *link, Hooks hooks, QWidget *parent
    command_->setPlaceholderText (T ("Command for the machine (for example $$, G0 X0 Y0) and Enter"));
    v->addWidget (command_);
 
+   // Each kind of connection takes the room of its own settings: the stack took that of the
+   // tallest page, and left a gap under the short ones (the virtual machine, the folder).
+   connect (pages_, &QStackedWidget::currentChanged, this, [this] (int current) {
+      for (int i = 0; i < pages_->count (); ++i) {
+         pages_->widget (i)->setSizePolicy (QSizePolicy::Preferred, i == current ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+      }
+      pages_->adjustSize ();
+      pages_->updateGeometry ();
+   });
    connect (mode_, QOverload<int>::of (&QComboBox::currentIndexChanged), this, [this] (int i) {
       pages_->setCurrentIndex (i);
       updateState ();
@@ -348,6 +357,7 @@ ConnectionDialog::ConnectionDialog (GrblLink *link, Hooks hooks, QWidget *parent
    dncWait_->setChecked (s.value (QStringLiteral ("conexion/dncEsperar"), false).toBool ());
    mode_->setCurrentIndex (std::clamp (s.value (QStringLiteral ("conexion/modo"), 3).toInt (), 0, 4));
    pages_->setCurrentIndex (mode_->currentIndex ());
+   emit pages_->currentChanged (pages_->currentIndex ()); // the first page too: it is the size of its own settings
    resize (720, 640);
    updateState ();
 }

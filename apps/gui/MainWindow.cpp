@@ -128,7 +128,7 @@ i64 toInternal (double mm)
 class FitLabel : public QLabel
 {
 public:
-   using QLabel::QLabel;
+   explicit FitLabel (const QString &text) : QLabel (text) { setProperty ("shrinksToFit", true); }
 
 protected:
    void paintEvent (QPaintEvent *) override
@@ -362,6 +362,24 @@ QLabel *hintLabel (const QString &text = QString ())
    label->setWordWrap (true);
    return label;
 }
+
+// A one-line label that ends in "…" where the window is too narrow for all of it (the whole
+// text in its tip), rather than cutting the last word at the edge.
+class ElidedLabel : public QLabel
+{
+public:
+   using QLabel::QLabel;
+
+protected:
+   void paintEvent (QPaintEvent *) override
+   {
+      QPainter p (this);
+      const QRect room = contentsRect ();
+      const QString shown = fontMetrics ().elidedText (text (), Qt::ElideRight, room.width ());
+      setToolTip (shown == text () ? QString () : text ());
+      style ()->drawItemText (&p, room, int (alignment ()) | Qt::TextSingleLine, palette (), isEnabled (), shown, foregroundRole ());
+   }
+};
 } // namespace
 
 // ==================================================================================== construction
@@ -741,7 +759,7 @@ QWidget *MainWindow::buildWorkspace ()
    titles->setSpacing (0);
    viewTitle_ = new QLabel;
    viewTitle_->setObjectName (QStringLiteral ("viewTitle"));
-   viewSubtitle_ = new QLabel;
+   viewSubtitle_ = new ElidedLabel;
    viewSubtitle_->setObjectName (QStringLiteral ("viewSubtitle"));
    viewSubtitle_->setSizePolicy (QSizePolicy::Ignored, QSizePolicy::Preferred);
    titles->addWidget (viewTitle_);

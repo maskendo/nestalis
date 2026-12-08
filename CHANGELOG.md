@@ -2,6 +2,23 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.5.4
+
+Texts that did not fit, above all on Windows.
+
+### Fixed
+
+- **Ribbon tabs: the name of the chosen tab was cut** ("Placemen", "Documents" without its first and last letters) on Windows. The chosen tab is written in semibold, but Qt measured it with the normal font; each tab is now measured as wide as it is in semibold.
+- **Machine window: it opened with a scroll bar even on a large screen** (Qt stops a scroll area at 24 lines). It now opens as tall as its settings, up to what the screen allows.
+- **Connection window: a gap under the settings** of the virtual machine or the folder (the window kept the room of the tallest kind of connection). Each kind now takes only the room of its own settings.
+- **Postprocessors: "from", "step", "digits"** were stuck to the box before them, and the "digits" box showed only part of "as they come"; and a long postprocessor name in the list hid under a scroll bar: it now ends in "…", with the whole name in its tip.
+- **Title of the view: the job and sheets line** was cut at the edge in a narrow window; it now ends in "…", with the whole line in its tip.
+- **Due date of the job**: its box now looks like the other boxes, in light and dark themes, and shows the whole date.
+
+### Checked
+
+- In each of the five languages, every label, button and number box of the main window, the ribbon tabs and the main windows of the program is checked to hold its whole text.
+
 ## 0.5.3
 
 More fixes from a second review.

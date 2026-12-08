@@ -107,6 +107,25 @@ bool sameParams (const nestalis::CutParams &p, const nestalis::CutParams &q)
           && p.slatPitch == q.slatPitch && p.slatsAlongX == q.slatsAlongX && p.shieldClearance == q.shieldClearance && p.shieldRange == q.shieldRange
           && p.shieldJoints == q.shieldJoints && p.shieldRisk == q.shieldRisk && p.shieldMinSize == q.shieldMinSize;
 }
+
+// A scroll area as tall as what it holds, up to what the screen allows: Qt's own "adjust to
+// contents" stops at 24 lines, so the window opened with a scroll bar even on a large screen.
+class FitScroll : public QScrollArea
+{
+public:
+   QSize sizeHint () const override
+   {
+      QSize size = QScrollArea::sizeHint ();
+      if (widget ()) {
+         int room = 700;
+         if (const QScreen *screen = this->screen ()) {
+            room = screen->availableGeometry ().height () - 170; // title bar, margins and the buttons
+         }
+         size.setHeight (std::max (size.height (), std::min (widget ()->sizeHint ().height () + 2, std::max (300, room))));
+      }
+      return size;
+   }
+};
 } // namespace
 
 QString MachineDialog::kindName (MachineKind kind)
@@ -474,7 +493,7 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
    auto *root = new QVBoxLayout (this);
    root->setContentsMargins (20, 18, 20, 16);
    root->setSpacing (14);
-   auto *scroll = new QScrollArea;
+   auto *scroll = new FitScroll;
    scroll->setObjectName (QStringLiteral ("settingsScroll"));
    scroll->setWidgetResizable (true);
    scroll->setFrameShape (QFrame::NoFrame);

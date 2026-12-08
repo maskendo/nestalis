@@ -56,13 +56,13 @@ QPushButton#accent:pressed { background: @accentPressed; }
 QToolButton { text-align: left; padding: 7px 10px; }
 
 /* ---- inputs ---- */
-QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {
    background: @input; border: 1px solid @border; border-radius: 8px; padding: 5px 8px; min-height: 20px;
    selection-background-color: @accent; selection-color: white;
 }
-QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover { border-color: @borderStrong; }
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: @accent; }
-QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { color: @disabled; }
+QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover, QDateEdit:hover { border-color: @borderStrong; }
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QDateEdit:focus { border-color: @accent; }
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled, QDateEdit:disabled { color: @disabled; }
 
 QSpinBox::up-button, QDoubleSpinBox::up-button {
    subcontrol-origin: border; subcontrol-position: top right; width: 20px; border: none; background: transparent; margin: 3px 4px 0 0;
@@ -76,6 +76,8 @@ QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(:/theme/chevron-up.png
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(:/theme/chevron-down.png); width: 10px; height: 10px; }
 
 QComboBox::drop-down { border: none; width: 26px; }
+QDateEdit::drop-down { subcontrol-origin: padding; subcontrol-position: center right; border: none; width: 24px; }
+QDateEdit::down-arrow { image: url(:/theme/chevron-down.png); width: 11px; height: 11px; }
 QComboBox::down-arrow { image: url(:/theme/chevron-down.png); width: 11px; height: 11px; }
 QComboBox QAbstractItemView {
    background: @card; border: 1px solid @borderStrong; border-radius: 8px; padding: 4px; outline: 0;

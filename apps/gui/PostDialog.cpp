@@ -35,6 +35,8 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStyledItemDelegate>
+#include <algorithm>
 #include <QTabWidget>
 #include <QTextCursor>
 #include <QTimer>
@@ -94,6 +96,19 @@ QString toText (const std::vector<std::string> &v)
    }
    return l.join (QLatin1Char ('\n'));
 }
+
+// Rows of the list as wide as the list (and no wider): a long name is cut with "…".
+class FitRows : public QStyledItemDelegate
+{
+public:
+   using QStyledItemDelegate::QStyledItemDelegate;
+   QSize sizeHint (const QStyleOptionViewItem &option, const QModelIndex &index) const override
+   {
+      QSize size = QStyledItemDelegate::sizeHint (option, index);
+      size.setWidth (std::min (size.width (), 60));
+      return size;
+   }
+};
 } // namespace
 
 // =========================================================================== library
@@ -485,6 +500,11 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    list_ = new QListWidget;
    list_->setMinimumWidth (270);
    list_->setSpacing (1);
+   // A long name ends in "…" (its whole name in the tip) rather than hiding under a scroll bar.
+   list_->setHorizontalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
+   list_->setTextElideMode (Qt::ElideRight);
+   list_->setWordWrap (false);
+   list_->setItemDelegate (new FitRows (list_));
    lv->addWidget (list_, 1);
    connect (find, &QPushButton::clicked, this, [this] {
       MachineFinder finder (this);
@@ -593,6 +613,7 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    lineStep_ = new QSpinBox;
    lineStep_->setRange (1, 1000);
    auto *numbers = new QHBoxLayout;
+   numbers->setSpacing (10); // "from" and "step" were stuck to what is before them
    numbers->addWidget (field (lineNumbers_));
    numbers->addWidget (new QLabel (T ("from")));
    numbers->addWidget (field (lineStart_));
@@ -607,7 +628,12 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    lineWrap_->setRange (0, 99999999);
    lineWrap_->setSpecialValueText (T ("never"));
    lineWrap_->setToolTip (T ("Old controls count up to N9999: after that the numbers start again"));
+   // Wide enough for "as they come" and "never" in every language (the box showed part of it).
+   for (QSpinBox *box : {lineDigits_, lineWrap_}) {
+      box->setMinimumWidth (box->fontMetrics ().horizontalAdvance (box->specialValueText ()) + 2 * 8 + 24 + 10);
+   }
    auto *numbers2 = new QHBoxLayout;
+   numbers2->setSpacing (10);
    numbers2->addWidget (new QLabel (T ("digits")));
    numbers2->addWidget (field (lineDigits_));
    numbers2->addWidget (new QLabel (T ("start again after")));
@@ -967,7 +993,7 @@ void PostDialog::reload (const QString &select)
    for (size_t i = 0; i < posts_.size (); ++i) {
       const bool builtIn = Posts::isBuiltIn (q (posts_[i].id));
       auto *item = new QListWidgetItem (Theme::icon (builtIn ? QStringLiteral ("code") : QStringLiteral ("edit")), q (posts_[i].name));
-      item->setToolTip (builtIn ? T ("Built-in: duplicate it to change it") : T ("Own: can be edited"));
+      item->setToolTip (q (posts_[i].name) + QStringLiteral ("\n") + (builtIn ? T ("Built-in: duplicate it to change it") : T ("Own: can be edited")));
       list_->addItem (item);
       if (q (posts_[i].id) == select) {
          row = static_cast<int> (i);

@@ -42,6 +42,8 @@ JobDialog::JobDialog (const JobInfo &job, const QString &fileName, QWidget *pare
    due_ = new QDateEdit (job.due.isValid () ? job.due : QDate::currentDate ().addDays (7));
    due_->setCalendarPopup (true);
    due_->setDisplayFormat (QStringLiteral ("dd/MM/yyyy"));
+   // Room for the whole date with the padding and the arrow of the style sheet.
+   due_->setMinimumWidth (due_->fontMetrics ().horizontalAdvance (QStringLiteral ("00/00/00000")) + 2 * 8 + 24 + 6);
    hasDue_->setChecked (job.due.isValid ());
    due_->setEnabled (job.due.isValid ());
    auto *dueRow = new QHBoxLayout;
