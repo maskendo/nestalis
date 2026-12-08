@@ -2,6 +2,7 @@
 #include "nestalis/SheetMetal.hpp"
 
 #include <QDialog>
+#include <QStringList>
 
 #include <vector>
 
@@ -49,6 +50,8 @@ public:
    void setCustom (const std::vector<double> &legs, const std::vector<double> &angles);
    /// A row of round holes on leg @p leg (0 = A): diameter, how many, mm from each end; count 0: none.
    void setHoles (int leg, double diameter, int count, double fromEnds);
+   /// The dimensions drawn on the flat pattern the last time (for the checks).
+   QStringList flatDimensions () const;
    View3D *view3D () const { return view_; }
 
 private:

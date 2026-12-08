@@ -2,6 +2,20 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.6.0
+
+Dimensions in the 3D view and on the flat pattern.
+
+### Added
+
+- **Dimensions in 3D**: the length, width and height of the part, drawn along the edges of its box, with arrows and extension lines, as on a drawing. Each view shows those it can see: in plan, length and width; from the front, length and height; from the side, width and height; in iso, all three. In the part editor, the bent part and the part details.
+- **Dimensions on the flat pattern of a bent part**: from edge to bend line to edge, and the length; the bend angles move onto their lines to leave the sides free.
+- **A «Dimensions» button** in the corner of each of these views, and the **D** key in 3D, to show or hide them. Each view remembers the choice (the drawing already had its own button, and keeps it).
+
+### Changed
+
+- The manual (Parts) tells about the dimensions in each view.
+
 ## 0.5.6
 
 The 3D view: fit it, close it, or see it alone.

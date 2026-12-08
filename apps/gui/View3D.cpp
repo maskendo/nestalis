@@ -7,6 +7,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QSettings>
 #include <QToolButton>
 #include <QWheelEvent>
 
@@ -39,8 +40,15 @@ View3D::View3D (QWidget *parent) : QWidget (parent)
    setMinimumSize (240, 200);
    setFocusPolicy (Qt::ClickFocus);
    setToolTip (T ("Drag to turn the part · wheel to zoom · right button to move it · double click to fit") + QStringLiteral ("\n")
-               + T ("Keys: F or Home to fit, 1 2 3 4 for the views, arrows to turn it"));
+               + T ("Keys: F or Home to fit, 1 2 3 4 for the views, arrows to turn it, D for the dimensions"));
    corner_ = new CornerTools (this);
+   dims_ = QSettings ().value (QStringLiteral ("view3d/dimensions"), true).toBool ();
+   dimsButton_ = corner_->add (QStringLiteral ("dims"), T ("Dimensions: length, width and height of the part (D)"), QStringLiteral ("dims"), true);
+   dimsButton_->setChecked (dims_);
+   connect (dimsButton_, &QToolButton::toggled, this, [this] (bool on) {
+      setShowDimensions (on);
+      QSettings ().setValue (QStringLiteral ("view3d/dimensions"), on);
+   });
    connect (corner_->add (QStringLiteral ("fit"), T ("Fit view"), QStringLiteral ("fit")), &QToolButton::clicked, this, [this] {
       touched_ = false; // and it keeps filling the view, as at first
       fit ();
@@ -314,6 +322,11 @@ void View3D::paintEvent (QPaintEvent *)
       p.drawLine (o, tip);
       p.drawText (QRectF (o + axis (ax.dir) * 30.0 - QPointF (8, 8), QSizeF (16, 16)), Qt::AlignCenter, QString::fromLatin1 (ax.name));
    }
+   if (dims_) {
+      drawDimensions (p);
+   } else {
+      shownDims_.clear ();
+   }
    // Where the cursor is, in the three coordinates.
    if (hovered_) {
       const QString text = QStringLiteral ("X %1   Y %2   Z %3 mm").arg (mm (hovered_->x), mm (hovered_->y), mm (hovered_->z));
@@ -328,6 +341,119 @@ void View3D::paintEvent (QPaintEvent *)
       p.drawRoundedRect (box, 6, 6);
       p.setPen (c.text);
       p.drawText (box, Qt::AlignCenter, text);
+   }
+}
+
+void View3D::setShowDimensions (bool on)
+{
+   dims_ = on;
+   if (dimsButton_ && dimsButton_->isChecked () != on) {
+      dimsButton_->setChecked (on);
+   }
+   update ();
+}
+
+void View3D::drawDimensions (QPainter &p) const
+{
+   shownDims_.clear ();
+   const nestalis::Box3 box = mesh_.bounds ();
+   const Point3 lo = box.min, hi = box.max;
+   auto screen = [this] (const Point3 &m) {
+      const Point3 q = toView (m);
+      return QPointF (width () / 2.0 + pan_.x () + q.x * scale_, height () / 2.0 + pan_.y () - q.y * scale_);
+   };
+   // The middle of the box on the screen: each dimension goes on the outer side of its edge.
+   QPointF centre;
+   for (int i = 0; i < 8; ++i) {
+      centre += screen ({i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z});
+   }
+   centre /= 8.0;
+   const Theme::Palette &c = Theme::colors ();
+   QFont small = font ();
+   small.setPointSizeF (small.pointSizeF () * 0.92);
+   p.setFont (small);
+   const QFontMetricsF fm (small);
+   const QPen line (c.muted, 1.0);
+   const char *names[3] = {"X", "Y", "Z"};
+   for (int axis = 0; axis < 3; ++axis) {
+      // The four edges of the box along this axis; the one farthest out on the screen.
+      const double length = axis == 0 ? hi.x - lo.x : axis == 1 ? hi.y - lo.y : hi.z - lo.z;
+      QPointF bestA, bestB, bestOut;
+      double best = -1e300;
+      for (int k = 0; k < 4; ++k) {
+         const bool u = k & 1, v = k & 2;
+         Point3 a, b;
+         if (axis == 0) {
+            a = {lo.x, u ? hi.y : lo.y, v ? hi.z : lo.z};
+            b = {hi.x, a.y, a.z};
+         } else if (axis == 1) {
+            a = {u ? hi.x : lo.x, lo.y, v ? hi.z : lo.z};
+            b = {a.x, hi.y, a.z};
+         } else {
+            a = {u ? hi.x : lo.x, v ? hi.y : lo.y, lo.z};
+            b = {a.x, a.y, hi.z};
+         }
+         const QPointF sa = screen (a), sb = screen (b);
+         const QPointF d = sb - sa;
+         const double len = std::hypot (d.x (), d.y ());
+         if (len < 24.0) {
+            break; // seen end on (the height, from above): not in this view
+         }
+         QPointF out (-d.y () / len, d.x () / len);
+         const QPointF mid = (sa + sb) / 2.0;
+         if (QPointF::dotProduct (mid - centre, out) < 0) {
+            out = -out;
+         }
+         // Farthest out; between equals, the lower and then the right one (as on a drawing).
+         const double score = QPointF::dotProduct (mid - centre, out) + 0.01 * mid.y () + 0.005 * mid.x ();
+         if (score > best) {
+            best = score;
+            bestA = sa;
+            bestB = sb;
+            bestOut = out;
+         }
+      }
+      if (best <= -1e299 || length <= 1e-9) {
+         continue;
+      }
+      const QPointF off = bestOut * 26.0;
+      const QPointF a = bestA + off, b = bestB + off;
+      p.setPen (line);
+      p.drawLine (bestA + bestOut * 4.0, a + bestOut * 5.0); // extension lines
+      p.drawLine (bestB + bestOut * 4.0, b + bestOut * 5.0);
+      p.drawLine (a, b);
+      const QPointF dir = (b - a) / std::hypot ((b - a).x (), (b - a).y ());
+      const QPointF n (-dir.y (), dir.x ());
+      p.setBrush (c.muted);
+      p.setPen (Qt::NoPen);
+      p.drawPolygon (QPolygonF () << a << a + dir * 7.0 + n * 2.6 << a + dir * 7.0 - n * 2.6);
+      p.drawPolygon (QPolygonF () << b << b - dir * 7.0 + n * 2.6 << b - dir * 7.0 - n * 2.6);
+      // The value along the line, read from left to right, on a light patch over the part.
+      QString value = QLocale ().toString (length, 'f', 2);
+      while (value.contains (QLocale ().decimalPoint ()) && (value.endsWith ('0') || value.endsWith (QLocale ().decimalPoint ()))) {
+         value.chop (1);
+      }
+      const QString text = T ("%1 mm").arg (value);
+      double angle = std::atan2 (dir.y (), dir.x ()) * 180.0 / M_PI;
+      if (angle > 90.0) {
+         angle -= 180.0;
+      } else if (angle <= -90.0) {
+         angle += 180.0;
+      }
+      const QPointF at = (a + b) / 2.0 + bestOut * (fm.height () / 2.0 + 2.0);
+      p.save ();
+      p.translate (at);
+      p.rotate (angle);
+      const QRectF label (-fm.horizontalAdvance (text) / 2.0 - 4.0, -fm.height () / 2.0 - 1.0, fm.horizontalAdvance (text) + 8.0, fm.height () + 2.0);
+      QColor back = paper_ ? QColor (Qt::white) : c.canvas;
+      back.setAlpha (210);
+      p.setBrush (back);
+      p.drawRoundedRect (label, 3, 3);
+      p.setPen (c.text);
+      p.drawText (label, Qt::AlignCenter, text);
+      p.restore ();
+      p.setBrush (Qt::NoBrush);
+      shownDims_ << QStringLiteral ("%1 %2").arg (QLatin1String (names[axis]), value);
    }
 }
 
@@ -376,6 +502,9 @@ void View3D::keyPressEvent (QKeyEvent *e)
       touched_ = false;
       fit ();
       update ();
+      return;
+   case Qt::Key_D:
+      dimsButton_->toggle ();
       return;
    case Qt::Key_1: setPreset (Preset::Iso); return;
    case Qt::Key_2: setPreset (Preset::Top); return;

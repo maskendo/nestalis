@@ -174,7 +174,21 @@ public:
    {
       setMinimumSize (300, 150);
       connect (Theme::notifier (), &Theme::Notifier::changed, this, [this] { update (); });
+      corner_ = new CornerTools (this);
+      dims_ = QSettings ().value (QStringLiteral ("bent/flatDimensions"), true).toBool ();
+      QToolButton *dims = corner_->add (QStringLiteral ("dims"), T ("Dimensions: where the bend lines are, and the size of the flat pattern"),
+                                        QStringLiteral ("dims"), true);
+      dims->setChecked (dims_);
+      connect (dims, &QToolButton::toggled, this, [this] (bool on) {
+         dims_ = on;
+         QSettings ().setValue (QStringLiteral ("bent/flatDimensions"), on);
+         update ();
+      });
    }
+
+   CornerTools *corner () const { return corner_; }
+   /// The dimensions drawn the last time: "across 29,72", "along 112,36"… (for the checks).
+   QStringList shownDimensions () const { return shown_; }
 
    void set (const FlatPattern &f)
    {
@@ -200,7 +214,7 @@ protected:
       // Lying down when it is taller than wide: the bend lines across, their angles beside them.
       const bool turned = pattern_.height > pattern_.width;
       const double w = turned ? pattern_.height : pattern_.width, h = turned ? pattern_.width : pattern_.height;
-      const QRectF area = QRectF (rect ()).adjusted (64, 30, -64, -30);
+      const QRectF area = QRectF (rect ()).adjusted (64, 30, -64, dims_ ? -48 : -30);
       const double scale = std::min (area.width () / w, area.height () / h);
       const QPointF origin (area.center ().x () - w * scale / 2.0, area.center ().y () + h * scale / 2.0);
       auto screen = [&] (const Point &q) {
@@ -237,6 +251,20 @@ protected:
          const double angle = pattern_.part.bendAngle (i);
          p.setPen (c.accent);
          const QString text = (angle > 0 ? QStringLiteral ("↑ ") : QStringLiteral ("↓ ")) + num (std::fabs (angle)) + QStringLiteral ("°");
+         if (dims_) {
+            // The sides hold the dimensions: the angle on the line, by its middle.
+            const QPointF mid = (a + b) / 2.0;
+            const QFontMetricsF fm (p.font ());
+            const QRectF label (mid.x () - fm.horizontalAdvance (text) / 2.0 - 4, mid.y () - fm.height () / 2.0 - 1, fm.horizontalAdvance (text) + 8,
+                                fm.height () + 2);
+            p.setPen (Qt::NoPen);
+            p.setBrush (c.canvas);
+            p.drawRoundedRect (label, 3, 3);
+            p.setPen (c.accent);
+            p.drawText (label, Qt::AlignCenter, text);
+            p.setBrush (Qt::NoBrush);
+            continue;
+         }
          // Beside the line's end, on alternate sides, so near lines do not mix their numbers.
          const bool across = std::fabs (a.y () - b.y ()) < std::fabs (a.x () - b.x ());
          const bool first = i % 2 == 0;
@@ -256,13 +284,104 @@ protected:
                         Qt::AlignCenter, text);
          }
       }
+      shown_.clear ();
+      if (dims_) {
+         drawDimensions (p, outer.boundingRect (), scale);
+      }
       p.setPen (c.muted);
       p.drawText (QRectF (rect ()).adjusted (10, 0, -10, -6), Qt::AlignRight | Qt::AlignBottom,
                   QStringLiteral ("%1 × %2 mm").arg (num (pattern_.width, 2), num (pattern_.height, 2)));
    }
 
 private:
+   /// Chains of dimensions: on the left, from edge to bend line to edge across the lines that run
+   /// across; underneath, the same for the lines that run up (or the whole width, if none does).
+   void drawDimensions (QPainter &p, const QRectF &box, double scale)
+   {
+      std::vector<double> ys {box.top (), box.bottom ()}, xs {box.left (), box.right ()};
+      // The bend lines, on the screen (as drawn above).
+      const bool turned = pattern_.height > pattern_.width;
+      const double w = turned ? pattern_.height : pattern_.width, h = turned ? pattern_.width : pattern_.height;
+      const QRectF area = QRectF (rect ()).adjusted (64, 30, -64, -48);
+      const QPointF origin (area.center ().x () - w * scale / 2.0, area.center ().y () + h * scale / 2.0);
+      auto screen = [&] (const Point &q) {
+         const double x = q.x * Config::invSCALE (), y = q.y * Config::invSCALE ();
+         return origin + (turned ? QPointF (y * scale, -x * scale) : QPointF (x * scale, -y * scale));
+      };
+      for (const Ring &m : pattern_.part.marks) {
+         if (m.size () < 2) {
+            continue;
+         }
+         const QPointF a = screen (m.front ()), b = screen (m.back ());
+         if (std::fabs (a.y () - b.y ()) < 0.5) {
+            ys.push_back (a.y ());
+         } else if (std::fabs (a.x () - b.x ()) < 0.5) {
+            xs.push_back (a.x ());
+         }
+      }
+      auto tidy = [] (std::vector<double> &v) {
+         std::sort (v.begin (), v.end ());
+         v.erase (std::unique (v.begin (), v.end (), [] (double a, double b) { return std::fabs (a - b) < 0.5; }), v.end ());
+      };
+      tidy (ys);
+      tidy (xs);
+      const Theme::Palette &c = Theme::colors ();
+      QFont small = font ();
+      small.setPointSizeF (small.pointSizeF () * 0.92);
+      p.setFont (small);
+      const QFontMetricsF fm (small);
+      auto arrow = [&] (const QPointF &tip, const QPointF &dir) {
+         const QPointF n (-dir.y (), dir.x ());
+         p.setPen (Qt::NoPen);
+         p.setBrush (c.muted);
+         p.drawPolygon (QPolygonF () << tip << tip - dir * 6.0 + n * 2.4 << tip - dir * 6.0 - n * 2.4);
+         p.setBrush (Qt::NoBrush);
+      };
+      const QPen line (c.muted, 1.0);
+      // Underneath: along the width.
+      const double y = box.bottom () + 16.0;
+      for (double x : xs) {
+         p.setPen (line);
+         p.drawLine (QPointF (x, box.bottom () + 3), QPointF (x, y + 4));
+      }
+      for (size_t i = 0; i + 1 < xs.size (); ++i) {
+         const double x0 = xs[i], x1 = xs[i + 1];
+         p.setPen (line);
+         p.drawLine (QPointF (x0, y), QPointF (x1, y));
+         arrow (QPointF (x0, y), QPointF (-1, 0));
+         arrow (QPointF (x1, y), QPointF (1, 0));
+         const QString text = num ((x1 - x0) / scale, 2);
+         p.setPen (c.text);
+         p.drawText (QRectF ((x0 + x1) / 2.0 - 40, y + 2, 80, fm.height ()), Qt::AlignHCenter | Qt::AlignTop, text);
+         shown_ << QStringLiteral ("along %1").arg (text);
+      }
+      // On the left: across.
+      const double x = box.left () - 18.0;
+      for (double yy : ys) {
+         p.setPen (line);
+         p.drawLine (QPointF (box.left () - 3, yy), QPointF (x - 4, yy));
+      }
+      for (size_t i = 0; i + 1 < ys.size (); ++i) {
+         const double y0 = ys[i], y1 = ys[i + 1];
+         p.setPen (line);
+         p.drawLine (QPointF (x, y0), QPointF (x, y1));
+         arrow (QPointF (x, y0), QPointF (0, -1));
+         arrow (QPointF (x, y1), QPointF (0, 1));
+         const QString text = num ((y1 - y0) / scale, 2);
+         p.save ();
+         p.translate (x - 4.0, (y0 + y1) / 2.0);
+         p.rotate (-90.0);
+         p.setPen (c.text);
+         p.drawText (QRectF (-40, -fm.height (), 80, fm.height ()), Qt::AlignHCenter | Qt::AlignBottom, text);
+         p.restore ();
+         shown_ << QStringLiteral ("across %1").arg (text);
+      }
+   }
+
    FlatPattern pattern_;
+   CornerTools *corner_ {nullptr};
+   bool dims_ {true};
+   QStringList shown_;
 };
 
 BentPartDialog::BentPartDialog (double thickness, double density, QWidget *parent) : QDialog (parent), density_ (density)
@@ -422,7 +541,7 @@ BentPartDialog::BentPartDialog (double thickness, double density, QWidget *paren
    right->setChildrenCollapsible (false);
    // Either view over the whole right side (the other hidden), with the button in its corner.
    CornerViews::addExpand (view_->corner (), {flat_});
-   CornerViews::addExpand (new CornerTools (flat_), {view_});
+   CornerViews::addExpand (flat_->corner (), {view_});
 
    // Holes: a row of round ones along a leg (bolts, rivets, fixings).
    holes_ = new QCheckBox (T ("Holes"));
@@ -917,4 +1036,9 @@ void BentPartDialog::setHoles (int leg, double diameter, int count, double fromE
    }
    holes_->setChecked (count > 0);
    update3D ();
+}
+
+QStringList BentPartDialog::flatDimensions () const
+{
+   return flat_->shownDimensions ();
 }

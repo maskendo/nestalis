@@ -43,6 +43,12 @@ public:
    QImage render (const QSize &size) const;
    /// For print: a white background whatever the theme.
    void setPaper (bool on) { paper_ = on; update (); }
+   /// The overall dimensions (length, width, height) drawn along the edges of the part's box: those
+   /// that can be seen in the view (in plan, the length and the width). Kept between sessions.
+   void setShowDimensions (bool on);
+   bool showDimensions () const { return dims_; }
+   /// The dimensions drawn the last time, "X 180", "Y 43,8"… (for the checks).
+   QStringList shownDimensions () const { return shownDims_; }
 
    /// What the cursor is over: the point of the part (drawing X, Y and Z), if any.
    std::optional<nestalis::Point3> hovered () const { return hovered_; }
@@ -84,6 +90,10 @@ private:
    nestalis::Point3 centre_;
    bool fitted_ {false};
    bool paper_ {false};
+   bool dims_ {true};
+   mutable QStringList shownDims_;
+   class QToolButton *dimsButton_ {nullptr};
+   void drawDimensions (QPainter &p) const;
    bool touched_ {false}; ///< turned, moved or zoomed by hand since the last fit
    // Picking: the last frame's depth, at screen resolution.
    mutable std::vector<float> depth_;

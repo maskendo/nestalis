@@ -2397,6 +2397,24 @@ static void bentPart (MainWindow &w)
       const nestalis::Part p = dlg.part ();
       CHECK (p.bendAngles.size () == 2 && p.bendAngles[0] == 90.0 && QString::fromStdString (p.id).startsWith (I18n::text ("Channel") + " 30×60×30"));
       dlg.grab ().save ("ui_84_bent_channel.png");
+      // The flat pattern's dimensions: edge, bend lines, edge across; the length along.
+      {
+         dlg.grab ();
+         double across = 0.0;
+         int lines = 0;
+         bool along = false;
+         for (const QString &d : dlg.flatDimensions ()) {
+            const double v = QLocale ().toDouble (d.section (' ', 1));
+            if (d.startsWith ("across")) {
+               across += v;
+               ++lines;
+            } else {
+               along = along || std::abs (v - 200.0) < 0.01;
+            }
+         }
+         std::printf ("bent: flat dimensions %s\n", qPrintable (dlg.flatDimensions ().join (", ")));
+         CHECK (lines == 3 && std::abs (across - flat) < 0.03 && along);
+      }
       // The 3D view or the flat pattern over the whole right side, the other hidden, and back.
       {
          QToolButton *expand3d = nullptr, *expandFlat = nullptr;
@@ -3986,6 +4004,39 @@ static void part3D (MainWindow &w)
          ed.show3D (true);
          pump (100);
          CHECK (ed.is3DShown () && ed.canvas ()->isVisible ());
+      }
+      // Dimensions in 3D: those seen in each view, with the size of the part's box; a button
+      // (or D) hides them, and the choice is kept.
+      const nestalis::Point3 size = view->mesh ().bounds ().size ();
+      const auto dimsIn = [&] (View3D::Preset preset, const char *file) {
+         view->setPreset (preset);
+         view->grab ().save (file);
+         QStringList axes;
+         for (const QString &d : view->shownDimensions ()) {
+            const QString axis = d.section (' ', 0, 0);
+            const double value = QLocale ().toDouble (d.section (' ', 1));
+            const double expected = axis == "X" ? size.x : axis == "Y" ? size.y : size.z;
+            CHECK (std::abs (value - expected) < 0.006);
+            axes << axis;
+         }
+         std::printf ("3d dims: %s\n", qPrintable (view->shownDimensions ().join (", ")));
+         return axes.join (QString ());
+      };
+      CHECK (view->showDimensions ());
+      CHECK (dimsIn (View3D::Preset::Top, "ui_82c_dims_top.png") == "XY");
+      CHECK (dimsIn (View3D::Preset::Front, "ui_82d_dims_front.png") == "XZ");
+      CHECK (dimsIn (View3D::Preset::Right, "ui_82e_dims_side.png") == "YZ");
+      CHECK (dimsIn (View3D::Preset::Iso, "ui_82f_dims_iso.png") == "XYZ");
+      QToolButton *dimsButton = corner ("dims");
+      CHECK (dimsButton && dimsButton->isChecked ());
+      if (dimsButton) {
+         dimsButton->click ();
+         view->grab ();
+         CHECK (!view->showDimensions () && view->shownDimensions ().isEmpty () && !QSettings ().value ("view3d/dimensions").toBool ());
+         QKeyEvent d (QEvent::KeyPress, Qt::Key_D, Qt::NoModifier);
+         QCoreApplication::sendEvent (view, &d);
+         view->grab ();
+         CHECK (view->showDimensions () && dimsButton->isChecked () && view->shownDimensions ().size () == 3);
       }
    }
    // A tray: four flanges round a base, the corners cut away a little more than the bends take.
