@@ -237,6 +237,16 @@ set_target_properties(svginfo PROPERTIES OUTPUT_NAME svginfo)
 add_executable(svgdebug apps/svgdebug.cpp)
 target_link_libraries(svgdebug PRIVATE nestalis)
 
+# --- nestbench: one nesting run, to compare the desktop with WebAssembly ---
+add_executable(nestbench apps/web/nestbench.cpp)
+target_link_libraries(nestbench PRIVATE nestalis)
+if(EMSCRIPTEN)
+  enable_language(C)
+  # Run with node: the files of the computer are reached directly.
+  target_sources(nestbench PRIVATE apps/web/main_shim.c)
+  target_link_options(nestbench PRIVATE "SHELL:-s NODERAWFS=1" "SHELL:-s ALLOW_MEMORY_GROWTH=1")
+endif()
+
 # --- Desktop application (Qt) ---
 if(NESTALIS_BUILD_GUI)
   add_subdirectory(apps/gui)

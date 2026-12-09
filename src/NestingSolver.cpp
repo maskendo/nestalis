@@ -974,11 +974,23 @@ namespace
 {
 Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const NestConfig &config);
 
+/// The threads to use: those asked for (0 = one per core); just one where there are none, as in a
+/// web browser without shared memory (WebAssembly built without threads).
+int usableThreads (int asked)
+{
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+   (void) asked;
+   return 1;
+#else
+   return asked > 0 ? asked : static_cast<int> (std::max (1u, std::thread::hardware_concurrency ()));
+#endif
+}
+
 /// Adds the copies of the filler parts to the sheets of `sol`, in the space left free.
 Solution addFillers (const std::vector<Part> &parts, const Bin &bin, const NestConfig &config, const Solution &sol)
 {
    const Nester nester (parts, bin, config);
-   const int threads = config.threads > 0 ? config.threads : static_cast<int> (std::max (1u, std::thread::hardware_concurrency ()));
+   const int threads = usableThreads (config.threads);
    nester.setNfpThreads (threads);
    std::vector<Sheet> sheets (static_cast<size_t> (std::max (sol.binsUsed, 1)));
    for (const SolutionItem &it : sol.placements) {
@@ -1067,8 +1079,7 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
    const int total = nester.copyCount ();
 
    // ---- first layout: biggest parts first ----------------------------------------------------
-   const int threads = config.threads > 0 ? config.threads
-                                          : static_cast<int> (std::max (1u, std::thread::hardware_concurrency ()));
+   const int threads = usableThreads (config.threads);
    const std::vector<int> byArea = sortedBy (total, [&] (int c) { return nester.areaOfCopy (c); });
    nester.setNfpThreads (threads); // the first layout runs alone: let it compute NFPs in parallel
    // With every 15° allowed, trying the tilted angles for each part that fits nowhere square makes
@@ -1092,14 +1103,20 @@ Solution solveRequired (const std::vector<Part> &parts, const Bin &bin, const Ne
    if (total > 1 && nester.rotationCount () > 1 && !(config.shouldStop && config.shouldStop ())) {
       const int turns[2] = {0, nester.quarterTurn ()};
       std::vector<Solution> tried (2);
-      std::vector<std::thread> workers;
-      for (int r = 0; r < 2; ++r) {
-         workers.emplace_back ([&, r] {
-            tried[static_cast<size_t> (r)] = nester.place (byArea, std::vector<int> (static_cast<size_t> (total), turns[r]), firstTilts, {});
-         });
-      }
-      for (std::thread &t : workers) {
-         t.join ();
+      auto tryTurn = [&] (int r) {
+         tried[static_cast<size_t> (r)] = nester.place (byArea, std::vector<int> (static_cast<size_t> (total), turns[r]), firstTilts, {});
+      };
+      if (threads > 1) {
+         std::vector<std::thread> workers;
+         for (int r = 0; r < 2; ++r) {
+            workers.emplace_back (tryTurn, r);
+         }
+         for (std::thread &t : workers) {
+            t.join ();
+         }
+      } else {
+         tryTurn (0); // one after the other where there are no threads (in a web browser)
+         tryTurn (1);
       }
       for (Solution &s : tried) {
          ++evaluationsSoFar;
