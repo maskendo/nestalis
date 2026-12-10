@@ -102,7 +102,7 @@ double fitHeight (const LabelSpot &spot, const QString &text, double minHeight)
       return 0.0;
    }
    // A text line is about 0.6 of its height wide per character: it must fit in the circle.
-   const double chars = std::max (1, text.size ());
+   const double chars = std::max (1, static_cast<int> (text.size ()));
    const double byWidth = 2.0 * spot.radius * 0.85 / (0.6 * chars);
    const double byHeight = spot.radius * 0.9;
    const double height = std::min ({byWidth, byHeight, 14.0});

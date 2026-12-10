@@ -31,7 +31,7 @@ QString T (const char *text)
 QString num (double v, int decimals = 1)
 {
    QString s = QLocale ().toString (v, 'f', decimals);
-   const QChar point = QLocale ().decimalPoint ();
+   const QChar point = QString (QLocale ().decimalPoint ()).at (0); // a QChar in Qt 5, a QString in Qt 6
    if (decimals > 0 && s.contains (point)) {
       while (s.endsWith (QLatin1Char ('0'))) {
          s.chop (1);

@@ -34,7 +34,7 @@ constexpr double kScale = static_cast<double> (Config::SCALE);
 QString mm (double value)
 {
    QString s = QLocale ().toString (value, 'f', 2);
-   const QChar point = QLocale ().decimalPoint ();
+   const QChar point = QString (QLocale ().decimalPoint ()).at (0); // a QChar in Qt 5, a QString in Qt 6
    while (s.contains (point) && s.endsWith (QLatin1Char ('0'))) {
       s.chop (1);
    }

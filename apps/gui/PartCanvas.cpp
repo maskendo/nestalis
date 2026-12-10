@@ -28,7 +28,7 @@ QString T (const char *utf8)
 QString num (double v)
 {
    QString s = QLocale ().toString (v, 'f', 2);
-   const QChar point = QLocale ().decimalPoint ();
+   const QChar point = QString (QLocale ().decimalPoint ()).at (0); // a QChar in Qt 5, a QString in Qt 6
    if (s.contains (point)) {
       while (s.endsWith (QLatin1Char ('0'))) {
          s.chop (1);

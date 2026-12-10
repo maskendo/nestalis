@@ -85,7 +85,9 @@ int main (int argc, char *argv[])
 
    if (cli.isSet (batchOpt)) {
       QTextStream out (stdout);
-      out.setCodec ("UTF-8");
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+      out.setCodec ("UTF-8"); // UTF-8 is the default in Qt 6
+#endif
       MainWindow window; // never shown
       window.setAutosaveEnabled (false);
       Batch::Options o;

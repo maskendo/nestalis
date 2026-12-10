@@ -40,7 +40,7 @@ public:
 private:
    void normalise (QString &text) const
    {
-      const QChar decimal = locale ().decimalPoint ();
+      const QChar decimal = QString (locale ().decimalPoint ()).at (0); // a QChar in Qt 5, a QString in Qt 6
       const QChar other = decimal == QLatin1Char (',') ? QLatin1Char ('.') : QLatin1Char (',');
       if (decimals () == 0) {
          text.remove (decimal);

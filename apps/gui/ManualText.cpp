@@ -1093,7 +1093,7 @@ private:
       if (key_.method == Key::Aes128) {
          in += QByteArrayLiteral ("sAlT");
       }
-      const QByteArray k = crypt::md5 (in).left (std::min (16, key_.key.size () + 5));
+      const QByteArray k = crypt::md5 (in).left (std::min (16, static_cast<int> (key_.key.size ()) + 5));
       return key_.method == Key::Aes128 ? crypt::Aes::decryptCbc (k, data) : crypt::rc4 (k, data);
    }
 

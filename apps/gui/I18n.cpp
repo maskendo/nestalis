@@ -91,7 +91,9 @@ template <class Row> QStringList readTable (const QString &path, QString *langua
       return {};
    }
    QTextStream in (&f);
-   in.setCodec ("UTF-8");
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+   in.setCodec ("UTF-8"); // UTF-8 is the default in Qt 6
+#endif
    QStringList names;
    while (!in.atEnd ()) {
       const QString line = in.readLine ();
@@ -195,7 +197,9 @@ bool writeTemplate (const QString &path, const QString &code, const QString &nam
       return false;
    }
    QTextStream out (&f);
-   out.setCodec ("UTF-8");
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+   out.setCodec ("UTF-8"); // UTF-8 is the default in Qt 6
+#endif
    out << "# Nestalis: a translation of the user interface.\n";
    out << "# language: " << name << "\n";
    out << "# Fill the second column; leave a cell empty to keep the English. Keep %1, %2... and the & of the\n";
@@ -242,7 +246,9 @@ void load (const QString &code)
    QFile f (QStringLiteral (":/i18n/translations.tsv"));
    if (f.open (QIODevice::ReadOnly)) {
       QTextStream in (&f);
-      in.setCodec ("UTF-8");
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+      in.setCodec ("UTF-8"); // UTF-8 is the default in Qt 6
+#endif
       const QStringList names = header (in);
       const int column = names.indexOf (code);
       const int spanish = names.indexOf (QStringLiteral ("es"));
@@ -354,7 +360,9 @@ QString textIn (const QString &code, const char *english)
       return key;
    }
    QTextStream in (&f);
-   in.setCodec ("UTF-8");
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+   in.setCodec ("UTF-8"); // UTF-8 is the default in Qt 6
+#endif
    const int column = header (in).indexOf (code);
    while (column > 0 && !in.atEnd ()) {
       const QStringList cells = in.readLine ().split (QLatin1Char ('\t'));

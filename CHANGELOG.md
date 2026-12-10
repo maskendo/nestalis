@@ -2,6 +2,21 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.6.1
+
+Ready for Qt 6 (the way to the web version), with nothing changed for the user.
+
+### Changed
+
+- The program now builds with **Qt 6** as well as with Qt 5.15. The Windows and Linux downloads are still built with Qt 5.15, as before: they work and look exactly as in 0.6.0.
+- With Qt 6 (6.4), every automatic check passes, in the five languages, and the windows look the same.
+
+### Technical
+
+- The decimal point of the language is read in a way that works in both (in Qt 6 it is a text, not a character).
+- Texts are read and written in UTF-8 in both (Qt 6 no longer asks for it).
+- The on/off switches notice the pointer in both (Qt 6 changed how).
+
 ## 0.6.0
 
 Dimensions in the 3D view and on the flat pattern.

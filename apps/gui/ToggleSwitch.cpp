@@ -2,6 +2,7 @@
 
 #include "Theme.hpp"
 
+#include <QEvent>
 #include <QPainter>
 
 namespace
@@ -27,7 +28,11 @@ QSize ToggleSwitch::sizeHint () const
    return QSize (kTrackW + kGap + fm.horizontalAdvance (text ()) + 2, qMax (kTrackH + 6, fm.height () + 6));
 }
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+void ToggleSwitch::enterEvent (QEnterEvent *event)
+#else
 void ToggleSwitch::enterEvent (QEvent *event)
+#endif
 {
    hovered_ = true;
    update ();
