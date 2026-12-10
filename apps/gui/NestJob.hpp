@@ -3,6 +3,11 @@
 
 #include <QElapsedTimer>
 #include <QThread>
+#include <QTimer>
+
+#ifdef QT_HAVE_EMSCRIPTEN_ASYNCIFY
+#include <emscripten.h>
+#endif
 
 #include <atomic>
 #include <mutex>
@@ -31,6 +36,20 @@ public:
    /// Stops as soon as possible. The best layout found so far (if any) is kept.
    void stop () { stopped_.store (true); }
 
+   /// Starts the work: in its own thread; where there are none (a web browser), here, a moment
+   /// later, and then finishedHere() says it is done.
+   void begin ()
+   {
+#if QT_CONFIG(thread)
+      start ();
+#else
+      QTimer::singleShot (0, this, [this] {
+         run ();
+         emit finishedHere ();
+      });
+#endif
+   }
+
    /// Best layout found so far (thread-safe; valid after the first improved() signal).
    nestalis::Solution latest () const
    {
@@ -55,6 +74,9 @@ signals:
    /// Optimisation heartbeat.
    void generation (int generation, int evaluations);
 
+   /// The work is done, where it ran without a thread of its own (see begin()).
+   void finishedHere ();
+
 protected:
    void run () override
    {
@@ -62,6 +84,7 @@ protected:
       timer.start ();
       config_.onProgress = [this] (int done, int total) {
          emit progress (done, total);
+         giveTheBrowserATurn ();
          return !stopped_.load ();
       };
       config_.shouldStop = [this] { return stopped_.load (); };
@@ -72,7 +95,10 @@ protected:
          }
          emit improved (gen);
       };
-      config_.onGeneration = [this] (int gen, int evaluations) { emit generation (gen, evaluations); };
+      config_.onGeneration = [this] (int gen, int evaluations) {
+         emit generation (gen, evaluations);
+         giveTheBrowserATurn ();
+      };
       try {
          solution_ = nestalis::NestingSolver::solve (parts_, bin_, config_);
       } catch (const std::exception &e) {
@@ -84,6 +110,20 @@ protected:
    }
 
 private:
+   /// In a web browser, now and then, the page is let redraw the window and take the clicks
+   /// (Stop): the work goes on where it was. Elsewhere it runs in its own thread: nothing to do.
+   void giveTheBrowserATurn ()
+   {
+#if defined(QT_HAVE_EMSCRIPTEN_ASYNCIFY) && !QT_CONFIG(thread)
+      if (turn_.isValid () && turn_.elapsed () < 100) {
+         return;
+      }
+      turn_.start ();
+      emscripten_sleep (0);
+#endif
+   }
+
+   QElapsedTimer turn_;
    std::vector<nestalis::Part> parts_;
    nestalis::Bin bin_;
    nestalis::NestConfig config_;

@@ -7,6 +7,7 @@
 #include "Theme.hpp"
 #include "nestalis/PostLearner.hpp"
 
+#include <QTimer>
 #include <QApplication>
 #include <QComboBox>
 #include <QDateTime>
@@ -359,7 +360,7 @@ void ManualDialog::startReading ()
    }
    auto stop = stop_;
    QPointer<ManualDialog> self (this);
-   worker_ = QThread::create ([self, pages, engine, stop] {
+   auto work = [self, pages, engine, stop] {
       QString loadError;
       std::unique_ptr<LanguageModel> lm;
       if (engine) {
@@ -422,9 +423,14 @@ void ManualDialog::startReading ()
                emit self->readingFinished ();
             },
             Qt::QueuedConnection);
-   });
+   };
+#if QT_CONFIG(thread)
+   worker_ = QThread::create (work);
    worker_->setParent (this);
    worker_->start ();
+#else
+   QTimer::singleShot (0, this, work); // here, a moment later: there are no threads (a web browser)
+#endif
 }
 
 void ManualDialog::stopReading ()

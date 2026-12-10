@@ -43,7 +43,10 @@
 #include <windows.h>
 #include <winhttp.h>
 #else
+#include <QtNetwork/qtnetwork-config.h>
+#if QT_CONFIG(ssl)
 #include <QSslSocket>
+#endif
 #include <unistd.h>
 #endif
 
@@ -491,6 +494,7 @@ void ModelDownload::start (const QString &url, const QString &file)
             Qt::QueuedConnection);
    });
 #else
+#if QT_CONFIG(ssl) // (in a web browser the browser itself does https)
    if (!QSslSocket::supportsSsl () && url.startsWith (QLatin1String ("https"), Qt::CaseInsensitive)) {
       running_ = false;
       QMetaObject::invokeMethod (
@@ -498,6 +502,7 @@ void ModelDownload::start (const QString &url, const QString &file)
             Qt::QueuedConnection);
       return;
    }
+#endif
    if (!net_) {
       net_ = new QNetworkAccessManager (this);
    }

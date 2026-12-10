@@ -128,7 +128,12 @@ target_link_libraries(nestalis_gui PRIVATE Nestalis::nestalis Qt${QT_VERSION_MAJ
 
 # ---- Local AI (llama.cpp, MIT): reads a machine's manual and proposes its postprocessor.
 # The model itself is not part of the program: the user downloads the one they choose.
-option(NESTALIS_AI "Read machine manuals with a local AI model (llama.cpp, CPU)" ON)
+if(EMSCRIPTEN)
+  # In a web browser a model of several GB is not practical: an AI server can still be connected.
+  option(NESTALIS_AI "Read machine manuals with a local AI model (llama.cpp, CPU)" OFF)
+else()
+  option(NESTALIS_AI "Read machine manuals with a local AI model (llama.cpp, CPU)" ON)
+endif()
 set(NESTALIS_LLAMA_SOURCE "" CACHE PATH "A llama.cpp source tree (empty: version NESTALIS_LLAMA_TAG from GitHub)")
 set(NESTALIS_LLAMA_TAG "v1.1.1" CACHE STRING "llama.cpp version downloaded when NESTALIS_LLAMA_SOURCE is empty")
 if(NESTALIS_AI)
@@ -161,16 +166,34 @@ if(NESTALIS_AI)
   endif()
   message(STATUS "Local AI (llama.cpp ${NESTALIS_LLAMA_TAG}): on")
 endif()
-# zlib for the PDF manuals: the system's (Linux), or the one inside a static Qt (Windows).
-if(NOT WIN32)
+# zlib for the PDF manuals: the system's (Linux), or the one inside a static Qt (Windows, web).
+if(NOT WIN32 AND NOT EMSCRIPTEN)
   find_package(ZLIB REQUIRED)
 endif()
 function(nestalis_use_zlib target)
-  if(NOT WIN32)
+  if(EMSCRIPTEN)
+    target_link_libraries(${target} PRIVATE Qt6::ZlibPrivate)
+  elseif(NOT WIN32)
     target_link_libraries(${target} PRIVATE ZLIB::ZLIB)
   endif()
 endfunction()
 nestalis_use_zlib(nestalis_gui)
+
+# In a web browser (Qt for WebAssembly): the page calls "main" (see apps/web/main_shim.c), the
+# memory grows as needed, and the deep calls of the windows have room to wait (asyncify).
+if(EMSCRIPTEN)
+  enable_language(C)
+  target_sources(nestalis_gui PRIVATE ${CMAKE_SOURCE_DIR}/apps/web/main_shim.c)
+  target_link_options(nestalis_gui PRIVATE "SHELL:-s ALLOW_MEMORY_GROWTH=1" "SHELL:-s ASYNCIFY_STACK_SIZE=1048576")
+  # The desktop's rcc may pack the resources with zstd, which the web Qt cannot unpack.
+  set_target_properties(nestalis_gui PROPERTIES AUTORCC_OPTIONS "--compress-algo;zlib")
+  # What qt_add_executable does for the web: the page (Nestalis.html, qtloader.js), the starting
+  # memory and the functions the page needs from the program.
+  if(COMMAND _qt_internal_wasm_add_target_helpers)
+    _qt_internal_wasm_add_target_helpers(nestalis_gui)
+    _qt_internal_add_wasm_extra_exported_methods(nestalis_gui)
+  endif()
+endif()
 
 function(nestalis_use_ai target)
   if(NESTALIS_AI)

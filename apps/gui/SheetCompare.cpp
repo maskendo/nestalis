@@ -6,6 +6,7 @@
 #include "nestalis/Config.hpp"
 #include "nestalis/Geometry.hpp"
 
+#include <QTimer>
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
@@ -144,7 +145,7 @@ SheetCompareDialog::SheetCompareDialog (std::vector<Part> parts, NestConfig conf
       return;
    }
    // One candidate after the other in the background; each result goes to the window as it comes.
-   worker_ = std::thread ([this] {
+   auto work = [this] {
       const int n = static_cast<int> (candidates_.size ());
       for (int i = 0; i < n && !stop_.load (); ++i) {
          const SheetCandidate c = candidates_[static_cast<size_t> (i)];
@@ -177,7 +178,12 @@ SheetCompareDialog::SheetCompareDialog (std::vector<Part> parts, NestConfig conf
             showResult (i);
          }, Qt::QueuedConnection);
       }
-   });
+   };
+#if QT_CONFIG(thread)
+   worker_ = std::thread (work);
+#else
+   QTimer::singleShot (0, this, work); // one after the other here: there are no threads (a web browser)
+#endif
 }
 
 SheetCompareDialog::~SheetCompareDialog ()

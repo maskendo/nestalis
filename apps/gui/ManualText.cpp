@@ -4,12 +4,14 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
+#if QT_CONFIG(process)
 #include <QProcess>
+#endif
 #include <QStandardPaths>
 #include <QTextDocument>
 
-#if defined(_WIN32) && __has_include(<QtZlib/zlib.h>)
-#include <QtZlib/zlib.h> // the zlib inside Qt (static Qt on Windows)
+#if (defined(_WIN32) || defined(__EMSCRIPTEN__)) && __has_include(<QtZlib/zlib.h>)
+#include <QtZlib/zlib.h> // the zlib inside Qt (static Qt on Windows and in the web browser)
 #else
 #include <zlib.h>
 #endif
@@ -1581,6 +1583,10 @@ private:
 ManualText::Result viaPdftotext (const QString &path)
 {
    ManualText::Result r;
+#if !QT_CONFIG(process)
+   (void) path; // no other programs to run (a web browser): the PDF is read by Nestalis itself
+   return r;
+#else
    const QString tool = QStandardPaths::findExecutable (QStringLiteral ("pdftotext"));
    if (tool.isEmpty ()) {
       return r;
@@ -1604,6 +1610,7 @@ ManualText::Result viaPdftotext (const QString &path)
    r.pagesInFile = static_cast<int> (pages.size ());
    r.how = QStringLiteral ("pdftotext");
    return r;
+#endif
 }
 } // namespace
 

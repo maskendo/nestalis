@@ -16,7 +16,9 @@
 #include "ProgramViewer.hpp"
 #include "JobDialog.hpp"
 #include <QCursor>
+#if QT_CONFIG(process)
 #include <QProcess>
+#endif
 #include "Stock.hpp"
 #include "QuoteDialog.hpp"
 #include "CutTables.hpp"
@@ -3440,10 +3442,11 @@ void MainWindow::startNesting ()
       }
    });
    connect (job_, &QThread::finished, this, &MainWindow::onJobFinished);
+   connect (job_, &NestJob::finishedHere, this, &MainWindow::onJobFinished); // without threads (a web browser)
    optimising_ = false;
    setBusy (true);
    statusBar ()->showMessage (T ("Nesting…"));
-   job_->start ();
+   job_->begin ();
 }
 
 void MainWindow::applyNest (const Solution &solution, bool fit)
@@ -5429,11 +5432,15 @@ void MainWindow::setLanguage (const QString &code)
    if (!projectPath_.isEmpty ()) {
       args << projectPath_;
    }
+#if QT_CONFIG(process)
    if (QProcess::startDetached (program, args)) {
       discardRecovery ();
       savedHash_ = contentHash (); // nothing to ask on closing: it was just saved, or not wanted
       qApp->quit ();
    }
+#else
+   statusBar ()->showMessage (T ("The language will change the next time you open Nestalis"), 6000); // a web page: reload it
+#endif
 }
 
 void MainWindow::useStockItem (const StockItem &item)
@@ -5918,7 +5925,9 @@ void MainWindow::arrangeMenus ()
    const std::pair<QToolButton *, QAction *> pairs[] = {{routeChip_, routeAction_},     {remnantChip_, remnantAction_}, {markChip_, markAction_},
                                                         {bendChip_, markBendsAction_}, {commonChip_, commonAction_}, {skeletonChip_, skeletonAction_},
                                                         {shieldChip_, shieldAction_}};
-   for (const auto &[chip, action] : pairs) {
+   for (const auto &pair : pairs) {
+      QToolButton *chip = pair.first; // not a structured binding: some compilers cannot capture those
+      QAction *action = pair.second;
       chip->setChecked (action->isChecked ());
       chip->setToolTip (action->toolTip () + (action->shortcut ().isEmpty () ? QString () : QStringLiteral (" (%1)").arg (action->shortcut ().toString (QKeySequence::NativeText))));
       connect (action, &QAction::toggled, chip, [chip] (bool on) {
