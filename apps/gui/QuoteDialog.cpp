@@ -1,4 +1,5 @@
 #include "QuoteDialog.hpp"
+#include "FileDialogs.hpp"
 #include "I18n.hpp"
 #include "DecimalSpinBox.hpp"
 
@@ -605,7 +606,7 @@ QuoteDialog::QuoteDialog (const ManualLayout &layout, const std::vector<CutSheet
    connect (pdfButton, &QPushButton::clicked, this, [this] {
       QSettings s;
       const QString last = s.value (QStringLiteral ("quote/lastPdf"), T ("quote.pdf")).toString ();
-      const QString path = QFileDialog::getSaveFileName (this, T ("Export quote"), last, T ("PDF document (*.pdf)"));
+      const QString path = FileDialogs::getSaveFileName (this, T ("Export quote"), last, T ("PDF document (*.pdf)"));
       if (path.isEmpty ()) {
          return;
       }

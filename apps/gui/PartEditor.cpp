@@ -1,4 +1,5 @@
 #include "PartEditor.hpp"
+#include "FileDialogs.hpp"
 #include "I18n.hpp"
 
 #include "PartCanvas.hpp"
@@ -1281,7 +1282,7 @@ void PartEditor::build3DPanel ()
       QSettings settings;
       const QString dir = settings.value (QStringLiteral ("part3d/folder"), QDir::homePath ()).toString ();
       QString chosen;
-      const QString path = QFileDialog::getSaveFileName (this, T ("Export 3D"), QDir (dir).filePath (name_->text ().trimmed () + QStringLiteral (".stl")),
+      const QString path = FileDialogs::getSaveFileName (this, T ("Export 3D"), QDir (dir).filePath (name_->text ().trimmed () + QStringLiteral (".stl")),
                                                          T ("STL (*.stl);;OBJ (*.obj)"), &chosen);
       if (path.isEmpty ()) {
          return;
@@ -1546,7 +1547,7 @@ void PartEditor::accept ()
 
 void PartEditor::onOpen ()
 {
-   const QString path = QFileDialog::getOpenFileName (this, T ("Open part"), QString (), T ("SVG drawings (*.svg);;All files (*)"));
+   const QString path = FileDialogs::getOpenFileName (this, T ("Open part"), QString (), T ("SVG drawings (*.svg);;All files (*)"));
    if (path.isEmpty ()) {
       return;
    }
@@ -1575,7 +1576,7 @@ void PartEditor::onSave ()
       return;
    }
    const QString suggested = (name_->text ().trimmed ().isEmpty () ? T ("part") : name_->text ().trimmed ()) + QStringLiteral (".svg");
-   const QString path = QFileDialog::getSaveFileName (this, T ("Save part"), suggested, T ("SVG drawing (*.svg)"));
+   const QString path = FileDialogs::getSaveFileName (this, T ("Save part"), suggested, T ("SVG drawing (*.svg)"));
    if (path.isEmpty ()) {
       return;
    }

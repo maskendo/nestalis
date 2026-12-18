@@ -1,4 +1,5 @@
 #include "ManualDialog.hpp"
+#include "FileDialogs.hpp"
 #include "AiModels.hpp"
 #include "HelpDialog.hpp"
 #include "I18n.hpp"
@@ -127,7 +128,7 @@ ManualDialog::ManualDialog (QWidget *parent) : QDialog (parent), stop_ (std::mak
    info_->setWordWrap (true);
    v->addWidget (info_);
    connect (open, &QPushButton::clicked, this, [this] {
-      const QString path = QFileDialog::getOpenFileName (this, T ("The manual of the control"), QString (),
+      const QString path = FileDialogs::getOpenFileName (this, T ("The manual of the control"), QString (),
                                                          T ("Manuals (*.pdf *.txt *.md *.htm *.html);;All files (*)"));
       if (!path.isEmpty ()) {
          openManual (path);
@@ -223,7 +224,7 @@ ManualDialog::ManualDialog (QWidget *parent) : QDialog (parent), stop_ (std::mak
       if (base_->itemData (index).toString () != QLatin1String ("@program")) {
          return;
       }
-      const QString path = QFileDialog::getOpenFileName (this, T ("A program of your machine"), QString (),
+      const QString path = FileDialogs::getOpenFileName (this, T ("A program of your machine"), QString (),
                                                          T ("CNC programs (*.nc *.ngc *.tap *.txt *.cnc *.gcode *.mpf *.esi *.iso *.din *.eia *.plt *.dxf);;All files (*)"));
       QFile f (path);
       if (path.isEmpty () || !f.open (QIODevice::ReadOnly) || f.size () > 64LL * 1024 * 1024) {

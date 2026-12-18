@@ -1,4 +1,5 @@
 #include "CutTables.hpp"
+#include "FileDialogs.hpp"
 #include "DecimalSpinBox.hpp"
 #include "HelpDialog.hpp"
 #include "I18n.hpp"
@@ -462,7 +463,7 @@ CutTableDialog::CutTableDialog (const QString &machineTable, const QString &mate
       select (QString::fromStdString (CutTable::builtIns ().front ().id));
    });
    connect (import, &QPushButton::clicked, this, [this] {
-      const QString path = QFileDialog::getOpenFileName (this, T ("A cutting table"), QString (), T ("Tables (*.csv *.txt);;All files (*)"));
+      const QString path = FileDialogs::getOpenFileName (this, T ("A cutting table"), QString (), T ("Tables (*.csv *.txt);;All files (*)"));
       QString error;
       if (!path.isEmpty () && !importCsv (path, &error)) {
          QMessageBox::warning (this, T ("Cutting tables"), error);
@@ -470,7 +471,7 @@ CutTableDialog::CutTableDialog (const QString &machineTable, const QString &mate
    });
    connect (exportCsvButton, &QPushButton::clicked, this, [this] {
       store ();
-      const QString path = QFileDialog::getSaveFileName (this, T ("Export the table"), name_->text () + QStringLiteral (".csv"), T ("Tables (*.csv)"));
+      const QString path = FileDialogs::getSaveFileName (this, T ("Export the table"), name_->text () + QStringLiteral (".csv"), T ("Tables (*.csv)"));
       if (!path.isEmpty () && !exportCsv (path)) {
          QMessageBox::warning (this, T ("Cutting tables"), T ("Could not write %1.").arg (path));
       }

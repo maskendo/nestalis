@@ -1,0 +1,65 @@
+--- a/src/plugins/platforms/wasm/qwasmcompositor.cpp
++++ b/src/plugins/platforms/wasm/qwasmcompositor.cpp
+@@ -1034,7 +1034,7 @@
+         MouseEvent::mouseEventTypeFromEventType(event.type, windowArea);
+ 
+     return eventType != QEvent::None &&
+-           QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
++           QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::AsynchronousDelivery>(
+                eventTarget, QWasmIntegration::getTimestamp(),
+                eventTarget->mapFromGlobal(targetPointClippedToScreen),
+                targetPointClippedToScreen, event.mouseButtons, event.mouseButton,
+@@ -1165,7 +1165,7 @@
+     if (translatedEvent.text.size() > 1)
+         translatedEvent.text.clear();
+     const auto result =
+-            QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
++            QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::AsynchronousDelivery>(
+                     0, translatedEvent.type, translatedEvent.key, modifiers, translatedEvent.text);
+     return clipboardResult == ProcessKeyboardResult::NativeClipboardEventAndCopiedDataNeeded
+             ? ProceedToNativeEvent
+@@ -1290,7 +1290,7 @@
+     if (eventType == EMSCRIPTEN_EVENT_TOUCHCANCEL)
+         accepted = QWindowSystemInterface::handleTouchCancelEvent(targetWindow, QWasmIntegration::getTimestamp(), m_touchDevice.get(), keyModifier);
+     else
+-        accepted = QWindowSystemInterface::handleTouchEvent<QWindowSystemInterface::SynchronousDelivery>(
++        accepted = QWindowSystemInterface::handleTouchEvent<QWindowSystemInterface::AsynchronousDelivery>(
+                 targetWindow, QWasmIntegration::getTimestamp(), m_touchDevice.get(), touchPointList, keyModifier);
+ 
+     return static_cast<int>(accepted);
+--- a/src/plugins/platforms/wasm/qwasminputcontext.cpp
++++ b/src/plugins/platforms/wasm/qwasminputcontext.cpp
+@@ -144,7 +144,7 @@
+     Q_UNUSED(context)
+     QKeySequence keys = QKeySequence::fromString(inputString);
+     // synthesize this keyevent as android is not normal
+-    QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
++    QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::AsynchronousDelivery>(
+                 0, QEvent::KeyPress,keys[0].key(), keys[0].keyboardModifiers(), inputString);
+ }
+ 
+--- a/src/corelib/kernel/qeventdispatcher_wasm.cpp
++++ b/src/corelib/kernel/qeventdispatcher_wasm.cpp
+@@ -3,6 +3,8 @@
+ 
+ #include "qeventdispatcher_wasm_p.h"
+ 
++#include <private/qthread_p.h>
++
+ #include <QtCore/private/qabstracteventdispatcher_p.h> // for qGlobalPostedEventsCount()
+ #include <QtCore/qcoreapplication.h>
+ #include <QtCore/qthread.h>
+@@ -196,9 +198,10 @@
+             handleApplicationExec();
+     }
+ 
+-    hasPendingEvents = qGlobalPostedEventsCount() > 0;
+-
+-    if (!hasPendingEvents && (flags & QEventLoop::WaitForMoreEvents))
++    // Wait only if no event can be delivered now, as the other platforms do: events that only
++    // an outer event loop may deliver (deleteLater() from before a dialog's exec()) stay in the
++    // queue, and counting them made a nested exec() loop for ever without waiting.
++    if (QThreadData::current()->canWaitLocked() && (flags & QEventLoop::WaitForMoreEvents))
+         wait();
+ 
+     if (m_interrupted) {

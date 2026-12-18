@@ -760,6 +760,24 @@ void apply (QApplication &app, Mode m)
 
    // ---- font
    const QString family = interfaceFamily ();
+#ifdef __EMSCRIPTEN__
+   // In a web browser there are no system fonts to take the Chinese characters from: the part
+   // of Noto Sans SC that comes with the page (apps/web/fonts) takes over where the interface
+   // font has no character.
+   static const bool cjk = [&family] {
+      const QStringList f = QFontDatabase::applicationFontFamilies (QFontDatabase::addApplicationFont (QStringLiteral (":/web/NotoSansSC-Nestalis.otf")));
+      if (f.isEmpty ()) {
+         return false;
+      }
+      for (const QString &base : {family, QFont ().defaultFamily ()}) {
+         if (!base.isEmpty ()) {
+            QFont::insertSubstitution (base, f.first ());
+         }
+      }
+      return true;
+   }();
+   (void) cjk;
+#endif
    QFont font = app.font ();
    if (!family.isEmpty ()) {
       font.setFamily (family);

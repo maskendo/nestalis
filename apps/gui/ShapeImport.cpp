@@ -1,4 +1,5 @@
 #include "ShapeImport.hpp"
+#include "FileDialogs.hpp"
 #include "I18n.hpp"
 #include "DecimalSpinBox.hpp"
 #include "Theme.hpp"
@@ -380,7 +381,7 @@ ImagePartsDialog::ImagePartsDialog (QWidget *parent) : QDialog (parent)
    connect (buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
    connect (buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
    connect (choose, &QPushButton::clicked, this, [this] {
-      const QString path = QFileDialog::getOpenFileName (this, T ("Choose image"), QString (), T ("Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp)"));
+      const QString path = FileDialogs::getOpenFileName (this, T ("Choose image"), QString (), T ("Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp)"));
       if (!path.isEmpty ()) {
          loadImage (path);
       }

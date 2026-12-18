@@ -1,4 +1,5 @@
 #include "JobLog.hpp"
+#include "FileDialogs.hpp"
 #include "I18n.hpp"
 #include "Theme.hpp"
 
@@ -382,7 +383,7 @@ JobLogDialog::JobLogDialog (std::function<void (const QString &)> openProject, Q
       }
    });
    connect (csv, &QPushButton::clicked, this, [this] {
-      const QString path = QFileDialog::getSaveFileName (this, T ("Export the log"), T ("job_log.csv"), T ("CSV (*.csv)"));
+      const QString path = FileDialogs::getSaveFileName (this, T ("Export the log"), T ("job_log.csv"), T ("CSV (*.csv)"));
       if (!path.isEmpty () && !exportCsv (path)) {
          QMessageBox::warning (this, T ("Job log"), T ("Could not write %1").arg (QDir::toNativeSeparators (path)));
       }

@@ -15,6 +15,29 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#ifdef __EMSCRIPTEN__
+#include <QStandardPaths>
+#include <emscripten.h>
+
+// In a web browser the files of Nestalis (own parts, stock, job log, the copy to recover the
+// work) live in the page's memory: they are kept in the browser's own database (IndexedDB) and
+// brought back the next time the page opens.
+EM_JS (void, nestalis_store_open, (const char *dir), {
+   const d = UTF8ToString (dir);
+   FS.mkdirTree (d);
+   FS.mount (IDBFS, {}, d);
+   Module.nestalisStore = 0;
+   FS.syncfs (true, (err) => { Module.nestalisStore = err ? 2 : 1; });
+   // Also when the page is hidden or closed (the person may leave between two saves).
+   document.addEventListener ('visibilitychange', () => { if (document.visibilityState == 'hidden') FS.syncfs (false, () => {}); });
+});
+EM_JS (int, nestalis_store_ready, (), { return Module.nestalisStore || 0; });
+EM_JS (void, nestalis_store_save, (), {
+   if (Module.nestalisSaving) return;
+   Module.nestalisSaving = true;
+   FS.syncfs (false, () => { Module.nestalisSaving = false; });
+});
+#endif
 
 int main (int argc, char *argv[])
 {
@@ -45,6 +68,18 @@ int main (int argc, char *argv[])
    QApplication app (argc, argv);
    QApplication::setApplicationName (QStringLiteral ("Nestalis"));
    QApplication::setOrganizationName (QStringLiteral ("Nestalis"));
+#ifdef __EMSCRIPTEN__
+   {
+      const QString store = QStandardPaths::writableLocation (QStandardPaths::AppDataLocation);
+      nestalis_store_open (store.toUtf8 ().constData ());
+      for (int i = 0; i < 500 && !nestalis_store_ready (); ++i) {
+         emscripten_sleep (20); // the browser reads the database meanwhile (at most 10 s)
+      }
+      auto *keep = new QTimer (&app);
+      QObject::connect (keep, &QTimer::timeout, [] { nestalis_store_save (); });
+      keep->start (3000);
+   }
+#endif
 #ifdef NESTALIS_VERSION
    QApplication::setApplicationVersion (QStringLiteral (NESTALIS_VERSION));
 #endif

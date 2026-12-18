@@ -1,4 +1,5 @@
 #include "MainWindow.hpp"
+#include "FileDialogs.hpp"
 #include "I18n.hpp"
 #include "DecimalSpinBox.hpp"
 
@@ -109,6 +110,10 @@
 #include <cmath>
 #include <map>
 #include <tuple>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 using namespace nestalis;
 
@@ -630,6 +635,17 @@ QWidget *MainWindow::buildPartsPanel ()
    emptyText->setTextFormat (Qt::RichText);
    emptyText->setToolTip (T ("Assorted parts, a complete job already nested, a DXF and a CNC program for the viewer"));
    connect (emptyText, &QLabel::linkActivated, this, [this] { openFrom (examplesFolder ()); });
+   if (FileDialogs::inBrowser ()) {
+      // In a web browser the examples are not in a folder of the computer: the link opens one.
+      emptyText->setText (T ("Import an SVG or DXF file, or draw a part.<br><br>To try it, <a href='examples'>open an example</a>."));
+      disconnect (emptyText, &QLabel::linkActivated, this, nullptr);
+      connect (emptyText, &QLabel::linkActivated, this, [this] {
+         const QString job = QDir (examplesFolder ()).filePath (QStringLiteral ("02 Complete nested job.nestalis"));
+         if (QFileInfo::exists (job)) {
+            openProject (job);
+         }
+      });
+   }
    ev->addWidget (emptyIcon_);
    ev->addWidget (emptyTitle);
    ev->addWidget (emptyText);
@@ -714,7 +730,7 @@ QWidget *MainWindow::buildPartsPanel ()
       if (job_) {
          return;
       }
-      const QString path = QFileDialog::getOpenFileName (this, T ("Import part list"), QSettings ().value (QStringLiteral ("abrir/carpeta")).toString (),
+      const QString path = FileDialogs::getOpenFileName (this, T ("Import part list"), QSettings ().value (QStringLiteral ("abrir/carpeta")).toString (),
                                                          T ("Part lists (*.csv *.tsv);;All files (*)"));
       if (!path.isEmpty ()) {
          QSettings ().setValue (QStringLiteral ("abrir/carpeta"), QFileInfo (path).absolutePath ());
@@ -1665,7 +1681,7 @@ void MainWindow::buildMenus ()
       QSettings settings;
       const QString base = projectPath_.isEmpty () ? T ("flat_patterns") : QFileInfo (projectPath_).completeBaseName () + T ("_flat");
       const QString folder = QFileInfo (settings.value (QStringLiteral ("export/lastFlatDxf")).toString ()).absolutePath ();
-      const QString path = QFileDialog::getSaveFileName (this, T ("Export flat patterns"),
+      const QString path = FileDialogs::getSaveFileName (this, T ("Export flat patterns"),
                                                          settings.contains (QStringLiteral ("export/lastFlatDxf")) ? folder + QLatin1Char ('/') + base + T (".dxf") : base + T (".dxf"),
                                                          T ("DXF drawing (*.dxf)"));
       if (path.isEmpty ()) {
@@ -1688,7 +1704,7 @@ void MainWindow::buildMenus ()
          return;
       }
       const QString base = projectPath_.isEmpty () ? T ("shop_sheet") : QFileInfo (projectPath_).completeBaseName () + T ("_shop");
-      const QString path = QFileDialog::getSaveFileName (this, T ("Shop sheet"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      const QString path = FileDialogs::getSaveFileName (this, T ("Shop sheet"), base + T (".pdf"), T ("PDF (*.pdf)"));
       if (path.isEmpty ()) {
          return;
       }
@@ -1705,7 +1721,7 @@ void MainWindow::buildMenus ()
          return;
       }
       const QString base = projectPath_.isEmpty () ? T ("part_drawings") : QFileInfo (projectPath_).completeBaseName () + T ("_drawings");
-      const QString path = QFileDialog::getSaveFileName (this, T ("Part drawings"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      const QString path = FileDialogs::getSaveFileName (this, T ("Part drawings"), base + T (".pdf"), T ("PDF (*.pdf)"));
       if (path.isEmpty ()) {
          return;
       }
@@ -1721,7 +1737,7 @@ void MainWindow::buildMenus ()
          return;
       }
       const QString base = projectPath_.isEmpty () ? T ("bending_sheet") : QFileInfo (projectPath_).completeBaseName () + T ("_bending");
-      const QString path = QFileDialog::getSaveFileName (this, T ("Bending sheet"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      const QString path = FileDialogs::getSaveFileName (this, T ("Bending sheet"), base + T (".pdf"), T ("PDF (*.pdf)"));
       if (path.isEmpty ()) {
          return;
       }
@@ -1737,7 +1753,7 @@ void MainWindow::buildMenus ()
          return;
       }
       const QString base = projectPath_.isEmpty () ? T ("parts") : QFileInfo (projectPath_).completeBaseName ();
-      const QString path = QFileDialog::getSaveFileName (this, T ("Part list and costs"), base + T (".csv"), T ("CSV (*.csv)"));
+      const QString path = FileDialogs::getSaveFileName (this, T ("Part list and costs"), base + T (".csv"), T ("CSV (*.csv)"));
       if (path.isEmpty ()) {
          return;
       }
@@ -1767,7 +1783,7 @@ void MainWindow::buildMenus ()
       }
       const bool perPiece = ask.clickedButton () == each;
       const QString base = projectPath_.isEmpty () ? T ("labels") : QFileInfo (projectPath_).completeBaseName () + T ("_labels");
-      const QString path = QFileDialog::getSaveFileName (this, T ("Labels"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      const QString path = FileDialogs::getSaveFileName (this, T ("Labels"), base + T (".pdf"), T ("PDF (*.pdf)"));
       if (path.isEmpty ()) {
          return;
       }
@@ -1780,6 +1796,19 @@ void MainWindow::buildMenus ()
    file->addSeparator ();
    QAction *quit = file->addAction (T ("&Quit"), this, &QWidget::close);
    quitAction_ = quit;
+   quit->setVisible (!FileDialogs::inBrowser ()); // a web page is closed as the browser closes pages
+   // Files dropped onto a web page come this way (on the desktop, through dropEvent()).
+   FileDialogs::watchDrops (this, [this] (const QStringList &paths) {
+      if (job_) {
+         return;
+      }
+      for (const QString &f : paths) {
+         if (f.endsWith (QLatin1String (".svg"), Qt::CaseInsensitive) || f.endsWith (QLatin1String (".dxf"), Qt::CaseInsensitive) ||
+             f.endsWith (QLatin1String (".nestalis"), Qt::CaseInsensitive) || isCncProgram (f)) {
+            loadSvgFile (f);
+         }
+      }
+   });
    quit->setShortcut (QKeySequence (QStringLiteral ("Ctrl+Q")));
 
    QMenu *edit = menuBar ()->addMenu (T ("&Edit"));
@@ -2369,7 +2398,7 @@ void MainWindow::openFrom (const QString &folder)
    if (job_) {
       return;
    }
-   const QStringList paths = QFileDialog::getOpenFileNames (
+   const QStringList paths = FileDialogs::getOpenFileNames (
          this, T ("Open project or parts"), folder,
          T ("Projects and drawings (*.nestalis *.svg *.dxf *.csv);;Nestalis projects "
             "(*.nestalis);;SVG (*.svg);;DXF (*.dxf);;Part lists (*.csv *.tsv);;CNC programs, to "
@@ -2733,7 +2762,7 @@ void MainWindow::onSaveParts ()
       statusBar ()->showMessage (T ("There are no parts to save"), 4000);
       return;
    }
-   const QString path = QFileDialog::getSaveFileName (this, T ("Save part list"), T ("parts.svg"), T ("SVG drawing (*.svg)"));
+   const QString path = FileDialogs::getSaveFileName (this, T ("Save part list"), T ("parts.svg"), T ("SVG drawing (*.svg)"));
    if (path.isEmpty ()) {
       return;
    }
@@ -3094,7 +3123,7 @@ void MainWindow::showPartsMenu (const QPoint &pos)
    menu.addAction (Theme::icon (QStringLiteral ("edit")), T ("Edit…"), this, [this, row] { editPart (row); });
    menu.addAction (Theme::icon (QStringLiteral ("workshop")), T ("Drawing of this part (PDF)…"), this, [this, row] {
       const QString base = QString::fromStdString (parts_[static_cast<size_t> (row)].id).replace (QRegularExpression (QStringLiteral ("[\\\\/:*?\"<>|]")), QStringLiteral ("_"));
-      const QString path = QFileDialog::getSaveFileName (this, T ("Part drawings"), base + T (".pdf"), T ("PDF (*.pdf)"));
+      const QString path = FileDialogs::getSaveFileName (this, T ("Part drawings"), base + T (".pdf"), T ("PDF (*.pdf)"));
       if (!path.isEmpty ()) {
          if (exportPartDrawings (path, row)) {
             statusBar ()->showMessage (T ("Part drawings saved in %1").arg (path), 6000);
@@ -4996,7 +5025,7 @@ void MainWindow::onExportGcode ()
    const QString ext = QString::fromStdString (post.extension);
    QString last = settings.value (QStringLiteral ("machine/lastGcode"), T ("program.nc")).toString ();
    last = QFileInfo (last).dir ().filePath (QFileInfo (last).completeBaseName () + QLatin1Char ('.') + ext);
-   const QString path = QFileDialog::getSaveFileName (
+   const QString path = FileDialogs::getSaveFileName (
          this, T ("Export cutting program · %1").arg (QString::fromStdString (post.name)), last,
          T ("Program for %1 (*.%2);;All files (*)").arg (QString::fromStdString (post.name), ext));
    if (path.isEmpty ()) {
@@ -5265,6 +5294,25 @@ void MainWindow::onSendToMachine ()
                 != QMessageBox::Yes) {
       return;
    }
+   if (FileDialogs::inBrowser ()) {
+      // In a web browser there is no machine folder to write in: the programs go to the
+      // browser's downloads, to take them to the machine from there (a USB stick, its share).
+      const QString dir = QDir::temp ().filePath (QStringLiteral ("nestalis-programs/%1").arg (QDateTime::currentMSecsSinceEpoch ()));
+      QDir ().mkpath (dir);
+      QString error;
+      const QStringList written = sendToMachine (dir, &error, true);
+      if (written.isEmpty ()) {
+         QMessageBox::warning (this, T ("Send to the machine"), error);
+         return;
+      }
+      for (const QString &f : written) {
+         FileDialogs::saved (f);
+      }
+      statusBar ()->showMessage (written.size () == 1 ? T ("Program downloaded: take it to the machine")
+                                                      : T ("%1 programs downloaded: take them to the machine").arg (written.size ()),
+                                 8000);
+      return;
+   }
    QString folder = machine_.folder;
    if (folder.isEmpty () || !QFileInfo (folder).isDir ()) {
       // The first time (or the share is not there): ask, and remember it for this machine.
@@ -5275,7 +5323,7 @@ void MainWindow::onSendToMachine ()
                                                   : T ("The machine’s folder cannot be found:\n%1\n\nIs the machine’s computer on, or the "
                                                        "USB stick plugged in? Choose the folder.")
                                                           .arg (QDir::toNativeSeparators (folder)));
-      folder = QFileDialog::getExistingDirectory (this, T ("Folder of the machine “%1”").arg (machine_.name), folder);
+      folder = FileDialogs::getExistingDirectory (this, T ("Folder of the machine “%1”").arg (machine_.name), folder);
       if (folder.isEmpty ()) {
          return;
       }
@@ -5438,8 +5486,13 @@ void MainWindow::setLanguage (const QString &code)
       savedHash_ = contentHash (); // nothing to ask on closing: it was just saved, or not wanted
       qApp->quit ();
    }
+#elif defined(__EMSCRIPTEN__)
+   // A web page: opened again in the new language (the choice is kept by the browser).
+   discardRecovery ();
+   savedHash_ = contentHash ();
+   emscripten_run_script ("setTimeout (() => location.reload (), 300)");
 #else
-   statusBar ()->showMessage (T ("The language will change the next time you open Nestalis"), 6000); // a web page: reload it
+   statusBar ()->showMessage (T ("The language will change the next time you open Nestalis"), 6000);
 #endif
 }
 
@@ -5740,7 +5793,7 @@ void MainWindow::arrangeMenus ()
    Ribbon::setIcon (openProgramAction_, QStringLiteral ("viewer"));
    openProgramAction_->setToolTip (T ("Opens a machine program (G-code or HP-GL) in the viewer"));
    connect (openProgramAction_, &QAction::triggered, this, [this] {
-      const QString path = QFileDialog::getOpenFileName (
+      const QString path = FileDialogs::getOpenFileName (
             this, T ("Open CNC program"), QString (),
             T ("CNC programs (*.nc *.gcode *.gc *.ngc *.tap *.mpf *.cnc *.iso *.txt *.plt "
                "*.hpgl);;All files (*)"));
@@ -5862,7 +5915,7 @@ void MainWindow::arrangeMenus ()
    connect (problemAction_, &QAction::triggered, this, [this] {
       ReportDialog dialog (reportContext (), this);
       connect (&dialog, &ReportDialog::saveProjectCopy, this, [this, &dialog] {
-         const QString path = QFileDialog::getSaveFileName (&dialog, T ("Save a copy of the job"), T ("job_for_the_report") + QStringLiteral (".nestalis"),
+         const QString path = FileDialogs::getSaveFileName (&dialog, T ("Save a copy of the job"), T ("job_for_the_report") + QStringLiteral (".nestalis"),
                                                             T ("Nestalis project (*.nestalis)"));
          if (!path.isEmpty () && !Project::writeFile (path, projectData ())) {
             QMessageBox::warning (&dialog, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
@@ -6518,6 +6571,11 @@ void MainWindow::updateWindowTitle ()
    }
    const QString name = projectPath_.isEmpty () ? T ("Untitled") : QFileInfo (projectPath_).fileName ();
    setWindowTitle (T ("%1%2 — Nestalis").arg (name, isModified () ? T (" •") : QString ()));
+#ifdef __EMSCRIPTEN__
+   // In a web browser: the tab shows the project, and closing it warns while there are changes
+   // not saved (see apps/web/nestalis.html).
+   EM_ASM ({ document.title = UTF8ToString ($0); window.nestalisModified = !!$1; }, windowTitle ().toUtf8 ().constData (), isModified () ? 1 : 0);
+#endif
 }
 
 void MainWindow::addRecent (const QString &path)
@@ -6582,9 +6640,10 @@ bool MainWindow::onSaveProject (bool askPath)
       return false;
    }
    QString path = projectPath_;
-   if (askPath || path.isEmpty ()) {
+   const bool askedWhere = askPath || path.isEmpty ();
+   if (askedWhere) {
       const QString suggestion = path.isEmpty () ? T ("project.nestalis") : path;
-      path = QFileDialog::getSaveFileName (this, T ("Save project"), suggestion, T ("Nestalis project (*.nestalis)"));
+      path = FileDialogs::getSaveFileName (this, T ("Save project"), suggestion, T ("Nestalis project (*.nestalis)"));
       if (path.isEmpty ()) {
          return false;
       }
@@ -6595,6 +6654,9 @@ bool MainWindow::onSaveProject (bool askPath)
    if (!saveProject (path)) {
       QMessageBox::warning (this, T ("Nestalis"), T ("Could not save the project:\n%1").arg (path));
       return false;
+   }
+   if (!askedWhere) {
+      FileDialogs::saved (path); // in a web browser, downloaded again (on the desktop, nothing)
    }
    statusBar ()->showMessage (T ("Project saved in %1").arg (path), 6000);
    return true;
@@ -7034,7 +7096,7 @@ void MainWindow::onExportDxf ()
    }
    QSettings settings;
    const QString last = settings.value (QStringLiteral ("export/lastDxf"), T ("nesting.dxf")).toString ();
-   const QString path = QFileDialog::getSaveFileName (this, T ("Export result"), last, T ("DXF drawing (*.dxf)"));
+   const QString path = FileDialogs::getSaveFileName (this, T ("Export result"), last, T ("DXF drawing (*.dxf)"));
    if (path.isEmpty ()) {
       return;
    }
@@ -7109,7 +7171,7 @@ void MainWindow::onExport ()
    if (layout_.items ().empty ()) {
       return;
    }
-   const QString path = QFileDialog::getSaveFileName (this, T ("Export result"), T ("nesting.svg"), T ("SVG drawing (*.svg)"));
+   const QString path = FileDialogs::getSaveFileName (this, T ("Export result"), T ("nesting.svg"), T ("SVG drawing (*.svg)"));
    if (path.isEmpty ()) {
       return;
    }

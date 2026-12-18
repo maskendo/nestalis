@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, height=device-height, user-scalable=0">
+<title>Nestalis</title>
+<meta name="description" content="Nestalis: anidado de chapa (nesting), programas CNC y documentos de taller, en el navegador. Libre y gratuito.">
+<link rel="icon" type="image/png" href="nestalis-logo.png">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #10141c; }
+  canvas { display: none; width: 100%; height: 100%; }
+  #start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           gap: 18px; color: #c8d2e0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; padding: 24px; }
+  #start img { width: 72px; height: 72px; }
+  #start h1 { margin: 0; font-size: 26px; font-weight: 600; color: #eef2f8; letter-spacing: .2px; }
+  #bar { width: min(320px, 70vw); height: 4px; border-radius: 2px; background: #232a36; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 35%; border-radius: 2px; background: #5b8def; animation: run 1.3s ease-in-out infinite; }
+  @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  @media (prefers-reduced-motion: reduce) { #bar i { animation: none; width: 100%; } }
+  #status { min-height: 1.5em; }
+  #note { max-width: 460px; font-size: 13px; color: #8692a6; }
+  #start.error #bar { display: none; }
+  #start.error #status { color: #ff8a80; }
+</style>
+</head>
+<body onload="init()">
+<div id="start">
+  <img src="nestalis-logo.png" alt="">
+  <h1>Nestalis</h1>
+  <div id="bar"><i></i></div>
+  <div id="status"></div>
+  <div id="note"></div>
+  <noscript>Nestalis necesita JavaScript. · Nestalis needs JavaScript.</noscript>
+</div>
+<canvas id="qtcanvas"></canvas>
+<script>
+  // The texts of the start, in the browser's language (the program itself has its own choice).
+  const lang = (navigator.language || 'en').slice (0, 2);
+  const texts = {
+    es: { load: 'Cargando Nestalis…', compile: 'Preparando…', run: 'Arrancando…', error: 'No se pudo abrir Nestalis: ',
+          note: 'Todo se calcula en tu navegador: tus dibujos no salen de tu ordenador. La primera vez tarda un poco más.',
+          old: 'Este navegador no puede ejecutar Nestalis (le falta WebAssembly). Prueba con Chrome, Edge o Firefox recientes.' },
+    en: { load: 'Loading Nestalis…', compile: 'Getting ready…', run: 'Starting…', error: 'Nestalis could not open: ',
+          note: 'Everything runs in your browser: your drawings stay on your computer. The first time takes a little longer.',
+          old: 'This browser cannot run Nestalis (it lacks WebAssembly). Try a recent Chrome, Edge or Firefox.' },
+    de: { load: 'Nestalis wird geladen…', compile: 'Wird vorbereitet…', run: 'Wird gestartet…', error: 'Nestalis konnte nicht geöffnet werden: ',
+          note: 'Alles läuft in deinem Browser: Deine Zeichnungen bleiben auf deinem Computer. Beim ersten Mal dauert es etwas länger.',
+          old: 'Dieser Browser kann Nestalis nicht ausführen (ohne WebAssembly). Versuche ein aktuelles Chrome, Edge oder Firefox.' },
+    fr: { load: 'Chargement de Nestalis…', compile: 'Préparation…', run: 'Démarrage…', error: 'Nestalis n’a pas pu s’ouvrir : ',
+          note: 'Tout se calcule dans votre navigateur : vos dessins restent sur votre ordinateur. La première fois prend un peu plus de temps.',
+          old: 'Ce navigateur ne peut pas exécuter Nestalis (pas de WebAssembly). Essayez un Chrome, Edge ou Firefox récent.' },
+    zh: { load: '正在加载 Nestalis…', compile: '正在准备…', run: '正在启动…', error: '无法打开 Nestalis：',
+          note: '所有计算都在你的浏览器中进行：你的图纸不会离开你的电脑。第一次会稍慢一些。',
+          old: '此浏览器无法运行 Nestalis（缺少 WebAssembly）。请使用较新的 Chrome、Edge 或 Firefox。' },
+  };
+  const t = texts[lang] || texts.en;
+  let qtLoader;
+  // Closing the tab with changes not saved: the browser asks first (Nestalis tells it when).
+  window.addEventListener ('beforeunload', (e) => { if (window.nestalisModified) { e.preventDefault (); e.returnValue = ''; } });
+  function init () {
+    const start = document.getElementById ('start'), status = document.getElementById ('status');
+    const canvas = document.getElementById ('qtcanvas');
+    document.getElementById ('note').textContent = t.note;
+    status.textContent = t.load;
+    if (typeof WebAssembly !== 'object') {
+      start.classList.add ('error');
+      status.textContent = t.old;
+      return;
+    }
+    qtLoader = QtLoader ({
+      canvasElements: [canvas],
+      showLoader: (s) => { start.style.display = 'flex'; canvas.style.display = 'none';
+                           status.textContent = s === 'Compiling' ? t.compile : s === 'Running' ? t.run : t.load; },
+      showError: (e) => { start.classList.add ('error'); start.style.display = 'flex'; canvas.style.display = 'none';
+                          status.textContent = t.error + e; },
+      showExit: () => { start.style.display = 'flex'; canvas.style.display = 'none'; status.textContent = ''; },
+      showCanvas: () => { start.style.display = 'none'; canvas.style.display = 'block'; },
+    });
+    qtLoader.loadEmscriptenModule ('@APPNAME@');
+  }
+</script>
+<script src="qtloader.js"></script>
+</body>
+</html>

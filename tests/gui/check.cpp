@@ -1298,6 +1298,17 @@ static int clippedTexts (QWidget *root, const QString &where)
 
 static void translation (MainWindow &w, const QString &code)
 {
+   // Qt's own buttons in its questions (Yes, No, Save, Discard) in this language too.
+   {
+      QMessageBox box;
+      box.setStandardButtons (QMessageBox::Yes | QMessageBox::No | QMessageBox::Save | QMessageBox::Discard);
+      for (const auto &[button, english] : {std::pair {QMessageBox::Yes, "Yes"}, {QMessageBox::No, "No"}, {QMessageBox::Save, "Save"},
+                                            {QMessageBox::Discard, "Discard"}}) {
+         const QString shown = box.button (button)->text ().remove (QLatin1Char ('&'));
+         std::printf ("buttons: %s = %s\n", english, qPrintable (shown));
+         CHECK (shown == I18n::text (english));
+      }
+   }
    // Every usual material, in this language, is one the cutting tables know.
    for (const Material &m : Quoting::materials ()) {
       if (nestalis::materialFamily (m.name.toStdString ()) == nestalis::MaterialFamily::Unknown) {

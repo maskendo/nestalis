@@ -1,4 +1,5 @@
 #include "PostDialog.hpp"
+#include "FileDialogs.hpp"
 #include "I18n.hpp"
 #include "DecimalSpinBox.hpp"
 #include "MachineDialog.hpp"
@@ -514,7 +515,7 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
       }
    });
    connect (learn, &QPushButton::clicked, this, [this] {
-      const QString path = QFileDialog::getOpenFileName (this, T ("A program of your machine"), QString (),
+      const QString path = FileDialogs::getOpenFileName (this, T ("A program of your machine"), QString (),
                                                          T ("CNC programs (*.nc *.ngc *.tap *.txt *.cnc *.gcode *.mpf *.esi *.iso *.din *.eia *.plt *.dxf);;All files (*)"));
       if (path.isEmpty ()) {
          return;
@@ -927,7 +928,7 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
    connect (more, &QPushButton::clicked, this, [this, more] {
       QMenu menu;
       menu.addAction (T ("Import postprocessors…"), this, [this] {
-         const QString path = QFileDialog::getOpenFileName (this, T ("Import postprocessors"), QString (), T ("Postprocessors (*.json)"));
+         const QString path = FileDialogs::getOpenFileName (this, T ("Import postprocessors"), QString (), T ("Postprocessors (*.json)"));
          QFile file (path);
          if (path.isEmpty () || !file.open (QIODevice::ReadOnly)) {
             return;
@@ -951,7 +952,7 @@ PostDialog::PostDialog (const QString &current, std::function<QString (const Pos
       menu.addAction (T ("Export this postprocessor…"), this, [this] {
          saveShown ();
          const PostProcessor p = shown ();
-         const QString path = QFileDialog::getSaveFileName (this, T ("Export postprocessor"), q (p.id) + T (".json"), T ("Postprocessors (*.json)"));
+         const QString path = FileDialogs::getSaveFileName (this, T ("Export postprocessor"), q (p.id) + T (".json"), T ("Postprocessors (*.json)"));
          QFile file (path);
          if (!path.isEmpty () && file.open (QIODevice::WriteOnly)) {
             file.write (QJsonDocument (Posts::toJson (p)).toJson ());

@@ -72,6 +72,8 @@ add_executable(nestalis_gui WIN32
   Community.cpp
   View3D.hpp
   View3D.cpp
+  FileDialogs.hpp
+  FileDialogs.cpp
   CornerTools.hpp
   CornerTools.cpp
   FlowLayout.hpp
@@ -184,7 +186,7 @@ nestalis_use_zlib(nestalis_gui)
 if(EMSCRIPTEN)
   enable_language(C)
   target_sources(nestalis_gui PRIVATE ${CMAKE_SOURCE_DIR}/apps/web/main_shim.c)
-  target_link_options(nestalis_gui PRIVATE "SHELL:-s ALLOW_MEMORY_GROWTH=1" "SHELL:-s ASYNCIFY_STACK_SIZE=1048576")
+  target_link_options(nestalis_gui PRIVATE "SHELL:-s ALLOW_MEMORY_GROWTH=1" "SHELL:-s ASYNCIFY_STACK_SIZE=1048576" -lidbfs.js)
   # The desktop's rcc may pack the resources with zstd, which the web Qt cannot unpack.
   set_target_properties(nestalis_gui PROPERTIES AUTORCC_OPTIONS "--compress-algo;zlib")
   # What qt_add_executable does for the web: the page (Nestalis.html, qtloader.js), the starting
@@ -193,6 +195,13 @@ if(EMSCRIPTEN)
     _qt_internal_wasm_add_target_helpers(nestalis_gui)
     _qt_internal_add_wasm_extra_exported_methods(nestalis_gui)
   endif()
+  # Chinese characters: no system fonts in a browser (see Theme::apply).
+  qt_add_resources(nestalis_gui "webfonts" PREFIX "/web" BASE ${CMAKE_SOURCE_DIR}/apps/web/fonts
+                   FILES ${CMAKE_SOURCE_DIR}/apps/web/fonts/NotoSansSC-Nestalis.otf OPTIONS --no-compress)
+  # Nestalis's own start page (its colours, logo and texts, not Qt's), and its icon.
+  set(APPNAME Nestalis)
+  configure_file(${CMAKE_SOURCE_DIR}/apps/web/nestalis.html ${CMAKE_CURRENT_BINARY_DIR}/Nestalis.html @ONLY)
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/theme/logo.png ${CMAKE_CURRENT_BINARY_DIR}/nestalis-logo.png COPYONLY)
 endif()
 
 function(nestalis_use_ai target)

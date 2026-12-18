@@ -1,4 +1,5 @@
 #include "ConnectionDialog.hpp"
+#include "FileDialogs.hpp"
 #include "HelpDialog.hpp"
 #include "I18n.hpp"
 #include "nestalis/ProgramReader.hpp"
@@ -25,6 +26,7 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QStandardItemModel>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -79,6 +81,20 @@ ConnectionDialog::ConnectionDialog (GrblLink *link, Hooks hooks, QWidget *parent
    top->addWidget (new QLabel (T ("Connection")));
    top->addWidget (mode_, 1);
    v->addLayout (top);
+   if (FileDialogs::inBrowser ()) {
+      // A web page cannot reach the machine (its folder, a cable, the network): only the virtual
+      // machine, to see how it would go. Send downloads the programs.
+      if (auto *model = qobject_cast<QStandardItemModel *> (mode_->model ())) {
+         for (int i : {0, 1, 2, 4}) {
+            model->item (i)->setEnabled (false);
+         }
+      }
+      auto *note = new QLabel (T ("In a web browser Nestalis cannot reach the machine: try the program on the virtual machine. "
+                                  "Send (on the ribbon) downloads the programs, to take them to the machine."));
+      note->setWordWrap (true);
+      note->setObjectName (QStringLiteral ("hint"));
+      v->addWidget (note);
+   }
 
    pages_ = new QStackedWidget;
    {
@@ -89,7 +105,7 @@ ConnectionDialog::ConnectionDialog (GrblLink *link, Hooks hooks, QWidget *parent
       folder_->setPlaceholderText (T ("\\\\machine\\programs, a USB stick…"));
       auto *choose = new QPushButton (T ("Choose…"));
       connect (choose, &QPushButton::clicked, this, [this] {
-         const QString dir = QFileDialog::getExistingDirectory (this, T ("Machine folder"), folder_->text ());
+         const QString dir = FileDialogs::getExistingDirectory (this, T ("Machine folder"), folder_->text ());
          if (!dir.isEmpty ()) {
             folder_->setText (QDir::toNativeSeparators (dir));
          }
@@ -363,7 +379,7 @@ ConnectionDialog::ConnectionDialog (GrblLink *link, Hooks hooks, QWidget *parent
    dncFraming_->setCurrentIndex (std::max (0, dncFraming_->findData (s.value (QStringLiteral ("conexion/dncFormato"), QStringLiteral ("8N1")).toString ())));
    dncPercent_->setChecked (s.value (QStringLiteral ("conexion/dncPorcentaje"), true).toBool ());
    dncWait_->setChecked (s.value (QStringLiteral ("conexion/dncEsperar"), false).toBool ());
-   mode_->setCurrentIndex (std::clamp (s.value (QStringLiteral ("conexion/modo"), 3).toInt (), 0, 4));
+   mode_->setCurrentIndex (FileDialogs::inBrowser () ? 3 : std::clamp (s.value (QStringLiteral ("conexion/modo"), 3).toInt (), 0, 4));
    pages_->setCurrentIndex (mode_->currentIndex ());
    emit pages_->currentChanged (pages_->currentIndex ()); // the first page too: it is the size of its own settings
    resize (720, 640);

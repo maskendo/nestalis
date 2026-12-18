@@ -1,4 +1,5 @@
 #include "MachineDialog.hpp"
+#include "FileDialogs.hpp"
 #include "I18n.hpp"
 #include "PostDialog.hpp"
 #include "DecimalSpinBox.hpp"
@@ -733,7 +734,7 @@ MachineDialog::MachineDialog (const MachineProfile &current, QWidget *parent)
       out->setColumnStretch (1, 1);
       v->addLayout (out);
       connect (browse, &QPushButton::clicked, this, [this] {
-         const QString dir = QFileDialog::getExistingDirectory (this, T ("Machine folder"), folder_->text ());
+         const QString dir = FileDialogs::getExistingDirectory (this, T ("Machine folder"), folder_->text ());
          if (!dir.isEmpty ()) {
             folder_->setText (dir);
          }

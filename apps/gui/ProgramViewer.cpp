@@ -1,4 +1,5 @@
 #include "ProgramViewer.hpp"
+#include "FileDialogs.hpp"
 #include "HelpDialog.hpp"
 #include "I18n.hpp"
 #include "Theme.hpp"
@@ -661,7 +662,7 @@ ProgramViewer::ProgramViewer (Hooks hooks, QWidget *parent) : QDialog (parent), 
    connect (timer_, &QTimer::timeout, this, &ProgramViewer::tick);
 
    connect (open, &QPushButton::clicked, this, [this] {
-      const QString path = QFileDialog::getOpenFileName (
+      const QString path = FileDialogs::getOpenFileName (
             this, T ("Open CNC program"), QString (),
             T ("CNC programs (*.nc *.gcode *.gc *.ngc *.tap *.mpf *.cnc *.iso *.txt *.plt *.hpgl "
                "*.dxf);;HP-GL (*.plt *.hpgl);;DXF (*.dxf);;All files (*)"));

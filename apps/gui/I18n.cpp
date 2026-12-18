@@ -12,6 +12,8 @@
 #include <QSet>
 #include <QSettings>
 #include <QTextStream>
+#include <QTranslator>
+#include <QCoreApplication>
 
 namespace
 {
@@ -233,6 +235,21 @@ void readUserFiles (const QString &code)
       current_ = code;
    }
 }
+/// The texts of Qt's standard buttons ("&Yes", "Save"…) from the same table as the rest.
+class QtButtons : public QTranslator
+{
+public:
+   bool isEmpty () const override { return false; }
+   QString translate (const char *context, const char *sourceText, const char *, int) const override
+   {
+      if (!context || !sourceText || qstrcmp (context, "QPlatformTheme") != 0 || current_ == QLatin1String ("en")) {
+         return QString ();
+      }
+      QString english = QString::fromUtf8 (sourceText);
+      english.remove (QLatin1Char ('&'));
+      return table_.value (english);
+   }
+};
 } // namespace
 
 void load (const QString &code)
@@ -283,6 +300,12 @@ void load (const QString &code)
    QLocale::setDefault (locales.contains (current_) ? locales.value (current_)
                         : current_ != QLatin1String ("en") ? QLocale (current_)
                                                            : QLocale (QLocale::English, QLocale::UnitedKingdom));
+   // Qt's own buttons (Yes, No, Save, Discard…, in the questions Qt builds) in the same language.
+   if (QCoreApplication::instance ()) {
+      static QtButtons buttons;
+      static const bool installed = QCoreApplication::installTranslator (&buttons) || true;
+      (void) installed;
+   }
 }
 
 QString current ()

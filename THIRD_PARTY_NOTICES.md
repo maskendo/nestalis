@@ -8,9 +8,10 @@ Nestalis is under the MIT licence (file `LICENSE`). It uses these components, ea
 | [Clipper2](https://github.com/AngusJohnson/Clipper2) | Polygon operations (offsets, unions, NFP) | Boost Software License 1.0 | Downloaded when building (CMake FetchContent) |
 | [pugixml](https://github.com/zeux/pugixml) | Reading SVG (XML) | MIT | Downloaded when building (CMake FetchContent) |
 | [Inter](https://rsms.me/inter/) | Interface typeface (outside Windows) | SIL Open Font License 1.1 | `apps/gui/theme/Inter-LICENSE.txt` |
+| [Noto Sans CJK SC](https://github.com/notofonts/noto-cjk) (a subset) | Chinese characters in the web version (a browser has no system fonts for them) | SIL Open Font License 1.1 | `apps/web/fonts/` (with `OFL.txt`) |
 | [GoogleTest](https://github.com/google/googletest) | Tests (not in the program) | BSD 3-Clause | Downloaded when building the tests |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) and [ggml](https://github.com/ggml-org/ggml) | Running the AI model that reads manuals, on the processor | MIT | Downloaded when building (CMake FetchContent), linked statically |
-| [zlib](https://zlib.net) | Reading compressed PDFs | zlib licence | The system's (Linux) or Qt's own copy (Windows) |
+| [zlib](https://zlib.net) | Reading compressed PDFs | zlib licence | The system's (Linux) or Qt's own copy (Windows, web) |
 
 **AI models** are not part of Nestalis: each user downloads the one they choose, from its makers' page on Hugging Face, under its own licence (Qwen3.5, SmolLM3 and Gemma 4: Apache 2.0; Phi-4-mini: MIT). See `docs/AI.md`.
 

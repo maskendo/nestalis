@@ -1,4 +1,5 @@
 #include "AiModels.hpp"
+#include "FileDialogs.hpp"
 #include "HelpDialog.hpp"
 #include "I18n.hpp"
 #include "LocalAi.hpp"
@@ -705,7 +706,7 @@ AiModelsDialog::AiModelsDialog (QWidget *parent) : QDialog (parent), choice_ (Ai
    ov->addLayout (ob);
    cards_->addWidget (ownBox);
    connect (add, &QPushButton::clicked, this, [this] {
-      const QString path = QFileDialog::getOpenFileName (this, T ("A model file"), QString (), T ("GGUF models (*.gguf);;All files (*)"));
+      const QString path = FileDialogs::getOpenFileName (this, T ("A model file"), QString (), T ("GGUF models (*.gguf);;All files (*)"));
       if (path.isEmpty ()) {
          return;
       }
