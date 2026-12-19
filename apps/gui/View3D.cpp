@@ -3,7 +3,9 @@
 #include "I18n.hpp"
 #include "Theme.hpp"
 
+#include <QDataStream>
 #include <QLocale>
+#include <QTimer>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -59,6 +61,7 @@ void View3D::setMesh (Mesh mesh, bool keepView)
 {
    const bool first = mesh_.empty ();
    mesh_ = std::move (mesh);
+   ++meshStamp_;
    prepare ();
    if (!keepView) {
       touched_ = false;
@@ -265,14 +268,39 @@ void View3D::draw (QImage &image, std::vector<float> &depth, double ss) const
    }
 }
 
+bool View3D::interactive () const
+{
+#ifdef __EMSCRIPTEN__
+   // A browser draws this a few times slower than the desktop: while the part is being turned,
+   // moved or zoomed, the picture is drawn without smoothing (a quarter of the work); once it
+   // stops, smooth again.
+   return dragging_ != Qt::NoButton || (wheeling_.isValid () && wheeling_.elapsed () < 250);
+#else
+   return false;
+#endif
+}
+
 QImage View3D::render (const QSize &size) const
 {
-   QImage big (size * kSuper, QImage::Format_RGB32);
+   const int ss = interactive () ? 1 : kSuper;
+   const QColor background = paper_ ? QColor (Qt::white) : Theme::colors ().canvas;
+   QByteArray key;
+   {
+      QDataStream out (&key, QIODevice::WriteOnly);
+      out << size << ss << yaw_ << tilt_ << pan_ << scale_ << centre_.x << centre_.y << centre_.z << background.rgb () << meshStamp_;
+   }
+   if (!cached_.isNull () && key == cachedKey_) {
+      return cached_;
+   }
+   QImage big (size * ss, QImage::Format_RGB32);
    std::vector<float> depth;
-   draw (big, depth, kSuper);
+   draw (big, depth, ss);
    depth_ = std::move (depth);
    depthSize_ = big.size ();
-   return big.scaled (size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+   depthScale_ = ss;
+   cached_ = ss == 1 ? big : big.scaled (size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+   cachedKey_ = key;
+   return cached_;
 }
 
 std::optional<Point3> View3D::pick (const QPointF &pos) const
@@ -280,7 +308,7 @@ std::optional<Point3> View3D::pick (const QPointF &pos) const
    if (mesh_.empty () || depthSize_.isEmpty ()) {
       return std::nullopt;
    }
-   const int x = static_cast<int> (pos.x () * kSuper), y = static_cast<int> (pos.y () * kSuper);
+   const int x = static_cast<int> (pos.x () * depthScale_), y = static_cast<int> (pos.y () * depthScale_);
    if (x < 0 || y < 0 || x >= depthSize_.width () || y >= depthSize_.height ()) {
       return std::nullopt;
    }
@@ -492,6 +520,9 @@ void View3D::mouseReleaseEvent (QMouseEvent *)
 {
    dragging_ = Qt::NoButton;
    unsetCursor ();
+#ifdef __EMSCRIPTEN__
+   update (); // smooth again (see interactive)
+#endif
 }
 
 void View3D::keyPressEvent (QKeyEvent *e)
@@ -533,6 +564,10 @@ void View3D::wheelEvent (QWheelEvent *e)
    const QPointF at = e->position () - QPointF (width () / 2.0, height () / 2.0);
    pan_ = at - (at - pan_) * k;
    scale_ = std::clamp (scale_ * k, 1e-4, 1e4);
+#ifdef __EMSCRIPTEN__
+   wheeling_.start ();
+   QTimer::singleShot (300, this, [this] { update (); }); // smooth again (see interactive)
+#endif
    update ();
 }
 

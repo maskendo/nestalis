@@ -5,8 +5,13 @@
 #include <QThread>
 #include <QTimer>
 
-#ifdef QT_HAVE_EMSCRIPTEN_ASYNCIFY
-#include <emscripten.h>
+// A web browser without threads, where the program can pause and let the page run (asyncify): Qt 6.4
+// built for it says so (QT_HAVE_EMSCRIPTEN_ASYNCIFY); with Qt 6.5 and later it is chosen when
+// linking, and apps/gui/CMakeLists.txt says so (NESTALIS_WASM_ASYNCIFY).
+#if defined(QT_HAVE_EMSCRIPTEN_ASYNCIFY) || defined(NESTALIS_WASM_ASYNCIFY)
+#define NESTALIS_CAN_YIELD 1
+/// Pauses until the page has drawn a frame (and taken the clicks), then goes on (main.cpp).
+void nestalisLetThePageDraw ();
 #endif
 
 #include <atomic>
@@ -114,12 +119,12 @@ private:
    /// (Stop): the work goes on where it was. Elsewhere it runs in its own thread: nothing to do.
    void giveTheBrowserATurn ()
    {
-#if defined(QT_HAVE_EMSCRIPTEN_ASYNCIFY) && !QT_CONFIG(thread)
-      if (turn_.isValid () && turn_.elapsed () < 100) {
+#if defined(NESTALIS_CAN_YIELD) && !QT_CONFIG(thread)
+      if (turn_.isValid () && turn_.elapsed () < 150) {
          return;
       }
+      nestalisLetThePageDraw (); // the window shows the progress and Stop can be clicked
       turn_.start ();
-      emscripten_sleep (0);
 #endif
    }
 

@@ -192,6 +192,9 @@ if(EMSCRIPTEN)
   if(COMMAND _qt_internal_finalize_wasm_app)
     # Qt 6.5 and later (the official packages): asyncify is chosen when linking.
     target_link_options(nestalis_gui PRIVATE -sASYNCIFY -Os)
+    # The nesting then lets the page breathe now and then (NestJob.hpp): without it, the browser
+    # froze until the nesting ended in the build without threads.
+    target_compile_definitions(nestalis_gui PRIVATE NESTALIS_WASM_ASYNCIFY)
     if(QT_FEATURE_thread)
       # The nesting uses every core: as many workers ready as the computer has (and some more).
       set_target_properties(nestalis_gui PROPERTIES QT_WASM_PTHREAD_POOL_SIZE "navigator.hardwareConcurrency+4")

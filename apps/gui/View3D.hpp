@@ -1,6 +1,7 @@
 #pragma once
 #include "nestalis/Model3D.hpp"
 
+#include <QElapsedTimer>
 #include <QImage>
 #include <QWidget>
 
@@ -98,6 +99,14 @@ private:
    // Picking: the last frame's depth, at screen resolution.
    mutable std::vector<float> depth_;
    mutable QSize depthSize_;
+   mutable int depthScale_ {1}; ///< the frame's pixels per screen pixel (supersampling)
+   // The last picture and what it showed: moving the cursor over the part (its coordinates are
+   // shown) draws the same picture again, it does not work it out again.
+   mutable QImage cached_;
+   mutable QByteArray cachedKey_;
+   quint64 meshStamp_ {0};
+   bool interactive () const; ///< being turned or zoomed in a web browser: a lighter picture meanwhile
+   QElapsedTimer wheeling_; ///< since the last turn of the wheel
    std::optional<nestalis::Point3> hovered_;
    QPoint last_;
    Qt::MouseButton dragging_ {Qt::NoButton};

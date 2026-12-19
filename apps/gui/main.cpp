@@ -5,11 +5,14 @@
 #include "nestalis/PostProcessor.hpp"
 
 #include <QApplication>
+#include <QPointer>
+#include <QScreen>
 #include <QCommandLineParser>
 #include <QIcon>
 #include <QTextStream>
 #include <QTimer>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #ifdef _WIN32
@@ -43,6 +46,65 @@ EM_JS (void, nestalis_store_save, (), {
 // The page's functions used by the JavaScript below (newer toolchains include only what is named).
 EM_JS_DEPS (nestalis_store, "$UTF8ToString,$FS,$IDBFS");
 #endif
+#if defined(QT_HAVE_EMSCRIPTEN_ASYNCIFY) || defined(NESTALIS_WASM_ASYNCIFY)
+// The nesting without threads (NestJob.hpp) pauses here until the browser has drawn the next
+// frame: Qt draws in the browser's frames, so a pause shorter than that showed nothing (the window
+// looked frozen until the end). In a hidden tab there are no frames: a timer goes on instead.
+EM_ASYNC_JS (void, nestalis_next_frame, (), {
+   await new Promise ((go) => {
+      let done = false;
+      const on = () => { if (!done) { done = true; setTimeout (go, 0); } };
+      requestAnimationFrame (on);
+      setTimeout (on, 100);
+   });
+});
+void nestalisLetThePageDraw ()
+{
+   QCoreApplication::processEvents (); // what changed is drawn (the progress), clicks are taken (Stop)
+   nestalis_next_frame ();
+}
+#endif
+
+namespace
+{
+/// In a web browser no window manager keeps windows on the screen: a window that grows (the part
+/// editor when its 3D view opens) went past the edge of the page, its buttons out of reach. Any
+/// window is kept inside the page, as a desktop does.
+class KeepOnScreen : public QObject
+{
+public:
+   using QObject::QObject;
+   bool eventFilter (QObject *o, QEvent *e) override
+   {
+      if (e->type () == QEvent::Show || e->type () == QEvent::Resize) {
+         auto *w = qobject_cast<QWidget *> (o);
+         if (w && w->isWindow () && !w->isMaximized () && !w->isFullScreen () && w->windowType () != Qt::Popup && w->windowType () != Qt::ToolTip) {
+            QPointer<QWidget> guard (w);
+            QTimer::singleShot (0, w, [guard] {
+               if (!guard || !guard->isVisible () || !guard->screen ()) {
+                  return;
+               }
+               const QRect room = guard->screen ()->availableGeometry ();
+               const QRect frame = guard->frameGeometry ();
+               const QSize margins = frame.size () - guard->size ();
+               const QSize most = room.size () - margins;
+               if (guard->width () > most.width () || guard->height () > most.height ()) {
+                  guard->resize (std::min (guard->width (), most.width ()), std::min (guard->height (), most.height ()));
+               }
+               const QRect now = guard->frameGeometry ();
+               QPoint at = now.topLeft ();
+               at.setX (std::clamp (at.x (), room.left (), std::max (room.left (), room.right () - now.width () + 1)));
+               at.setY (std::clamp (at.y (), room.top (), std::max (room.top (), room.bottom () - now.height () + 1)));
+               if (at != now.topLeft ()) {
+                  guard->move (at);
+               }
+            });
+         }
+      }
+      return false;
+   }
+};
+} // namespace
 #endif
 
 int main (int argc, char *argv[])
@@ -84,6 +146,7 @@ int main (int argc, char *argv[])
       auto *keep = new QTimer (&app);
       QObject::connect (keep, &QTimer::timeout, [] { nestalis_store_save (); });
       keep->start (3000);
+      app.installEventFilter (new KeepOnScreen (&app));
    }
 #endif
 #ifdef NESTALIS_VERSION

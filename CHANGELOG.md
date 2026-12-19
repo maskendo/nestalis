@@ -20,6 +20,7 @@ Nestalis in a web browser: the whole program, nothing to install, and the drawin
 
 - Qt's standard buttons (Yes, No, Save, Discard, Retry…) are now in the language of the program; they were in English.
 - The manual has a section on the web version.
+- The 3D view works the part out again only when the view changes: moving the cursor over it to read its coordinates is lighter.
 
 ## 0.6.1
 
