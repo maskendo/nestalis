@@ -22,8 +22,8 @@ apps/web/build-web.sh site    # both builds, the single page, and the site
 
 `build-web.sh` takes Qt from `~/Qt/6.12.1` (`QT_WASM=…` for another folder), builds in
 `build-web/` (`BUILD_DIR=…`) and passes `NESTALIS_CMAKE_ARGS` to CMake (for example
-`"-DNESTALIS_HOMEPAGE=https://… -DNESTALIS_DONATE_URL=https://…"`). `pip install brotli` first
-to have the files compressed in advance. The release workflow does the same on GitHub.
+`"-DNESTALIS_HOMEPAGE=https://… -DNESTALIS_DONATE_URL=https://…"`). The release workflow does
+the same on GitHub.
 
 <details><summary>The same by hand</summary>
 
@@ -40,8 +40,11 @@ python3 apps/web/make-site.py --mt build-mt/apps/gui --st build-st/apps/gui --ou
 
 </details>
 
-`site/` is the whole web site: static files for any web server (`site/LEEME.txt` says how; the
-settings for Apache, nginx, Netlify and Cloudflare Pages are in it). To try it:
+`site/` is the whole web site: static files for any web server, nothing to set up there
+(`site/LEEME.txt` says how to upload it, e.g. to Hostinger; the settings for Apache / LiteSpeed,
+nginx, Netlify and Cloudflare Pages are in it, for every core from the first visit). The program
+goes as `Nestalis.wasm.gz` (13 MB instead of 40) and the page unpacks it itself
+(`DecompressionStream`), so no server compression settings are needed. To try it:
 `python3 site/serve.py`, then open `http://localhost:8000`.
 
 **The single page** (`Nestalis-web.html`, opens with a double click, no server): the one-core

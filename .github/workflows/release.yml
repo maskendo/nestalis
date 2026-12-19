@@ -82,7 +82,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y ninja-build
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
           "$HOME/emsdk/emsdk" install 5.0.5 && "$HOME/emsdk/emsdk" activate 5.0.5
-          pip install aqtinstall brotli
+          pip install aqtinstall
           aqt install-qt all_os wasm 6.12.1 wasm_multithread --autodesktop -O "$HOME/Qt"
           aqt install-qt all_os wasm 6.12.1 wasm_singlethread -O "$HOME/Qt"
           chmod +x "$HOME"/Qt/6.12.1/wasm_*/bin/*

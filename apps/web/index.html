@@ -229,26 +229,50 @@ function script (src) {
   });
 }
 
-// The program, with the real progress of the download.
+// The program, with the real progress of the download. It comes compressed (Nestalis.wasm.gz, a
+// third of the size) and the page itself unpacks it, so this works on any web server without
+// setting anything up; a server that unpacks it on the way, or a browser that cannot unpack, is
+// fine too (Nestalis.wasm as it is, then).
+let wasmUrl = null;
 async function fetchModule (url, size, show) {
-  const response = await fetch (url);
-  if (!response.ok) throw new Error (url + ' (' + response.status + ')');
-  if (!response.body || !size) return WebAssembly.compile (await response.arrayBuffer ());
-  const reader = response.body.getReader ();
-  const bytes = new Uint8Array (size);
+  let response = null;
+  if (typeof DecompressionStream == 'function') {
+    try {
+      const r = await fetch (url.replace ('.wasm?', '.wasm.gz?'));
+      if (r.ok && r.body) { response = r; wasmUrl = url.replace ('.wasm?', '.wasm.gz?'); }
+    } catch (e) {}
+  }
+  if (!response) {
+    response = await fetch (url);
+    if (!response.ok) throw new Error (url + ' (' + response.status + ')');
+    wasmUrl = url;
+  }
+  if (!response.body) return WebAssembly.compile (await response.arrayBuffer ());
+  // Compressed or not: a gzip file starts with 1f 8b, a WebAssembly program with 00 61 73 6d.
+  const raw = response.body.getReader ();
+  const first = await raw.read ();
+  let stream = new ReadableStream ({
+    start (c) { if (!first.done) c.enqueue (first.value); },
+    async pull (c) { const { done, value } = await raw.read (); if (done) c.close (); else c.enqueue (value); },
+    cancel (why) { raw.cancel (why); },
+  });
+  if (!first.done && first.value[0] == 0x1f && first.value[1] == 0x8b) stream = stream.pipeThrough (new DecompressionStream ('gzip'));
+  const reader = stream.getReader ();
+  const total = size || 1;
+  const bytes = new Uint8Array (size || 0);
   let got = 0, extra = [];
   for (;;) {
     const { done, value } = await reader.read ();
     if (done) break;
-    if (got + value.length <= size) bytes.set (value, got); else extra.push (value);
+    if (got + value.length <= bytes.length) bytes.set (value, got); else extra.push (value);
     got += value.length;
-    show (Math.min (1, got / size));
+    if (size) show (Math.min (1, got / total));
   }
   show (1, true);
-  if (got != size) { // not the size expected (another build): all of it, as it came
+  if (got != bytes.length) { // not the size expected (another build): all of it, as it came
     const all = new Uint8Array (got);
-    all.set (bytes.subarray (0, Math.min (got, size)));
-    let at = size;
+    all.set (bytes.subarray (0, Math.min (got, bytes.length)));
+    let at = bytes.length;
     for (const v of extra) { all.set (v, at); at += v.length; }
     return WebAssembly.compile (all);
   }
@@ -312,7 +336,7 @@ async function main () {
           if (navigator.storage && navigator.storage.persist && !/Firefox\//.test (navigator.userAgent)) navigator.storage.persist ().catch (() => {});
           // The service worker keeps the program for next time (also without the internet).
           if (!NESTALIS.single && navigator.serviceWorker && navigator.serviceWorker.controller !== undefined)
-            navigator.serviceWorker.ready.then ((r) => r.active && r.active.postMessage ({ keep: ['qtloader.js', 'Nestalis.js', 'Nestalis.wasm'].map ((f) => dir + f + v) })).catch (() => {});
+            navigator.serviceWorker.ready.then ((r) => r.active && r.active.postMessage ({ keep: ['qtloader.js', 'Nestalis.js'].map ((f) => dir + f + v).concat (wasmUrl ? [wasmUrl] : []) })).catch (() => {});
           screenDiv.style.visibility = 'visible';
           setTimeout (() => { start.style.display = 'none'; }, 150);
         },

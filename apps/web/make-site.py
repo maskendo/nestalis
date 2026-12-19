@@ -8,8 +8,8 @@ The site (static files, for any web server):
     index.html, manifest.webmanifest, sw.js, assets/    the page, the installable app, offline
     app/mt/   the program using every core (when the page is cross-origin isolated)
     app/st/   the same program on one core (any other case)
-    .br / .gz next to the big files (servers that serve them precompressed), and the settings for
-    Apache (.htaccess), Netlify / Cloudflare Pages (_headers) and nginx (nginx.conf.example).
+    Nestalis.wasm.gz (a third of the size; the page unpacks it itself, on any server), and the
+    settings for Apache / LiteSpeed (.htaccess), Netlify / Cloudflare Pages (_headers) and nginx.
 The single file (--single): everything inside one HTML page that opens with a double click.
 """
 import argparse, base64, gzip, hashlib, json, os, re, shutil, sys
@@ -30,23 +30,20 @@ def fill (template, values):
 
 
 def compress (path):
-    data = open (path, 'rb').read ()
-    try:
-        import brotli
-        open (path + '.br', 'wb').write (brotli.compress (data, quality=11 if len (data) < 50_000_000 else 9))
-    except ImportError:
-        print ('(no brotli module: pip install brotli; only .gz)', file=sys.stderr)
-    with gzip.open (path + '.gz', 'wb', compresslevel=9) as f:
-        f.write (data)
+    """path.gz next to it: the page fetches it and unpacks it itself (any server will do)."""
+    with open (path, 'rb') as f, gzip.open (path + '.gz', 'wb', compresslevel=9) as out:
+        shutil.copyfileobj (f, out)
 
 
-HTACCESS = r'''# Nestalis on Apache: the headers that let it use every core, the right types, the files
-# compressed in advance, and the program kept by the browser (its address carries the version).
+HTACCESS = r'''# Nestalis on Apache or LiteSpeed (Hostinger and most shared hosting): the headers that let
+# it use every core, the right types, and the program kept by the browser (its address carries the
+# version). Nothing else is needed: the page unpacks Nestalis.wasm.gz itself. Without these lines
+# it works too (the page's service worker gives it the headers), only the first visit opens twice.
 <IfModule mod_headers.c>
   Header always set Cross-Origin-Opener-Policy "same-origin"
   Header always set Cross-Origin-Embedder-Policy "require-corp"
   Header always set Cross-Origin-Resource-Policy "same-origin"
-  <FilesMatch "\.(wasm|js)(\.br|\.gz)?$">
+  <FilesMatch "\.(wasm|js|gz)$">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
   <FilesMatch "^(index\.html|sw\.js|manifest\.webmanifest)$">
@@ -55,33 +52,11 @@ HTACCESS = r'''# Nestalis on Apache: the headers that let it use every core, the
 </IfModule>
 AddType application/wasm .wasm
 AddType application/manifest+json .webmanifest
-<IfModule mod_rewrite.c>
-  RewriteEngine On
-  RewriteCond %{HTTP:Accept-Encoding} br
-  RewriteCond %{REQUEST_FILENAME}.br -f
-  RewriteRule ^(.+)\.(wasm|js)$ $1.$2.br [L]
-  RewriteCond %{HTTP:Accept-Encoding} gzip
-  RewriteCond %{REQUEST_FILENAME}.gz -f
-  RewriteRule ^(.+)\.(wasm|js)$ $1.$2.gz [L]
-  <FilesMatch "\.wasm\.(br|gz)$">
-    ForceType application/wasm
-  </FilesMatch>
-  <FilesMatch "\.js\.(br|gz)$">
-    ForceType text/javascript
-  </FilesMatch>
-  RewriteRule \.br$ - [E=no-gzip:1,E=no-brotli:1]
-  RewriteRule \.gz$ - [E=no-gzip:1,E=no-brotli:1]
-  <FilesMatch "\.br$">
-    Header set Content-Encoding br
-  </FilesMatch>
-  <FilesMatch "\.gz$">
-    Header set Content-Encoding gzip
-  </FilesMatch>
-</IfModule>
+DirectoryIndex index.html
 '''
 
 HEADERS = '''# Nestalis on Netlify or Cloudflare Pages: the headers that let it use every core, and the
-# program kept by the browser (its address carries the version). They compress by themselves.
+# program kept by the browser (its address carries the version).
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -95,22 +70,18 @@ HEADERS = '''# Nestalis on Netlify or Cloudflare Pages: the headers that let it 
 '''
 
 NGINX = '''# Nestalis on nginx: inside the server { } of the site (root pointing at these files).
-# gzip_static is part of nginx; brotli_static needs the brotli module (without it, .gz is used).
+# The page unpacks Nestalis.wasm.gz itself: no compression settings are needed.
 location / {
     add_header Cross-Origin-Opener-Policy "same-origin" always;
     add_header Cross-Origin-Embedder-Policy "require-corp" always;
     add_header Cross-Origin-Resource-Policy "same-origin" always;
     add_header Cache-Control "no-cache";
-    gzip_static on;
-    # brotli_static on;
 }
 location /app/ {
     add_header Cross-Origin-Opener-Policy "same-origin" always;
     add_header Cross-Origin-Embedder-Policy "require-corp" always;
     add_header Cross-Origin-Resource-Policy "same-origin" always;
     add_header Cache-Control "public, max-age=31536000, immutable";
-    gzip_static on;
-    # brotli_static on;
 }
 location = /manifest.webmanifest {
     types { } default_type application/manifest+json;
@@ -123,17 +94,31 @@ location = /manifest.webmanifest {
 README = '''Nestalis {version} para la web · for the web
 =============================================
 
-Archivos estáticos: se suben tal cual a cualquier alojamiento web (la carpeta entera, con su
-index.html en la raíz del sitio, por ejemplo app.nestalis.com). El servidor no calcula nada:
-todo se hace en el navegador de cada persona.
+Archivos estáticos: se suben tal cual a cualquier alojamiento web. El servidor no calcula nada:
+todo se hace en el navegador de cada persona. No hace falta configurar nada en el servidor.
 
-- Varios núcleos: el anidado usa todos los núcleos si el servidor envía las cabeceras
-  Cross-Origin-Opener-Policy y Cross-Origin-Embedder-Policy. Ya están preparadas para
-  Apache (.htaccess), Netlify y Cloudflare Pages (_headers) y nginx (nginx.conf.example).
-  En los demás (GitHub Pages, por ejemplo) las pone la propia página (su "service worker"),
-  así que también funciona; solo la primera visita se abre dos veces.
-- Compresión: junto a los archivos grandes van ya comprimidos (.br y .gz). Las configuraciones
-  de arriba los sirven; si no, el servidor puede comprimir por su cuenta.
+Subirlo (Hostinger u otro alojamiento con panel)
+------------------------------------------------
+1. Activa HTTPS (el certificado SSL gratuito del panel): sin él el navegador no deja instalar
+   la aplicación, trabajar sin internet ni usar varios núcleos.
+2. Si quieres app.nestalis.com, crea el subdominio en el panel: tendrá su propia carpeta.
+3. Abre el administrador de archivos en esa carpeta, sube Nestalis-web.zip y extráelo. Mueve el
+   contenido de la carpeta Nestalis-web a la carpeta del sitio, de modo que index.html quede
+   en ella directamente (no dentro de Nestalis-web).
+4. Borra lo que el alojamiento pone de inicio (default.php, index.php…): si no, se abre eso.
+5. Comprueba que .htaccess está (es un archivo oculto: el administrador tiene una opción para
+   ver los ocultos). Abre la dirección: mientras carga, la página dice «Anidado con los N
+   núcleos del procesador» cuando usa todos.
+
+Qué hace cada cosa
+------------------
+- Varios núcleos: el anidado usa todos si el servidor envía las cabeceras
+  Cross-Origin-Opener-Policy y Cross-Origin-Embedder-Policy: .htaccess las pone en Apache y
+  LiteSpeed (Hostinger y la mayoría), _headers en Netlify y Cloudflare Pages, y
+  nginx.conf.example en nginx. Donde no se puede (GitHub Pages…), las pone la propia página
+  (su "service worker"); solo la primera visita se abre dos veces.
+- Tamaño: el programa va comprimido (Nestalis.wasm.gz, unos 13 MB en vez de 40) y la página lo
+  descomprime ella misma, en cualquier servidor.
 - Sin internet e instalable: tras la primera visita abre al momento, también sin conexión.
   En Chrome y Edge se puede instalar como una aplicación (Ayuda › Instalar Nestalis), y
   entonces abre los .nestalis, .dxf y .svg del ordenador con doble clic.
@@ -142,12 +127,12 @@ todo se hace en el navegador de cada persona.
 Licencias: LICENSE.txt (Nestalis, MIT) y THIRD_PARTY_NOTICES.md (lo que usa); deben ir con el sitio.
 
 Para probarlo en tu ordenador (con Python):   python3 serve.py   y abre http://localhost:8000
-(serve.py envía las cabeceras; "python -m http.server" también vale, con la página
-poniéndolas por su cuenta).
 
-Static files: upload the whole folder to any web host, index.html at the root of the site.
-The headers above let the nesting use every core; the page adds them itself where the server
-cannot. Test locally with:   python3 serve.py   then open http://localhost:8000
+Static files for any web host, no server settings needed: put the contents of this folder
+(index.html at the top) in the site's folder, with HTTPS on, and remove the host's default
+index page. .htaccess (Apache, LiteSpeed), _headers (Netlify, Cloudflare Pages) and
+nginx.conf.example let the nesting use every core; elsewhere the page manages by itself.
+Test locally with:   python3 serve.py   then open http://localhost:8000
 '''
 
 SERVE = r'''#!/usr/bin/env python3
@@ -207,8 +192,7 @@ def site (args):
     shutil.copy (os.path.join (ROOT, 'THIRD_PARTY_NOTICES.md'), out)
     if not args.fast:
         for kind in ('mt', 'st'):
-            for name in ('Nestalis.js', 'Nestalis.wasm', 'qtloader.js'):
-                compress (os.path.join (out, 'app', kind, name))
+            compress (os.path.join (out, 'app', kind, 'Nestalis.wasm'))
     print ('site:', out, 'build', build, sizes)
 
 
@@ -240,7 +224,7 @@ if __name__ == '__main__':
     p.add_argument ('--out', help='the site folder to make')
     p.add_argument ('--single', help='Nestalis.js linked with -sSINGLE_FILE=1 (one-thread build)')
     p.add_argument ('--single-out', default='Nestalis-web.html')
-    p.add_argument ('--fast', action='store_true', help='no precompressed files (for trying it out)')
+    p.add_argument ('--fast', action='store_true', help='no Nestalis.wasm.gz (for trying it out: the page takes Nestalis.wasm)')
     a = p.parse_args ()
     if a.out:
         site (a)
