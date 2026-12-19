@@ -69,6 +69,14 @@ struct NestConfig {
 
    /// Polled regularly during the optimisation; return true to stop and keep the best layout.
    std::function<bool ()> shouldStop;
+
+   /**
+    * @brief Called after every copy placed, in every layout tried (the first pass, its turned
+    *        versions, each fill of the search), from the thread laying it out. For a program
+    *        without threads to let its window breathe (the web version); it changes nothing in
+    *        the result. Leave it empty otherwise.
+    */
+   std::function<void ()> onTick;
 };
 
 /**

@@ -104,6 +104,11 @@ protected:
          emit generation (gen, evaluations);
          giveTheBrowserATurn ();
       };
+#if defined(NESTALIS_CAN_YIELD) && !QT_CONFIG(thread)
+      // Also inside every layout tried (the turned versions of the first one, each fill of the
+      // search): without it the browser waited for whole layouts and said the page was stuck.
+      config_.onTick = [this] { giveTheBrowserATurn (); };
+#endif
       try {
          solution_ = nestalis::NestingSolver::solve (parts_, bin_, config_);
       } catch (const std::exception &e) {

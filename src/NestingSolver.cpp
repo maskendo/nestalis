@@ -278,6 +278,7 @@ namespace
          , margin_ (std::max<i64> (0, config.margin))
          , maxBins_ (config.maxBins)
          , angles_ (rotationAngles (config.rotations))
+         , tick_ (config.onTick)
       {
          // ---- sheet
          const Box sheetBounds = Geometry::boundingBox (bin.boundary.outer);
@@ -549,6 +550,7 @@ namespace
                out.unplaced.push_back (c);
             }
             ++done;
+            tick ();
             if (step && !step (done)) {
                out.cancelled = true;
                break;
@@ -825,13 +827,16 @@ namespace
                   for (const Polygon &p : *nfp (part, k, q.part, q.rot)) {
                      regions.push_back (Geometry::translatePoly (p, q.tx, q.ty));
                   }
+                  tick ();
                }
                forb.regions = std::make_shared<const std::vector<Polygon>> (Placement::unite (regions));
                forb.included = sheet.placed.size ();
+               tick ();
             }
 
             const std::vector<Point> pts = fit.box ? Placement::candidatePositions (*fit.box, *forb.regions, true)
                                                    : Placement::candidatePositions (fit.regions, *forb.regions, true);
+            tick ();
             for (const Point &c : pts) {
                cands.push_back (Cand {c.x + v.centroid.x, c.y + v.centroid.y, k, c, std::max (sheet.usedMaxX, c.x + v.bounds.max_x)});
             }
@@ -936,6 +941,13 @@ namespace
       i64 margin_;
       int maxBins_;
       std::vector<double> angles_;
+      std::function<void ()> tick_; ///< NestConfig::onTick
+      void tick () const
+      {
+         if (tick_) {
+            tick_ ();
+         }
+      }
       std::vector<int> square_, tilted_; ///< Indices into angles_: right angles, the others.
       int quarterTurn_ {-1};
       std::vector<char> onlyTilted_; ///< Per part: fits no right angle, even on an empty sheet.
