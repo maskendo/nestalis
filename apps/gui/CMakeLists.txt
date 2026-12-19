@@ -125,7 +125,9 @@ target_compile_definitions(nestalis_gui PRIVATE NESTALIS_VERSION="${PROJECT_VERS
 # Where the project lives, for About and Help › Report a problem (empty: not shown; the report is copied).
 set(NESTALIS_HOMEPAGE "" CACHE STRING "Web page of the project, shown in About (empty: none)")
 set(NESTALIS_ISSUES_URL "" CACHE STRING "Page where problems are reported, opened from Help > Report a problem (empty: none)")
-target_compile_definitions(nestalis_gui PRIVATE NESTALIS_HOMEPAGE="${NESTALIS_HOMEPAGE}" NESTALIS_ISSUES_URL="${NESTALIS_ISSUES_URL}")
+set(NESTALIS_DONATE_URL "" CACHE STRING "Page where people can support the project, opened from Help > Support Nestalis (empty: none)")
+target_compile_definitions(nestalis_gui PRIVATE NESTALIS_HOMEPAGE="${NESTALIS_HOMEPAGE}" NESTALIS_ISSUES_URL="${NESTALIS_ISSUES_URL}"
+                                                NESTALIS_DONATE_URL="${NESTALIS_DONATE_URL}")
 target_link_libraries(nestalis_gui PRIVATE Nestalis::nestalis Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
 
 # ---- Local AI (llama.cpp, MIT): reads a machine's manual and proposes its postprocessor.
@@ -211,6 +213,11 @@ if(EMSCRIPTEN)
   # Chinese characters: no system fonts in a browser (see Theme::apply).
   qt_add_resources(nestalis_gui "webfonts" PREFIX "/web" BASE ${CMAKE_SOURCE_DIR}/apps/web/fonts
                    FILES ${CMAKE_SOURCE_DIR}/apps/web/fonts/NotoSansSC-Nestalis.otf OPTIONS --no-compress)
+  # The single page that opens with a double click: the program inside it (apps/web/build-web.sh).
+  option(NESTALIS_WEB_SINGLE_FILE "Web: the program inside the JavaScript file (for the single page)" OFF)
+  if(NESTALIS_WEB_SINGLE_FILE)
+    target_link_options(nestalis_gui PRIVATE -sSINGLE_FILE=1)
+  endif()
   # Nestalis's own site (its page, both builds, the installable app, working without the
   # internet) is put together by apps/web/make-site.py.
 endif()

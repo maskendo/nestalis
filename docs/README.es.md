@@ -2,12 +2,14 @@
 
 *Versión en español del manual. La de referencia, en inglés, es [README.md](../README.md).*
 
-**Programa libre de anidado y corte para talleres de chapa, madera, plástico y textil.** Nestalis coloca las piezas en las chapas con el menor desperdicio posible, planifica el corte, lo simula, escribe el programa para el control de tu máquina e imprime los documentos que necesita el taller. Funciona en Linux y Windows, en español, inglés, alemán, francés y chino, y es software libre con licencia MIT.
+**Programa libre de anidado y corte para talleres de chapa, madera, plástico y textil.** Nestalis coloca las piezas en las chapas con el menor desperdicio posible, planifica el corte, lo simula, escribe el programa para el control de tu máquina e imprime los documentos que necesita el taller. Funciona en Linux, Windows y en el navegador, en español, inglés, alemán, francés y chino, y es software libre con licencia MIT: gratis, para todos, para siempre.
 
 Tiene dos partes:
 
 - **El motor** (`include/`, `src/`): una librería C++20 de anidado de formas cualesquiera (polígonos de no ajuste calculados en una rejilla de enteros con Clipper2, un colocador voraz y una búsqueda chapa a chapa), planes de corte, postprocesadores y un lector de programas CNC. No depende de ninguna interfaz gráfica.
-- **La aplicación de escritorio** (`apps/gui/`): un programa Qt que un taller puede usar a diario, de la lista de piezas a la máquina.
+- **La aplicación de escritorio** (`apps/gui/`): un programa Qt que un taller puede usar a diario, de la lista de piezas a la máquina. El mismo programa funciona también en el navegador (`apps/web/`): se puede instalar y, una vez abierto, funciona sin internet.
+
+**En el navegador:** el programa entero, sin instalar nada, y los dibujos no salen del ordenador. `Nestalis-web.html` se abre con doble clic; `Nestalis-web.zip` es el sitio para cualquier servidor web (usa todos los núcleos del procesador, funciona sin internet tras la primera visita y se instala como aplicación en Chrome y Edge). Cómo se compila y en qué se diferencia del escritorio: [apps/web/README.md](../apps/web/README.md).
 
 ![Nestalis: el trabajo de ejemplo anidado en cinco chapas](images/nestalis-es.png)
 
@@ -605,7 +607,13 @@ Nestalis se hace con quienes lo usan, y todos son bienvenidos, también en espa�
 - **Código, postprocesadores, ejemplos:** ver [CONTRIBUTING.md](../CONTRIBUTING.md). Los problemas de seguridad, en privado ([SECURITY.md](../SECURITY.md)); todos siguen el [código de conducta](../CODE_OF_CONDUCT.md).
 - **Qué ha cambiado:** Ayuda › *Novedades* lo muestra tras cada actualización; todo está en [CHANGELOG.md](../CHANGELOG.md).
 
-**Versiones:** al subir una etiqueta `vX.Y.Z`, GitHub compila y prueba Nestalis en Linux y Windows y prepara un borrador de versión con el AppImage, el zip de Windows y las notas de esa versión sacadas del CHANGELOG (`.github/workflows/release.yml`). Esas compilaciones conocen la página del proyecto: Acerca de la muestra e *Informar de un problema* abre sus incidencias; en otras compilaciones se indican con `-DNESTALIS_HOMEPAGE=…` y `-DNESTALIS_ISSUES_URL=…`.
+**Versiones:** al subir una etiqueta `vX.Y.Z`, GitHub compila y prueba Nestalis en Linux y Windows, compila la versión web y prepara un borrador de versión con el AppImage, el zip de Windows, el sitio web, la página web única y las notas de esa versión sacadas del CHANGELOG (`.github/workflows/release.yml`); al publicarla, la versión web se pone en GitHub Pages (`.github/workflows/pages.yml`). Esas compilaciones conocen la página del proyecto: Acerca de la muestra e *Informar de un problema* abre sus incidencias; en otras compilaciones se indican con `-DNESTALIS_HOMEPAGE=…`, `-DNESTALIS_ISSUES_URL=…` y `-DNESTALIS_DONATE_URL=…`.
+
+## Apoyar a Nestalis
+
+Nestalis es gratuito y lo seguirá siendo: sin versión de pago, sin anuncios, sin cuentas, sin nada reservado. Pero hacerlo cuesta tiempo y herramientas, y hay quien quiere devolver algo. Si Nestalis te resulta útil a ti o a tu taller, *Ayuda › Apoyar a Nestalis…* (o el botón **Sponsor** de este repositorio) lleva a la página para hacerlo. Cada aportación se dedica a mejorar Nestalis, y más deprisa. Contárselo a otros talleres, informar de problemas y traducir ayudan igual.
+
+*Para quien lo mantiene:* las plataformas van en `.github/FUNDING.yml` (el botón Sponsor) y la página en la variable del repositorio `NESTALIS_DONATE_URL` (la entrada del menú del programa, en las compilaciones del flujo de versiones); sin ella el programa no muestra esa entrada.
 
 ## Tests
 

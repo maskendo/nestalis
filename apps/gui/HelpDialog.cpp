@@ -60,7 +60,7 @@ QString iconOf (const QString &id)
       {QStringLiteral ("cuttables"), QStringLiteral ("table")},    {QStringLiteral ("posts"), QStringLiteral ("code")},
       {QStringLiteral ("ai"), QStringLiteral ("cube")},            {QStringLiteral ("send"), QStringLiteral ("send")},
       {QStringLiteral ("documents"), QStringLiteral ("doc")},      {QStringLiteral ("shortcuts"), QStringLiteral ("keyboard")},
-      {QStringLiteral ("faq"), QStringLiteral ("check")},
+      {QStringLiteral ("faq"), QStringLiteral ("check")},          {QStringLiteral ("web"), QStringLiteral ("globe")},
    };
    return icons.value (id, QStringLiteral ("doc"));
 }

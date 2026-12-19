@@ -68,35 +68,35 @@ const NESTALIS = { build: '@BUILD@', single: @SINGLE@, sizes: { mt: @SIZE_MT@, s
 // The texts of the start, in the browser's language (the program itself has its own choice).
 const lang = (navigator.language || 'en').slice (0, 2);
 const texts = {
-  es: { load: 'Cargando Nestalis…', compile: 'Preparando…', run: 'Arrancando…', error: 'No se pudo abrir Nestalis: ',
+  es: { small: 'En una pantalla tan pequeña se ve apretado: Nestalis está pensado para un ordenador o una tableta.', load: 'Cargando Nestalis…', compile: 'Preparando…', run: 'Arrancando…', error: 'No se pudo abrir Nestalis: ',
         note: 'Todo se calcula en tu navegador: tus dibujos no salen de tu ordenador.',
         first: 'La primera vez tarda un poco más; después abre al momento, también sin internet.',
         old: 'Este navegador no puede ejecutar Nestalis (le falta WebAssembly). Prueba con Chrome, Edge, Firefox o Safari recientes.',
         cores: (n) => 'Anidado con los ' + n + ' núcleos del procesador', core: 'Anidado con un núcleo',
         busy: 'Nestalis ya está abierto en otra pestaña o ventana. Usarlo en dos a la vez puede mezclar lo que guarda.',
         anyway: 'Abrir aquí de todos modos', update: 'Hay una versión nueva de Nestalis.', reload: 'Actualizar' },
-  en: { load: 'Loading Nestalis…', compile: 'Getting ready…', run: 'Starting…', error: 'Nestalis could not open: ',
+  en: { small: 'On such a small screen it is cramped: Nestalis is made for a computer or a tablet.', load: 'Loading Nestalis…', compile: 'Getting ready…', run: 'Starting…', error: 'Nestalis could not open: ',
         note: 'Everything runs in your browser: your drawings stay on your computer.',
         first: 'The first time takes a little longer; after that it opens at once, also without the internet.',
         old: 'This browser cannot run Nestalis (it lacks WebAssembly). Try a recent Chrome, Edge, Firefox or Safari.',
         cores: (n) => 'Nesting with the ' + n + ' cores of the processor', core: 'Nesting with one core',
         busy: 'Nestalis is already open in another tab or window. Using it in both at once may mix up what it keeps.',
         anyway: 'Open it here anyway', update: 'A new version of Nestalis is ready.', reload: 'Update' },
-  de: { load: 'Nestalis wird geladen…', compile: 'Wird vorbereitet…', run: 'Wird gestartet…', error: 'Nestalis konnte nicht geöffnet werden: ',
+  de: { small: 'Auf einem so kleinen Bildschirm wird es eng: Nestalis ist für Computer oder Tablet gedacht.', load: 'Nestalis wird geladen…', compile: 'Wird vorbereitet…', run: 'Wird gestartet…', error: 'Nestalis konnte nicht geöffnet werden: ',
         note: 'Alles läuft in deinem Browser: Deine Zeichnungen bleiben auf deinem Computer.',
         first: 'Beim ersten Mal dauert es etwas länger; danach öffnet es sofort, auch ohne Internet.',
         old: 'Dieser Browser kann Nestalis nicht ausführen (ohne WebAssembly). Versuche ein aktuelles Chrome, Edge, Firefox oder Safari.',
         cores: (n) => 'Verschachtelung mit den ' + n + ' Kernen des Prozessors', core: 'Verschachtelung mit einem Kern',
         busy: 'Nestalis ist bereits in einem anderen Tab oder Fenster geöffnet. Beide gleichzeitig zu nutzen kann das Gespeicherte vermischen.',
         anyway: 'Trotzdem hier öffnen', update: 'Eine neue Version von Nestalis ist bereit.', reload: 'Aktualisieren' },
-  fr: { load: 'Chargement de Nestalis…', compile: 'Préparation…', run: 'Démarrage…', error: 'Nestalis n’a pas pu s’ouvrir : ',
+  fr: { small: 'Sur un si petit écran, c’est à l’étroit : Nestalis est fait pour un ordinateur ou une tablette.', load: 'Chargement de Nestalis…', compile: 'Préparation…', run: 'Démarrage…', error: 'Nestalis n’a pas pu s’ouvrir : ',
         note: 'Tout se calcule dans votre navigateur : vos dessins restent sur votre ordinateur.',
         first: 'La première fois prend un peu plus de temps ; ensuite il s’ouvre aussitôt, même sans internet.',
         old: 'Ce navigateur ne peut pas exécuter Nestalis (pas de WebAssembly). Essayez un Chrome, Edge, Firefox ou Safari récent.',
         cores: (n) => 'Imbrication avec les ' + n + ' cœurs du processeur', core: 'Imbrication avec un cœur',
         busy: 'Nestalis est déjà ouvert dans un autre onglet ou une autre fenêtre. L’utiliser dans les deux à la fois peut mélanger ce qu’il garde.',
         anyway: 'L’ouvrir ici quand même', update: 'Une nouvelle version de Nestalis est prête.', reload: 'Mettre à jour' },
-  zh: { load: '正在加载 Nestalis…', compile: '正在准备…', run: '正在启动…', error: '无法打开 Nestalis：',
+  zh: { small: '在这么小的屏幕上会很拥挤：Nestalis 适合在电脑或平板上使用。', load: '正在加载 Nestalis…', compile: '正在准备…', run: '正在启动…', error: '无法打开 Nestalis：',
         note: '所有计算都在你的浏览器中进行：你的图纸不会离开你的电脑。',
         first: '第一次会稍慢一些；之后会立即打开，没有网络也可以。',
         old: '此浏览器无法运行 Nestalis（缺少 WebAssembly）。请使用较新的 Chrome、Edge、Firefox 或 Safari。',
@@ -256,12 +256,26 @@ async function fetchModule (url, size, show) {
 }
 
 async function main () {
-  $('note').textContent = t.note + ' ' + t.first;
+  $('note').textContent = t.note + ' ' + t.first + (Math.min (screen.width, screen.height) < 600 ? ' ' + t.small : '');
   status.textContent = t.load;
   if (typeof WebAssembly !== 'object') { fail (t.old); return; }
   await worker ();
   await alone ();
-  const threads = !NESTALIS.single && window.crossOriginIsolated && typeof SharedArrayBuffer == 'function';
+  // With threads when the page can have them, unless they already failed in this browser (a phone
+  // that cannot give that much shared memory, say) or the address asks not to (?threads=0).
+  const oneCore = sessionStorage.getItem ('nestalis-one-core') || new URLSearchParams (location.search).get ('threads') == '0';
+  const threads = !NESTALIS.single && !oneCore && window.crossOriginIsolated && typeof SharedArrayBuffer == 'function';
+  const failed = (e) => {
+    if (threads && !window.nestalisStarted) { // once more, on one core: it works everywhere
+      if (window.nestalisRetrying) return true;
+      window.nestalisRetrying = true;
+      console.warn ('Nestalis: with threads it could not start (' + e + '); on one core.');
+      sessionStorage.setItem ('nestalis-one-core', '1');
+      location.reload ();
+      return true;
+    }
+    return false;
+  };
   const kind = threads ? 'mt' : 'st';
   const dir = NESTALIS.single ? '' : 'app/' + kind + '/';
   const v = '?v=' + NESTALIS.build;
@@ -293,13 +307,16 @@ async function main () {
         module: module,
         onLoaded: () => {
           window.nestalisStarted = true;
+          // What the browser keeps (settings, own parts, recent files) is not cleared to make room.
+          // Firefox would ask the person about it, so there it is left as it is.
+          if (navigator.storage && navigator.storage.persist && !/Firefox\//.test (navigator.userAgent)) navigator.storage.persist ().catch (() => {});
           // The service worker keeps the program for next time (also without the internet).
           if (!NESTALIS.single && navigator.serviceWorker && navigator.serviceWorker.controller !== undefined)
             navigator.serviceWorker.ready.then ((r) => r.active && r.active.postMessage ({ keep: ['qtloader.js', 'Nestalis.js', 'Nestalis.wasm'].map ((f) => dir + f + v) })).catch (() => {});
           screenDiv.style.visibility = 'visible';
           setTimeout (() => { start.style.display = 'none'; }, 150);
         },
-        onExit: (e) => { if (e.crashed) fail (t.error + (e.text || '')); },
+        onExit: (e) => { if (e.crashed && !failed (e.text)) fail (t.error + (e.text || '')); },
       },
       locateFile: (name) => dir + name + (name.endsWith ('.wasm') ? v : ''),
       mainScriptUrlOrBlob: NESTALIS.single ? undefined : dir + 'Nestalis.js' + v,
@@ -308,7 +325,7 @@ async function main () {
     });
   } catch (e) {
     console.error (e);
-    fail (t.error + (e && e.message ? e.message : e));
+    if (!failed (e && e.message ? e.message : e)) fail (t.error + (e && e.message ? e.message : e));
   }
 }
 main ();

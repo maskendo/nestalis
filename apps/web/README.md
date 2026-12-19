@@ -17,25 +17,36 @@ pip install aqtinstall
 aqt install-qt all_os wasm 6.12.1 wasm_multithread --autodesktop -O ~/Qt
 aqt install-qt all_os wasm 6.12.1 wasm_singlethread -O ~/Qt
 
+apps/web/build-web.sh site    # both builds, the single page, and the site
+```
+
+`build-web.sh` takes Qt from `~/Qt/6.12.1` (`QT_WASM=…` for another folder), builds in
+`build-web/` (`BUILD_DIR=…`) and passes `NESTALIS_CMAKE_ARGS` to CMake (for example
+`"-DNESTALIS_HOMEPAGE=https://… -DNESTALIS_DONATE_URL=https://…"`). `pip install brotli` first
+to have the files compressed in advance. The release workflow does the same on GitHub.
+
+<details><summary>The same by hand</summary>
+
+```sh
 common="-G Ninja -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$HOME/Qt/6.12.1/gcc_64 -DBUILD_SHARED_LIBS=OFF \
         -DNESTALIS_BUILD_SHARED=OFF -DNESTALIS_BUILD_TESTS=OFF -DNESTALIS_GUI_CHECKS=OFF"
 ~/Qt/6.12.1/wasm_multithread/bin/qt-cmake -S . -B build-mt $common -DCMAKE_CXX_FLAGS=-pthread -DCMAKE_C_FLAGS=-pthread
 ~/Qt/6.12.1/wasm_singlethread/bin/qt-cmake -S . -B build-st $common
-cmake --build build-mt --target nestalis_gui
-cmake --build build-st --target nestalis_gui
-
-pip install brotli          # the files compressed in advance (optional)
-python3 apps/web/make-site.py --mt build-mt/apps/gui --st build-st/apps/gui --out site
+~/Qt/6.12.1/wasm_singlethread/bin/qt-cmake -S . -B build-single $common -DNESTALIS_WEB_SINGLE_FILE=ON
+for b in build-mt build-st build-single; do cmake --build $b --target nestalis_gui; done
+python3 apps/web/make-site.py --mt build-mt/apps/gui --st build-st/apps/gui --out site \
+        --single build-single/apps/gui/Nestalis.js --single-out Nestalis-web.html
 ```
+
+</details>
 
 `site/` is the whole web site: static files for any web server (`site/LEEME.txt` says how; the
 settings for Apache, nginx, Netlify and Cloudflare Pages are in it). To try it:
 `python3 site/serve.py`, then open `http://localhost:8000`.
 
-**The single page** (opens with a double click, no server): the one-core build linked again with
-`-sSINGLE_FILE=1` (the program inside the page), then
-`python3 apps/web/make-site.py --single that/Nestalis.js --single-out Nestalis-web.html`
-(`qtloader.js` is taken from the same folder).
+**The single page** (`Nestalis-web.html`, opens with a double click, no server): the one-core
+build with the program inside its JavaScript (`-DNESTALIS_WEB_SINGLE_FILE=ON`), and the page
+around it; it has no service worker, so no threads and no installing.
 
 ## The site
 
@@ -70,6 +81,8 @@ settings for Apache, nginx, Netlify and Cloudflare Pages are in it). To try it:
 - **Settings** are kept by the browser (localStorage), and Nestalis's own files (own parts,
   stock, job log, the copy to recover the work) in IndexedDB. Closing the tab with changes not
   saved asks first. Two tabs at once would write over each other: the second one says so first.
+- **If threads fail** (a phone that cannot give that much shared memory, say), the page opens
+  again on one core by itself; `?threads=0` in the address asks for one core.
 - **Keys**: while Nestalis is open, its shortcuts are its own (Ctrl+S saves the project, not the
   page; F5 nests, it does not reload). Copy, cut and paste, the developer tools, full screen and
   the keys a browser never gives a page (Ctrl+W, Ctrl+N, Ctrl+T) stay the browser's.

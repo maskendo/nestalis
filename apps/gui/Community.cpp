@@ -36,6 +36,9 @@
 #ifndef NESTALIS_ISSUES_URL
 #define NESTALIS_ISSUES_URL ""
 #endif
+#ifndef NESTALIS_DONATE_URL
+#define NESTALIS_DONATE_URL ""
+#endif
 
 namespace
 {
@@ -70,6 +73,11 @@ QString Community::homepage ()
 QString Community::issuesUrl ()
 {
    return QString::fromUtf8 (NESTALIS_ISSUES_URL);
+}
+
+QString Community::donateUrl ()
+{
+   return QString::fromUtf8 (NESTALIS_DONATE_URL);
 }
 
 QString Community::systemInfo ()

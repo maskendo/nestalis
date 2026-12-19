@@ -1,6 +1,11 @@
 # Publishes a version: push a tag such as v0.2.0 and this builds and tests Nestalis on Linux and
-# Windows, and makes a GitHub release with the AppImage, the Windows zip and the notes of that
-# version from CHANGELOG.md («## 0.2.0» section).
+# Windows, builds the web version, and makes a GitHub release with the AppImage, the Windows zip,
+# the web site (Nestalis-web.zip), the single web page and the notes of that version from
+# CHANGELOG.md («## 0.2.0» section).
+#
+# The page to support the project (Help › Support Nestalis) is the repository variable
+# NESTALIS_DONATE_URL (Settings › Secrets and variables › Actions › Variables); without it the
+# program shows no such entry.
 name: Release
 
 on:
@@ -24,7 +29,8 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
                 -DNESTALIS_HOMEPAGE="${{ github.server_url }}/${{ github.repository }}" \
-                -DNESTALIS_ISSUES_URL="${{ github.server_url }}/${{ github.repository }}/issues/new/choose"
+                -DNESTALIS_ISSUES_URL="${{ github.server_url }}/${{ github.repository }}/issues/new/choose" \
+                -DNESTALIS_DONATE_URL="${{ vars.NESTALIS_DONATE_URL }}"
           cmake --build build
       - name: Tests
         run: ctest --test-dir build --output-on-failure
@@ -48,7 +54,7 @@ jobs:
           arch: win64_msvc2019_64
       - name: Build
         run: |
-          cmake -S . -B build -A x64 -DNESTALIS_HOMEPAGE="${{ github.server_url }}/${{ github.repository }}" -DNESTALIS_ISSUES_URL="${{ github.server_url }}/${{ github.repository }}/issues/new/choose"
+          cmake -S . -B build -A x64 -DNESTALIS_HOMEPAGE="${{ github.server_url }}/${{ github.repository }}" -DNESTALIS_ISSUES_URL="${{ github.server_url }}/${{ github.repository }}/issues/new/choose" -DNESTALIS_DONATE_URL="${{ vars.NESTALIS_DONATE_URL }}"
           cmake --build build --config Release
       - name: Tests
         run: ctest --test-dir build -C Release --output-on-failure
@@ -67,8 +73,38 @@ jobs:
           name: windows
           path: Nestalis-windows.zip
 
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (Emscripten 5.0.5, Qt 6.12.1 for WebAssembly)
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install 5.0.5 && "$HOME/emsdk/emsdk" activate 5.0.5
+          pip install aqtinstall brotli
+          aqt install-qt all_os wasm 6.12.1 wasm_multithread --autodesktop -O "$HOME/Qt"
+          aqt install-qt all_os wasm 6.12.1 wasm_singlethread -O "$HOME/Qt"
+          chmod +x "$HOME"/Qt/6.12.1/wasm_*/bin/*
+      - name: Build
+        env:
+          NESTALIS_CMAKE_ARGS: >-
+            -DNESTALIS_HOMEPAGE=${{ github.server_url }}/${{ github.repository }}
+            -DNESTALIS_ISSUES_URL=${{ github.server_url }}/${{ github.repository }}/issues/new/choose
+            -DNESTALIS_DONATE_URL=${{ vars.NESTALIS_DONATE_URL }}
+        run: |
+          . "$HOME/emsdk/emsdk_env.sh"
+          apps/web/build-web.sh dist/Nestalis-web
+          (cd dist && zip -qr Nestalis-web.zip Nestalis-web)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: |
+            dist/Nestalis-web.zip
+            dist/Nestalis-web.html
+
   release:
-    needs: [linux, windows]
+    needs: [linux, windows, web]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -88,3 +124,5 @@ jobs:
           files: |
             artifacts/linux/Nestalis-x86_64.AppImage
             artifacts/windows/Nestalis-windows.zip
+            artifacts/web/Nestalis-web.zip
+            artifacts/web/Nestalis-web.html

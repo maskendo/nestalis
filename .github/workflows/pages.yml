@@ -1,0 +1,47 @@
+# The web version on GitHub Pages (free hosting for open-source projects): run it by hand
+# (Actions › Web on GitHub Pages › Run workflow) or let it run when a release is published.
+# It takes the site from that release (Nestalis-web.zip), so what is online is what was released.
+# For a domain of its own (app.nestalis.com): Settings › Pages › Custom domain.
+# GitHub Pages cannot send the headers for threads: the page's service worker adds them (the
+# first visit opens twice), see apps/web/README.md.
+name: Web on GitHub Pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release to publish (empty: the latest)'
+        required: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: The site of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          gh release download $TAG --repo "${{ github.repository }}" --pattern Nestalis-web.zip
+          unzip -q Nestalis-web.zip
+          touch Nestalis-web/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: Nestalis-web
+      - id: deployment
+        uses: actions/deploy-pages@v4

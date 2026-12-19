@@ -4,7 +4,8 @@
 #   upload X Y FILE (clicks X Y and gives FILE to the browser's picker), drop X Y FILE (drags FILE
 #   onto the page there), reload (a new tab), eval JS (its value goes to the log), seed FILE.
 #   Environment: VW, VH (window), LOCALE, NO_SW=1 (no service worker), FSA_STUB=1 (the file
-#   windows of Chrome give files of the private storage: opfsList (dir) lists them).
+#   windows of Chrome give files of the private storage: opfsList (dir) lists them), INIT_JS
+#   (JavaScript run before the page's own).
 #   Downloads and the page's messages go to <prefix>.log.
 # seq.py URL out_prefix "click x y | key K | wait s | shot name" ...
 import asyncio, sys, os
@@ -30,6 +31,8 @@ async def main():
                   window.opfsList = async (dir) => { let d = await root (); if (dir) d = await d.getDirectoryHandle (dir);
                     const out = []; for await (const [n, h] of d.entries ()) out.push (n + (h.kind == 'file' ? ':' + (await h.getFile ()).size : '/')); return out.join (' '); };
                 })();""")
+        if os.environ.get("INIT_JS"):  # JavaScript run before the page's own (to fake a browser)
+            await ctx.add_init_script(os.environ["INIT_JS"])
         page = await ctx.new_page()
         page.on("console", lambda m: log.write("console " + m.type + ": " + m.text[:400] + "\n") if "GPU stall" not in m.text else None)
         page.on("pageerror", lambda e: log.write("pageerror: " + str(e)[:400] + "\n"))

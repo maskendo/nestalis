@@ -16,6 +16,8 @@ QString version (); ///< "0.2.0", or "dev"
 /// NESTALIS_ISSUES_URL); empty when not set.
 QString homepage ();
 QString issuesUrl ();
+/// Where people who want to can support the project (NESTALIS_DONATE_URL); empty when not set.
+QString donateUrl ();
 /// Program, Qt, system, language, theme and screen: a few lines of plain text.
 QString systemInfo ();
 /// The part of CHANGELOG.md about @p version (its "## version" section), in Markdown.

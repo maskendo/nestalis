@@ -128,6 +128,18 @@ En la pestaña **Documentos**:
 - **Etiquetas** de las piezas, **planos** de cada pieza, **hoja de plegado** y **lista de piezas (CSV)**.
 - **Registro de trabajos:** cada trabajo enviado, con su tiempo y su material, para saber qué se ha cortado.
 
+## En el navegador
+<!-- id: web -->
+
+Nestalis funciona también en el navegador: la misma ventana, sin instalar nada, y todo se calcula en tu ordenador (los dibujos no se envían a ninguna parte). Tras la primera visita abre al momento, también sin internet.
+
+- **Instálalo como aplicación** (Chrome, Edge): *Ayuda › Instalar Nestalis como aplicación*. Tendrá su propia ventana e icono, y abrirá los archivos `.nestalis`, `.dxf` y `.svg` con doble clic.
+- **Archivos.** En Chrome y Edge, Abrir y Guardar usan las ventanas de tu ordenador, y *Guardar* escribe en el mismo archivo que abriste: como en el escritorio, también al día siguiente (el navegador pide permiso una vez). En Firefox y Safari los archivos se eligen con el selector del navegador y lo que se guarda va a las descargas. También puedes arrastrar archivos a la ventana. *Abrir reciente* sigue funcionando: el navegador guarda una copia de lo que abriste y guardaste.
+- **Enviar a la máquina.** En Chrome y Edge, elige una vez la carpeta de la máquina (su USB o su carpeta compartida) y los programas se escriben allí. En Firefox y Safari se descargan, para llevarlos a la máquina. Un navegador no puede llegar a un cable ni a la red, así que la conexión ofrece solo la máquina virtual.
+- **Tus ajustes, piezas propias, almacén y registro de trabajos** los guarda el navegador. Usa una sola pestaña: si abres otra, avisa, porque las dos se pisarían.
+- **Velocidad.** El anidado usa todos los núcleos del procesador cuando la página lo permite (lo dice mientras carga); si no, uno.
+- El modelo de IA local no está disponible en el navegador (pesa varios GB); sí se puede usar un servidor de IA.
+
 ## Atajos de teclado
 <!-- id: shortcuts -->
 

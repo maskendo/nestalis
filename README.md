@@ -1,6 +1,6 @@
 # Nestalis
 
-**Free nesting and cutting software for sheet metal, wood, plastic and textile workshops.** Nestalis places parts on sheets with as little waste as possible, plans the cut, simulates it, writes the program for your machine's control and prints the documents the workshop needs. It runs on Linux and Windows, in English, Spanish, German, French and Chinese, and it is open source under the MIT licence.
+**Free nesting and cutting software for sheet metal, wood, plastic and textile workshops.** Nestalis places parts on sheets with as little waste as possible, plans the cut, simulates it, writes the program for your machine's control and prints the documents the workshop needs. It runs on Linux, Windows and in a web browser, in English, Spanish, German, French and Chinese, and it is open source under the MIT licence: free, for everyone, for good.
 
 *Leer en español: [docs/README.es.md](docs/README.es.md).*
 
@@ -9,7 +9,7 @@
 It is made of two parts:
 
 - **The engine** (`include/`, `src/`): a C++20 library for nesting arbitrary shapes (no-fit polygons computed on an integer grid with Clipper2, a greedy placer and a sheet-by-sheet search), cutting plans, postprocessors and a CNC program reader. It has no GUI dependency.
-- **The desktop application** (`apps/gui/`): a Qt program that a workshop can use every day, from the part list to the machine.
+- **The desktop application** (`apps/gui/`): a Qt program that a workshop can use every day, from the part list to the machine. The same program also runs in a web browser (`apps/web/`), installable and without the internet once opened.
 
 | Part | State |
 |---|---|
@@ -31,6 +31,8 @@ It is made of two parts:
 ## Download and build
 
 Ready-made programs: `Nestalis.exe` for Windows (one file, no installation) and `Nestalis-x86_64.AppImage` for Linux (one file: `chmod +x` and double click; it needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, Mint 22 and later).
+
+**In a web browser:** the whole program, nothing to install, and the drawings never leave the computer. `Nestalis-web.html` opens with a double click; `Nestalis-web.zip` is the site to put on any web server (it uses every core of the processor, works without the internet after the first visit and installs as an app in Chrome and Edge). How it is built and how it differs from the desktop: [apps/web/README.md](apps/web/README.md).
 
 To build it yourself:
 
@@ -332,7 +334,13 @@ Nestalis is made with the people who use it. Everyone is welcome — in English,
 - **Code, postprocessors, examples:** see [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go privately ([SECURITY.md](SECURITY.md)); everyone follows the [code of conduct](CODE_OF_CONDUCT.md).
 - **What changed:** Help › *What's new* shows it after each update; all of it is in [CHANGELOG.md](CHANGELOG.md).
 
-**Releases:** pushing a tag `vX.Y.Z` builds and tests Nestalis on Linux and Windows and drafts a GitHub release with the AppImage, the Windows zip and the notes of that version from CHANGELOG.md (`.github/workflows/release.yml`). The builds there know the project's page, so About shows it and *Report a problem* opens its issues; other builds can set them with `-DNESTALIS_HOMEPAGE=…` and `-DNESTALIS_ISSUES_URL=…`.
+**Releases:** pushing a tag `vX.Y.Z` builds and tests Nestalis on Linux and Windows, builds the web version and drafts a GitHub release with the AppImage, the Windows zip, the web site, the single web page and the notes of that version from CHANGELOG.md (`.github/workflows/release.yml`); publishing it puts the web version on GitHub Pages (`.github/workflows/pages.yml`). The builds there know the project's page, so About shows it and *Report a problem* opens its issues; other builds can set them with `-DNESTALIS_HOMEPAGE=…`, `-DNESTALIS_ISSUES_URL=…` and `-DNESTALIS_DONATE_URL=…`.
+
+## Supporting Nestalis
+
+Nestalis is free and will stay free: no paid version, no adverts, no account, nothing kept from anyone. Making it takes time and tools, though, and some people like to give something back. If Nestalis is useful to you or your workshop, *Help › Support Nestalis…* (or the **Sponsor** button of this repository) takes you to the page to do it. Every contribution goes into making Nestalis better, faster. Telling other workshops about it, reporting problems and translating help just as much.
+
+*For maintainers:* the platforms go in `.github/FUNDING.yml` (the Sponsor button) and the page in the repository variable `NESTALIS_DONATE_URL` (the program's menu entry, in the builds of the release workflow); without it the program shows no such entry.
 
 ## Licence
 

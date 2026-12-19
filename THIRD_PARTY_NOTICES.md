@@ -4,11 +4,12 @@ Nestalis is under the MIT licence (file `LICENSE`). It uses these components, ea
 
 | Component | What for | Licence | Where |
 |---|---|---|---|
-| [Qt](https://www.qt.io) 5.15 / 6 (Core, Gui, Widgets, Network) | Desktop interface | LGPL v3 | Linked; not in this repository |
+| [Qt](https://www.qt.io) 5.15 / 6 (Core, Gui, Widgets, Network) | The interface (desktop and web) | LGPL v3 | Linked; not in this repository |
 | [Clipper2](https://github.com/AngusJohnson/Clipper2) | Polygon operations (offsets, unions, NFP) | Boost Software License 1.0 | Downloaded when building (CMake FetchContent) |
 | [pugixml](https://github.com/zeux/pugixml) | Reading SVG (XML) | MIT | Downloaded when building (CMake FetchContent) |
 | [Inter](https://rsms.me/inter/) | Interface typeface (outside Windows) | SIL Open Font License 1.1 | `apps/gui/theme/Inter-LICENSE.txt` |
 | [Noto Sans CJK SC](https://github.com/notofonts/noto-cjk) (a subset) | Chinese characters in the web version (a browser has no system fonts for them) | SIL Open Font License 1.1 | `apps/web/fonts/` (with `OFL.txt`) |
+| [Emscripten](https://emscripten.org) (its runtime: libc, libc++, the JavaScript glue) | The web version (WebAssembly) | MIT / University of Illinois NCSA | Part of the web build; not in this repository |
 | [GoogleTest](https://github.com/google/googletest) | Tests (not in the program) | BSD 3-Clause | Downloaded when building the tests |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) and [ggml](https://github.com/ggml-org/ggml) | Running the AI model that reads manuals, on the processor | MIT | Downloaded when building (CMake FetchContent), linked statically |
 | [zlib](https://zlib.net) | Reading compressed PDFs | zlib licence | The system's (Linux) or Qt's own copy (Windows, web) |
@@ -45,6 +46,7 @@ SOFTWARE.
 
 - **Linux (AppImage):** Qt is inside the AppImage as shared libraries, which can be replaced by others. The AppImage carries `LICENSE`, this file and the copyright and licence notices of Qt and of the other libraries it includes, in `usr/share/doc/nestalis/`.
 - **Windows (`Nestalis.exe`):** Qt is linked statically so that the program is a single file. The LGPL v3 allows static linking when whoever receives the program can link it again against another version of Qt: since all of Nestalis's code is free and is in this repository with the instructions to build it (README, «Download and build»), anyone can build it with their own Qt, modified or not.
+- **Web (`Nestalis-web.zip`, `Nestalis-web.html`):** Qt is linked statically into the WebAssembly program, as on Windows and on the same terms: the code and the instructions to build it with any Qt are in this repository (`apps/web/README.md`). The site carries `LICENSE.txt` and this file next to `index.html`, and *Help › About › Licences of the components* shows it in the program.
 - Qt's source code is at <https://download.qt.io/archive/qt/>.
 - **Whoever distributes the program** (a release, a download page) should put `LICENSE` and this file next to `Nestalis.exe` (for example in the same `.zip`), as the AppImage does inside.
 

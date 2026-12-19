@@ -5937,24 +5937,34 @@ void MainWindow::arrangeMenus ()
       QMessageBox about (this);
       about.setWindowTitle (T ("About Nestalis"));
       about.setIconPixmap (QPixmap (QStringLiteral (":/theme/logo.png")).scaled (72, 72, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-      const QString web = Community::homepage ().isEmpty () ? QString ()
-                                                            : QStringLiteral ("<p><a href='%1'>%1</a></p>").arg (Community::homepage ().toHtmlEscaped ());
+      QString web = Community::homepage ().isEmpty () ? QString ()
+                                                      : QStringLiteral ("<p><a href='%1'>%1</a></p>").arg (Community::homepage ().toHtmlEscaped ());
+      if (!Community::donateUrl ().isEmpty ()) {
+         web += QStringLiteral ("<p>%1 <a href='%2'>%3</a></p>")
+                   .arg (T ("Nestalis is free and always will be. If it is useful to you, you can help it grow:"),
+                         Community::donateUrl ().toHtmlEscaped (), T ("support the project"));
+      }
+      QString text = T ("<h3>Nestalis %2</h3><p>Nesting of parts on sheet, with cutting plan, simulation, "
+                        "G-code, quotes and shop documents.</p><p>Free software under the MIT licence: it may "
+                        "be used, copied, modified and distributed, also in companies and for commercial "
+                        "purposes.</p><p>It uses Qt %1 (LGPL v3), Clipper2 (Boost Software License), pugixml "
+                        "(MIT) and the Inter font (SIL OFL 1.1); their licences are in "
+                        "THIRD_PARTY_NOTICES.md, next to the source code.</p><p>Ctrl+K finds any function and "
+                        "F1 opens the user manual. Without the window, from the command line: "
+                        "<code>Nestalis --batch list.csv --out folder</code> (more in <code>Nestalis "
+                        "--help</code>).</p>")
+                        .arg (QString::fromLatin1 (qVersion ()), version);
+#ifdef __EMSCRIPTEN__
+      // In a web browser there is no command line: that paragraph says what does apply there.
+      text.replace (QRegularExpression (QStringLiteral ("<p>(Ctrl|Strg)\\+K.*</p>$")),
+                    QStringLiteral ("<p>%1</p>").arg (T ("Ctrl+K finds any function and F1 opens the user manual. In a web browser everything "
+                                                          "runs on this computer: the drawings are not sent anywhere.")));
+#endif
       QPushButton *notices = about.addButton (T ("Licences of the components"), QMessageBox::ActionRole);
       QPushButton *copyInfo = about.addButton (T ("Copy the system details"), QMessageBox::ActionRole);
       about.addButton (QMessageBox::Close)->setText (T ("Close"));
       about.setTextFormat (Qt::RichText);
-      about.setText (
-                          T ("<h3>Nestalis %2</h3><p>Nesting of parts on sheet, with cutting plan, simulation, "
-                             "G-code, quotes and shop documents.</p><p>Free software under the MIT licence: it may "
-                             "be used, copied, modified and distributed, also in companies and for commercial "
-                             "purposes.</p><p>It uses Qt %1 (LGPL v3), Clipper2 (Boost Software License), pugixml "
-                             "(MIT) and the Inter font (SIL OFL 1.1); their licences are in "
-                             "THIRD_PARTY_NOTICES.md, next to the source code.</p><p>Ctrl+K finds any function and "
-                             "F1 opens the user manual. Without the window, from the command line: "
-                             "<code>Nestalis --batch list.csv --out folder</code> (more in <code>Nestalis "
-                             "--help</code>).</p>")
-                                .arg (QString::fromLatin1 (qVersion ()), version)
-                    + web);
+      about.setText (text + web);
       about.exec ();
       if (about.clickedButton () == notices) {
          QDialog dialog (this);
@@ -5972,6 +5982,13 @@ void MainWindow::arrangeMenus ()
       }
    });
    add (help, {helpAction_, paletteAction_, shortcutsAction_, nullptr, whatsNewAction_, problemAction_, nullptr, aboutAction_});
+   if (!Community::donateUrl ().isEmpty ()) {
+      // Nestalis is free; whoever wants to can help it grow (set when building: NESTALIS_DONATE_URL).
+      auto *donate = new QAction (T ("&Support Nestalis…"), this);
+      donate->setToolTip (T ("Nestalis is free: a donation helps to keep improving it"));
+      connect (donate, &QAction::triggered, this, [] { QDesktopServices::openUrl (QUrl (Community::donateUrl ())); });
+      help->insertAction (aboutAction_, donate);
+   }
 #ifdef __EMSCRIPTEN__
    // In a web browser that can install it (Chrome, Edge): Nestalis as an app of the computer, with
    // its own window and icon, opening .nestalis, .dxf and .svg files (see apps/web/index.html).

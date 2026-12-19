@@ -128,6 +128,18 @@ On the **Documents** tab:
 - Part **labels**, **drawings** of each part, **bending sheet** and **part list (CSV)**.
 - **Job log:** every job sent, with its time and material, to know what has been cut.
 
+## In a web browser
+<!-- id: web -->
+
+Nestalis also runs in a web browser: the same window, nothing to install, and everything is worked out on your computer (the drawings are not sent anywhere). After the first visit it opens at once, also without the internet.
+
+- **Install it as an app** (Chrome, Edge): *Help › Install Nestalis as an app*. It gets its own window and icon, and opens `.nestalis`, `.dxf` and `.svg` files with a double click.
+- **Files.** In Chrome and Edge, Open and Save use your computer's windows, and *Save* writes into the very file you opened: as on the desktop, also the next day (the browser asks once for permission). In Firefox and Safari, files are chosen with the browser's picker and saved files go to the downloads. You can also drag files onto the window. *Open recent* keeps working: the browser keeps a copy of what you opened and saved.
+- **Sending to the machine.** In Chrome and Edge, choose the machine's folder once (its USB stick or its shared folder) and the programs are written there. In Firefox and Safari they are downloaded, to take them to the machine. A browser cannot reach a cable or the network, so the connection offers only the virtual machine.
+- **Your settings, own parts, stock and job log** are kept by the browser. Use one tab: a second one says so first, because two would write over each other.
+- **Speed.** The nesting uses every core of the processor when the page allows it (it says so while loading); otherwise one.
+- The local AI model is not available in a browser (it is several GB); an AI server can still be used.
+
 ## Keyboard shortcuts
 <!-- id: shortcuts -->
 

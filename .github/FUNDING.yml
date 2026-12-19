@@ -1,0 +1,10 @@
+# The «Sponsor» button of the repository on GitHub. Uncomment the platforms Nestalis uses (one or
+# more), with its name there, and put the same page in the repository variable NESTALIS_DONATE_URL
+# (Settings › Secrets and variables › Actions › Variables): then the program offers it too, in
+# Help › Support Nestalis. See docs/RELEASING.md.
+#
+# github: [user-name]          # GitHub Sponsors
+# liberapay: user-name
+# ko_fi: user-name
+# open_collective: nestalis
+# custom: ["https://…"]        # any other page (PayPal, a bank transfer page…)

@@ -2,6 +2,25 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.7.0
+
+Nestalis in a web browser: the whole program, nothing to install, and the drawings never leave the computer.
+
+### Added
+
+- **The web version**: the same window as on the desktop, in a browser (Chrome, Edge, Firefox, Safari). Everything is worked out on the computer. It opens with a double click (`Nestalis-web.html`) or from a web site (`Nestalis-web.zip`, for any web server; the release also puts it on GitHub Pages).
+  - **Every core**: the nesting uses all the cores of the processor when the page allows it, and one core otherwise; the page chooses by itself.
+  - **Without the internet**: after the first visit it opens at once, also offline. A new version shows a notice to update.
+  - **An app** (Chrome, Edge): *Help › Install Nestalis as an app* gives it its own window and icon, and it opens `.nestalis`, `.dxf`, `.svg` and machine programs with a double click.
+  - **Your files** (Chrome, Edge): Open and Save use the computer's windows, and *Save* writes into the very file opened, dropped or saved, also the next day. *Send* writes the programs straight into the machine's folder (its USB stick or shared folder), chosen once. Firefox and Safari use the browser's picker and the downloads.
+  - Settings, own parts, stock, job log, recent files and the copy to recover the work are kept by the browser. Chinese has its own font. Nestalis's shortcuts (Ctrl+S, F5…) are its own, not the browser's.
+- **Help › Support Nestalis…**: Nestalis is free and will stay free; whoever wants to can help it grow (in the builds that have the project's page to do it). About says so too.
+
+### Changed
+
+- Qt's standard buttons (Yes, No, Save, Discard, Retry…) are now in the language of the program; they were in English.
+- The manual has a section on the web version.
+
 ## 0.6.1
 
 Ready for Qt 6 (the way to the web version), with nothing changed for the user.

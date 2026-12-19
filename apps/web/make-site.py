@@ -139,6 +139,8 @@ todo se hace en el navegador de cada persona.
   entonces abre los .nestalis, .dxf y .svg del ordenador con doble clic.
 - Actualizar: basta con subir la versión nueva encima; quien la tenga abierta ve un aviso.
 
+Licencias: LICENSE.txt (Nestalis, MIT) y THIRD_PARTY_NOTICES.md (lo que usa); deben ir con el sitio.
+
 Para probarlo en tu ordenador (con Python):   python3 serve.py   y abre http://localhost:8000
 (serve.py envía las cabeceras; "python -m http.server" también vale, con la página
 poniéndolas por su cuenta).
@@ -201,6 +203,8 @@ def site (args):
     open (os.path.join (out, 'nginx.conf.example'), 'w').write (NGINX)
     open (os.path.join (out, 'LEEME.txt'), 'w', encoding='utf-8').write (README.format (version=version ()))
     open (os.path.join (out, 'serve.py'), 'w').write (SERVE)
+    shutil.copy (os.path.join (ROOT, 'LICENSE'), os.path.join (out, 'LICENSE.txt')) # Nestalis's, and those of what it uses
+    shutil.copy (os.path.join (ROOT, 'THIRD_PARTY_NOTICES.md'), out)
     if not args.fast:
         for kind in ('mt', 'st'):
             for name in ('Nestalis.js', 'Nestalis.wasm', 'qtloader.js'):

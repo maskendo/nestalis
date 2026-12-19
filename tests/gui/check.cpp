@@ -3124,7 +3124,7 @@ static void helpManual (MainWindow &w)
       CHECK (!t.title.isEmpty () && t.text.size () > 200);
    }
    std::printf ("help: %d topics: %s\n", int (topics.size ()), qPrintable (ids.join (' ')));
-   CHECK (ids == QStringList ({"start", "window", "parts", "sheet", "nesting", "cutting", "cuttables", "posts", "ai", "send", "documents", "shortcuts", "faq"}));
+   CHECK (ids == QStringList ({"start", "window", "parts", "sheet", "nesting", "cutting", "cuttables", "posts", "ai", "send", "documents", "web", "shortcuts", "faq"}));
    // The English manual has the same topics (the other languages read it).
    {
       QFile en (":/help/manual.md");
