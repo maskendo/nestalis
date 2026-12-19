@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Nestalis</title>
+<meta name="description" content="Nestalis: anidado de chapa (nesting), programas CNC y documentos de taller, en el navegador. Libre y gratuito.">
+<meta name="theme-color" content="#10141c">
+<meta name="color-scheme" content="dark">
+<meta name="application-name" content="Nestalis">
+<meta name="apple-mobile-web-app-title" content="Nestalis">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta property="og:title" content="Nestalis">
+<meta property="og:description" content="Anidado de chapa, programas CNC y documentos de taller, en el navegador.">
+<meta property="og:image" content="assets/icon-512.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="@ICON32@">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #10141c; overscroll-behavior: none; }
+  #screen { position: absolute; inset: 0; display: none; }
+  #start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           gap: 16px; color: #c8d2e0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center;
+           padding: 24px; box-sizing: border-box; user-select: none; }
+  #start img { width: 76px; height: 76px; filter: drop-shadow(0 6px 18px rgba(91, 110, 240, .35)); }
+  #start h1 { margin: 0; font-size: 27px; font-weight: 600; color: #eef2f8; letter-spacing: .2px; }
+  #bar { width: min(340px, 70vw); height: 4px; border-radius: 2px; background: #232a36; overflow: hidden; margin-top: 6px; }
+  #bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: linear-gradient(90deg, #5294ef, #9256f7);
+           transition: width .25s ease-out; }
+  #bar.busy i { width: 35%; animation: run 1.3s ease-in-out infinite; }
+  @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  @media (prefers-reduced-motion: reduce) { #bar.busy i { animation: none; width: 100%; } }
+  #status { min-height: 1.5em; font-variant-numeric: tabular-nums; }
+  #note { max-width: 470px; font-size: 13px; color: #8692a6; }
+  #cores { font-size: 12px; color: #6f7b90; min-height: 1.2em; }
+  #start.error #bar { display: none; }
+  #start.error #status { color: #ff8a80; }
+  button.nb { font: inherit; font-size: 14px; color: #fff; background: #4f6fe0; border: 0; border-radius: 6px; padding: 7px 16px;
+              cursor: pointer; }
+  button.nb:hover { background: #5d7cf0; }
+  button.nb.flat { background: transparent; color: #a9b6cc; }
+  #again { display: none; }
+  #toast { position: fixed; right: 16px; bottom: 40px; z-index: 10; display: none; align-items: center; gap: 12px;
+           background: #1c2230; color: #dfe6f2; border: 1px solid #2c3546; border-radius: 8px; padding: 10px 12px 10px 16px;
+           font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
+</style>
+</head>
+<body>
+<div id="start" role="status" aria-live="polite">
+  <img src="@ICON192@" alt="">
+  <h1>Nestalis</h1>
+  <div id="bar"><i></i></div>
+  <div id="status"></div>
+  <div id="cores"></div>
+  <button id="again" class="nb"></button>
+  <div id="note"></div>
+  <noscript>Nestalis necesita JavaScript. · Nestalis needs JavaScript.</noscript>
+</div>
+<div id="screen"></div>
+<div id="toast"><span id="toastText"></span><button id="toastGo" class="nb"></button><button id="toastNo" class="nb flat">✕</button></div>
+<script>
+'use strict';
+// What this page loads (filled in by apps/web/make-site.py).
+const NESTALIS = { build: '@BUILD@', single: @SINGLE@, sizes: { mt: @SIZE_MT@, st: @SIZE_ST@ } };
+
+// The texts of the start, in the browser's language (the program itself has its own choice).
+const lang = (navigator.language || 'en').slice (0, 2);
+const texts = {
+  es: { load: 'Cargando Nestalis…', compile: 'Preparando…', run: 'Arrancando…', error: 'No se pudo abrir Nestalis: ',
+        note: 'Todo se calcula en tu navegador: tus dibujos no salen de tu ordenador.',
+        first: 'La primera vez tarda un poco más; después abre al momento, también sin internet.',
+        old: 'Este navegador no puede ejecutar Nestalis (le falta WebAssembly). Prueba con Chrome, Edge, Firefox o Safari recientes.',
+        cores: (n) => 'Anidado con los ' + n + ' núcleos del procesador', core: 'Anidado con un núcleo',
+        busy: 'Nestalis ya está abierto en otra pestaña o ventana. Usarlo en dos a la vez puede mezclar lo que guarda.',
+        anyway: 'Abrir aquí de todos modos', update: 'Hay una versión nueva de Nestalis.', reload: 'Actualizar' },
+  en: { load: 'Loading Nestalis…', compile: 'Getting ready…', run: 'Starting…', error: 'Nestalis could not open: ',
+        note: 'Everything runs in your browser: your drawings stay on your computer.',
+        first: 'The first time takes a little longer; after that it opens at once, also without the internet.',
+        old: 'This browser cannot run Nestalis (it lacks WebAssembly). Try a recent Chrome, Edge, Firefox or Safari.',
+        cores: (n) => 'Nesting with the ' + n + ' cores of the processor', core: 'Nesting with one core',
+        busy: 'Nestalis is already open in another tab or window. Using it in both at once may mix up what it keeps.',
+        anyway: 'Open it here anyway', update: 'A new version of Nestalis is ready.', reload: 'Update' },
+  de: { load: 'Nestalis wird geladen…', compile: 'Wird vorbereitet…', run: 'Wird gestartet…', error: 'Nestalis konnte nicht geöffnet werden: ',
+        note: 'Alles läuft in deinem Browser: Deine Zeichnungen bleiben auf deinem Computer.',
+        first: 'Beim ersten Mal dauert es etwas länger; danach öffnet es sofort, auch ohne Internet.',
+        old: 'Dieser Browser kann Nestalis nicht ausführen (ohne WebAssembly). Versuche ein aktuelles Chrome, Edge, Firefox oder Safari.',
+        cores: (n) => 'Verschachtelung mit den ' + n + ' Kernen des Prozessors', core: 'Verschachtelung mit einem Kern',
+        busy: 'Nestalis ist bereits in einem anderen Tab oder Fenster geöffnet. Beide gleichzeitig zu nutzen kann das Gespeicherte vermischen.',
+        anyway: 'Trotzdem hier öffnen', update: 'Eine neue Version von Nestalis ist bereit.', reload: 'Aktualisieren' },
+  fr: { load: 'Chargement de Nestalis…', compile: 'Préparation…', run: 'Démarrage…', error: 'Nestalis n’a pas pu s’ouvrir : ',
+        note: 'Tout se calcule dans votre navigateur : vos dessins restent sur votre ordinateur.',
+        first: 'La première fois prend un peu plus de temps ; ensuite il s’ouvre aussitôt, même sans internet.',
+        old: 'Ce navigateur ne peut pas exécuter Nestalis (pas de WebAssembly). Essayez un Chrome, Edge, Firefox ou Safari récent.',
+        cores: (n) => 'Imbrication avec les ' + n + ' cœurs du processeur', core: 'Imbrication avec un cœur',
+        busy: 'Nestalis est déjà ouvert dans un autre onglet ou une autre fenêtre. L’utiliser dans les deux à la fois peut mélanger ce qu’il garde.',
+        anyway: 'L’ouvrir ici quand même', update: 'Une nouvelle version de Nestalis est prête.', reload: 'Mettre à jour' },
+  zh: { load: '正在加载 Nestalis…', compile: '正在准备…', run: '正在启动…', error: '无法打开 Nestalis：',
+        note: '所有计算都在你的浏览器中进行：你的图纸不会离开你的电脑。',
+        first: '第一次会稍慢一些；之后会立即打开，没有网络也可以。',
+        old: '此浏览器无法运行 Nestalis（缺少 WebAssembly）。请使用较新的 Chrome、Edge、Firefox 或 Safari。',
+        cores: (n) => '使用处理器的 ' + n + ' 个核心排样', core: '使用一个核心排样',
+        busy: 'Nestalis 已在另一个标签页或窗口中打开。同时使用两个可能会混淆保存的数据。',
+        anyway: '仍在此处打开', update: 'Nestalis 有新版本。', reload: '更新' },
+};
+const t = texts[lang] || texts.en;
+const $ = (id) => document.getElementById (id);
+const start = $('start'), status = $('status'), bar = $('bar'), screenDiv = $('screen');
+
+// Closing the tab with changes not saved: the browser asks first (Nestalis tells it when).
+window.addEventListener ('beforeunload', (e) => { if (window.nestalisModified) { e.preventDefault (); e.returnValue = ''; } });
+
+// The keys the browser would take for itself (save the page, print it, reload it…) are Nestalis's
+// own while it is open. Copy, cut and paste stay the browser's (the clipboard works through them),
+// as do its developer tools, full screen and the keys it never lets a page have (Ctrl+W, Ctrl+N…).
+window.addEventListener ('keydown', (e) => {
+  if (screenDiv.style.display != 'block') return;
+  const k = e.key.toLowerCase ();
+  const command = (e.ctrlKey || e.metaKey) && !e.altKey && k.length == 1 && !['c', 'v', 'x'].includes (k) && !(e.shiftKey && ['i', 'j'].includes (k));
+  const fkey = /^f([1-9]|10)$/.test (k);
+  if (command || fkey) e.preventDefault ();
+}, true);
+
+// Qt keeps the keyboard on the active window ("focus helper" in its shadow DOM), but a click on a
+// part of a window that is already active leaves the keyboard nowhere: Escape, Enter and the
+// shortcuts stopped working until another window opened. The keyboard goes back where it was.
+(() => {
+  let last = null;
+  const root = () => { const h = document.getElementById ('qt-shadow-container'); return h && h.shadowRoot; };
+  document.addEventListener ('focusin', () => { const r = root (); if (r && r.activeElement) last = r.activeElement; }, true);
+  window.addEventListener ('pointerup', () => setTimeout (() => {
+    const a = document.activeElement;
+    if ((!a || a === document.body) && last && last.isConnected) last.focus ({ preventScroll: true });
+  }, 30), true);
+})();
+
+// The frames of Nestalis's windows (Qt draws them in the page): in its own dark colours.
+const FRAMES = `
+  .qt-decorated-window { background-color: #1b2130; }
+  .qt-decorated-window.has-border { border-color: #1b2130; }
+  .qt-decorated-window.has-shadow { box-shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 0 0 1px #313b4f; }
+  .title-bar { height: 20px; padding: 0 0 4px 4px; }
+  .title-bar .window-name { font: 600 12.5px/20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #dfe6f2; letter-spacing: .1px; }
+  .title-bar .action-button img { filter: invert(.82); }
+  .title-bar .action-button:hover img { filter: invert(1); }
+  .title-bar .action-button:active img { filter: invert(.6); }
+  .qt-decorated-window.inactive .title-bar { opacity: .5; }`;
+(function frames () {
+  const h = document.getElementById ('qt-shadow-container');
+  if (!h || !h.shadowRoot) { setTimeout (frames, 200); return; }
+  const style = document.createElement ('style');
+  style.textContent = FRAMES;
+  h.shadowRoot.appendChild (style);
+}) ();
+
+// Installing it as an app (Chrome, Edge): the program offers it in Help (nestalisCanInstall).
+let installPrompt = null;
+window.addEventListener ('beforeinstallprompt', (e) => { e.preventDefault (); installPrompt = e; });
+window.addEventListener ('appinstalled', () => { installPrompt = null; });
+window.nestalisCanInstall = () => !!installPrompt;
+window.nestalisInstall = () => { if (installPrompt) { installPrompt.prompt (); installPrompt.userChoice.finally (() => { installPrompt = null; }); } };
+window.nestalisInstalled = () => matchMedia ('(display-mode: standalone)').matches || matchMedia ('(display-mode: window-controls-overlay)').matches;
+
+function fail (text) {
+  start.classList.add ('error');
+  start.style.display = 'flex';
+  screenDiv.style.display = 'none';
+  status.textContent = text;
+}
+
+function toast (text, go, action) {
+  $('toastText').textContent = text;
+  $('toastGo').textContent = go;
+  $('toastGo').onclick = action;
+  $('toastNo').onclick = () => { $('toast').style.display = 'none'; };
+  $('toast').style.display = 'flex';
+}
+
+// The service worker keeps the program for working without the internet, and gives the page the
+// isolation that lets the nesting use every core (on servers that do not send those headers).
+async function worker () {
+  if (NESTALIS.single || !('serviceWorker' in navigator) || !window.isSecureContext) return;
+  const hadOne = !!navigator.serviceWorker.controller;
+  let reg;
+  try { reg = await navigator.serviceWorker.register ('sw.js'); } catch (e) { console.warn ('Nestalis: ' + e); return; }
+  setInterval (() => reg.update ().catch (() => {}), 3600 * 1000); // a new version, also left open for days
+  // A worker taking over again is a new version (the first time, it is just the worker starting).
+  let claimed = hadOne;
+  navigator.serviceWorker.addEventListener ('controllerchange', () => {
+    if (claimed && window.nestalisStarted) toast (t.update, t.reload, () => location.reload ());
+    claimed = true;
+  });
+  if (!window.crossOriginIsolated && !hadOne && !sessionStorage.getItem ('nestalis-isolated')) {
+    // The first visit: once the worker is in charge, open again (isolated) to use every core.
+    sessionStorage.setItem ('nestalis-isolated', '1');
+    await new Promise ((ok) => {
+      if (navigator.serviceWorker.controller) ok ();
+      navigator.serviceWorker.addEventListener ('controllerchange', ok, { once: true });
+      setTimeout (ok, 4000);
+    });
+    if (navigator.serviceWorker.controller) { location.reload (); await new Promise (() => {}); }
+  }
+}
+
+// One Nestalis at a time in this browser: two would write over each other what they keep.
+async function alone () {
+  if (!navigator.locks) return;
+  await new Promise ((ok) => {
+    navigator.locks.request ('nestalis-app', { ifAvailable: true }, (lock) => {
+      if (lock) { ok (); return new Promise (() => {}); }
+      start.classList.add ('error');
+      status.textContent = t.busy;
+      const again = $('again');
+      again.textContent = t.anyway;
+      again.style.display = 'inline-block';
+      again.onclick = () => { again.style.display = 'none'; start.classList.remove ('error'); ok (); };
+    });
+  });
+}
+
+function script (src) {
+  return new Promise ((ok, ko) => {
+    const s = document.createElement ('script');
+    s.src = src;
+    s.onload = ok;
+    s.onerror = () => ko (new Error (src));
+    document.head.appendChild (s);
+  });
+}
+
+// The program, with the real progress of the download.
+async function fetchModule (url, size, show) {
+  const response = await fetch (url);
+  if (!response.ok) throw new Error (url + ' (' + response.status + ')');
+  if (!response.body || !size) return WebAssembly.compile (await response.arrayBuffer ());
+  const reader = response.body.getReader ();
+  const bytes = new Uint8Array (size);
+  let got = 0, extra = [];
+  for (;;) {
+    const { done, value } = await reader.read ();
+    if (done) break;
+    if (got + value.length <= size) bytes.set (value, got); else extra.push (value);
+    got += value.length;
+    show (Math.min (1, got / size));
+  }
+  show (1, true);
+  if (got != size) { // not the size expected (another build): all of it, as it came
+    const all = new Uint8Array (got);
+    all.set (bytes.subarray (0, Math.min (got, size)));
+    let at = size;
+    for (const v of extra) { all.set (v, at); at += v.length; }
+    return WebAssembly.compile (all);
+  }
+  return WebAssembly.compile (bytes);
+}
+
+async function main () {
+  $('note').textContent = t.note + ' ' + t.first;
+  status.textContent = t.load;
+  if (typeof WebAssembly !== 'object') { fail (t.old); return; }
+  await worker ();
+  await alone ();
+  const threads = !NESTALIS.single && window.crossOriginIsolated && typeof SharedArrayBuffer == 'function';
+  const kind = threads ? 'mt' : 'st';
+  const dir = NESTALIS.single ? '' : 'app/' + kind + '/';
+  const v = '?v=' + NESTALIS.build;
+  const cores = navigator.hardwareConcurrency || 1;
+  $('cores').textContent = threads && cores > 1 ? t.cores (cores) : '';
+  try {
+    let module;
+    if (!NESTALIS.single) {
+      await script (dir + 'qtloader.js' + v);
+      await script (dir + 'Nestalis.js' + v);
+      module = fetchModule (dir + 'Nestalis.wasm' + v, NESTALIS.sizes[kind], (part, done) => {
+        const mb = (n) => (n / 1048576).toFixed (0);
+        bar.firstElementChild.style.width = (part * 100).toFixed (1) + '%';
+        status.textContent = done ? t.compile : t.load + '  ' + Math.round (part * 100) + ' %';
+        if (done) bar.classList.add ('busy');
+      });
+      await module;
+    } else {
+      bar.classList.add ('busy');
+    }
+    status.textContent = t.run;
+    bar.classList.add ('busy');
+    screenDiv.style.display = 'block';
+    screenDiv.style.visibility = 'hidden';
+    await qtLoad ({
+      qt: {
+        entryFunction: window.Nestalis_entry || window.nestalis_gui_entry,
+        containerElements: [screenDiv],
+        module: module,
+        onLoaded: () => {
+          window.nestalisStarted = true;
+          // The service worker keeps the program for next time (also without the internet).
+          if (!NESTALIS.single && navigator.serviceWorker && navigator.serviceWorker.controller !== undefined)
+            navigator.serviceWorker.ready.then ((r) => r.active && r.active.postMessage ({ keep: ['qtloader.js', 'Nestalis.js', 'Nestalis.wasm'].map ((f) => dir + f + v) })).catch (() => {});
+          screenDiv.style.visibility = 'visible';
+          setTimeout (() => { start.style.display = 'none'; }, 150);
+        },
+        onExit: (e) => { if (e.crashed) fail (t.error + (e.text || '')); },
+      },
+      locateFile: (name) => dir + name + (name.endsWith ('.wasm') ? v : ''),
+      mainScriptUrlOrBlob: NESTALIS.single ? undefined : dir + 'Nestalis.js' + v,
+      print: (s) => console.log (s),
+      printErr: (s) => console.warn (s),
+    });
+  } catch (e) {
+    console.error (e);
+    fail (t.error + (e && e.message ? e.message : e));
+  }
+}
+main ();
+</script>
+@INLINE@
+</body>
+</html>

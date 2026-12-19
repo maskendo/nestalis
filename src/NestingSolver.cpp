@@ -421,7 +421,13 @@ namespace
       const Copy &copy (int c) const { return copies_[static_cast<size_t> (c)]; }
       int partCount () const { return static_cast<int> (parts_.size ()); }
       /// Threads used to compute missing NFPs in bulk (only while nothing else runs in parallel).
+#ifdef __EMSCRIPTEN_PTHREADS__
+      // In a web browser each thread is started through the page, which takes far longer than one
+      // small batch of NFPs: they stay on one thread (whole layouts still run in parallel).
+      void setNfpThreads (int) const {}
+#else
       void setNfpThreads (int threads) const { nfpThreads_ = std::max (1, threads); }
+#endif
       /// Copy number of the `index`-th copy of `part`.
       int copyId (int part, int index) const
       {

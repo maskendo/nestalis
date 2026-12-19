@@ -38,6 +38,12 @@ EM_JS (void, nestalis_store_save, (), {
    FS.syncfs (false, () => { Module.nestalisSaving = false; });
 });
 #endif
+#ifdef __EMSCRIPTEN__
+#ifdef EM_JS_DEPS
+// The page's functions used by the JavaScript below (newer toolchains include only what is named).
+EM_JS_DEPS (nestalis_store, "$UTF8ToString,$FS,$IDBFS");
+#endif
+#endif
 
 int main (int argc, char *argv[])
 {

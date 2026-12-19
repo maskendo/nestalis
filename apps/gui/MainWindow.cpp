@@ -114,6 +114,12 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
+#ifdef __EMSCRIPTEN__
+#ifdef EM_JS_DEPS
+// The page's functions used by the JavaScript below (newer toolchains include only what is named).
+EM_JS_DEPS (nestalis_window, "$UTF8ToString");
+#endif
+#endif
 
 using namespace nestalis;
 
@@ -1689,7 +1695,7 @@ void MainWindow::buildMenus ()
       }
       settings.setValue (QStringLiteral ("export/lastFlatDxf"), path);
       if (exportFlatPatterns (path)) {
-         statusBar ()->showMessage (T ("Flat patterns saved in %1 (bend lines on BEND_UP_90, BEND_DOWN_45... layers)").arg (path), 8000);
+         statusBar ()->showMessage (T ("Flat patterns saved in %1 (bend lines on BEND_UP_90, BEND_DOWN_45... layers)").arg (FileDialogs::shown (path)), 8000);
       } else {
          QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
       }
@@ -1709,7 +1715,7 @@ void MainWindow::buildMenus ()
          return;
       }
       if (exportWorkSheet (path)) {
-         statusBar ()->showMessage (T ("Shop sheet saved in %1").arg (path), 6000);
+         statusBar ()->showMessage (T ("Shop sheet saved in %1").arg (FileDialogs::shown (path)), 6000);
       } else {
          QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
       }
@@ -1726,7 +1732,7 @@ void MainWindow::buildMenus ()
          return;
       }
       if (exportPartDrawings (path)) {
-         statusBar ()->showMessage (T ("Part drawings saved in %1").arg (path), 6000);
+         statusBar ()->showMessage (T ("Part drawings saved in %1").arg (FileDialogs::shown (path)), 6000);
       } else {
          QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
       }
@@ -1742,7 +1748,7 @@ void MainWindow::buildMenus ()
          return;
       }
       if (exportBendSheet (path)) {
-         statusBar ()->showMessage (T ("Bending sheet saved in %1").arg (path), 6000);
+         statusBar ()->showMessage (T ("Bending sheet saved in %1").arg (FileDialogs::shown (path)), 6000);
       } else {
          QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
       }
@@ -1758,7 +1764,7 @@ void MainWindow::buildMenus ()
          return;
       }
       if (exportCsv (path)) {
-         statusBar ()->showMessage (T ("List saved in %1").arg (path), 6000);
+         statusBar ()->showMessage (T ("List saved in %1").arg (FileDialogs::shown (path)), 6000);
       } else {
          QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
       }
@@ -1788,7 +1794,7 @@ void MainWindow::buildMenus ()
          return;
       }
       if (exportLabels (path, perPiece)) {
-         statusBar ()->showMessage (T ("Labels saved in %1").arg (path), 6000);
+         statusBar ()->showMessage (T ("Labels saved in %1").arg (FileDialogs::shown (path)), 6000);
       } else {
          QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
       }
@@ -2767,7 +2773,7 @@ void MainWindow::onSaveParts ()
       return;
    }
    if (saveParts (path)) {
-      statusBar ()->showMessage (T ("List saved in %1").arg (path), 6000);
+      statusBar ()->showMessage (T ("List saved in %1").arg (FileDialogs::shown (path)), 6000);
    } else {
       QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
    }
@@ -3126,7 +3132,7 @@ void MainWindow::showPartsMenu (const QPoint &pos)
       const QString path = FileDialogs::getSaveFileName (this, T ("Part drawings"), base + T (".pdf"), T ("PDF (*.pdf)"));
       if (!path.isEmpty ()) {
          if (exportPartDrawings (path, row)) {
-            statusBar ()->showMessage (T ("Part drawings saved in %1").arg (path), 6000);
+            statusBar ()->showMessage (T ("Part drawings saved in %1").arg (FileDialogs::shown (path)), 6000);
          } else {
             QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
          }
@@ -5294,9 +5300,10 @@ void MainWindow::onSendToMachine ()
                 != QMessageBox::Yes) {
       return;
    }
-   if (FileDialogs::inBrowser ()) {
-      // In a web browser there is no machine folder to write in: the programs go to the
+   if (FileDialogs::inBrowser () && !FileDialogs::canChooseFolders ()) {
+      // A web browser that cannot write in a folder (Firefox, Safari): the programs go to the
       // browser's downloads, to take them to the machine from there (a USB stick, its share).
+      // Chrome and Edge write in the machine's folder, chosen once, as on the desktop.
       const QString dir = QDir::temp ().filePath (QStringLiteral ("nestalis-programs/%1").arg (QDateTime::currentMSecsSinceEpoch ()));
       QDir ().mkpath (dir);
       QString error;
@@ -5360,6 +5367,7 @@ void MainWindow::onSendToMachine ()
    QStringList names;
    for (const QString &f : written) {
       names << QFileInfo (f).fileName ();
+      FileDialogs::saved (f); // a web browser: into the folder chosen (the desktop: nothing to do)
    }
    QMessageBox box (this);
    box.setWindowTitle (T ("Send to the machine"));
@@ -5368,13 +5376,13 @@ void MainWindow::onSendToMachine ()
    box.setInformativeText (T ("%1\n\nAt the machine: load the program, place the sheet, check the origin "
                               "(bottom-left corner) and start.")
                                  .arg (names.join (QLatin1Char ('\n'))));
-   QPushButton *open = box.addButton (T ("Open the folder"), QMessageBox::ActionRole);
+   QPushButton *open = FileDialogs::inBrowser () ? nullptr : box.addButton (T ("Open the folder"), QMessageBox::ActionRole);
    box.addButton (QMessageBox::Ok);
    box.exec ();
-   if (box.clickedButton () == open) {
+   if (open && box.clickedButton () == open) {
       QDesktopServices::openUrl (QUrl::fromLocalFile (folder));
    }
-   statusBar ()->showMessage (T ("%1 programs in %2").arg (names.size ()).arg (QDir::toNativeSeparators (folder)), 8000);
+   statusBar ()->showMessage (T ("%1 programs in %2").arg (names.size ()).arg (FileDialogs::inBrowser () ? QFileInfo (folder).fileName () : QDir::toNativeSeparators (folder)), 8000);
 }
 
 ProgramViewer *MainWindow::showProgramViewer ()
@@ -5964,6 +5972,17 @@ void MainWindow::arrangeMenus ()
       }
    });
    add (help, {helpAction_, paletteAction_, shortcutsAction_, nullptr, whatsNewAction_, problemAction_, nullptr, aboutAction_});
+#ifdef __EMSCRIPTEN__
+   // In a web browser that can install it (Chrome, Edge): Nestalis as an app of the computer, with
+   // its own window and icon, opening .nestalis, .dxf and .svg files (see apps/web/index.html).
+   auto *install = new QAction (T ("&Install Nestalis as an app…"), this);
+   install->setToolTip (T ("Its own window and icon on this computer, also without the internet"));
+   connect (install, &QAction::triggered, this, [] { EM_ASM ({ if (window.nestalisInstall) window.nestalisInstall (); }); });
+   help->insertAction (whatsNewAction_, install);
+   connect (help, &QMenu::aboutToShow, install,
+            [install] { install->setVisible (EM_ASM_INT ({ return window.nestalisCanInstall && window.nestalisCanInstall () ? 1 : 0; }) != 0); });
+   install->setVisible (false);
+#endif
 
    // The heat button of the simulation bar is the heat-map action.
    heatButton_->setChecked (heatAction_->isChecked ());
@@ -6658,7 +6677,7 @@ bool MainWindow::onSaveProject (bool askPath)
    if (!askedWhere) {
       FileDialogs::saved (path); // in a web browser, downloaded again (on the desktop, nothing)
    }
-   statusBar ()->showMessage (T ("Project saved in %1").arg (path), 6000);
+   statusBar ()->showMessage (T ("Project saved in %1").arg (FileDialogs::shown (path)), 6000);
    return true;
 }
 
@@ -7102,7 +7121,7 @@ void MainWindow::onExportDxf ()
    }
    settings.setValue (QStringLiteral ("export/lastDxf"), path);
    if (exportDxf (path)) {
-      statusBar ()->showMessage (T ("DXF saved in %1 (layers SHEETS, MARGIN, PARTS, HOLES and LABELS)").arg (path), 8000);
+      statusBar ()->showMessage (T ("DXF saved in %1 (layers SHEETS, MARGIN, PARTS, HOLES and LABELS)").arg (FileDialogs::shown (path)), 8000);
    } else {
       QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
    }
@@ -7176,7 +7195,7 @@ void MainWindow::onExport ()
       return;
    }
    if (exportSvg (path)) {
-      statusBar ()->showMessage (T ("Result saved in %1").arg (path), 6000);
+      statusBar ()->showMessage (T ("Result saved in %1").arg (FileDialogs::shown (path)), 6000);
    } else {
       QMessageBox::warning (this, T ("Nestalis"), T ("Could not write the file:\n%1").arg (path));
    }

@@ -181,27 +181,38 @@ function(nestalis_use_zlib target)
 endfunction()
 nestalis_use_zlib(nestalis_gui)
 
-# In a web browser (Qt for WebAssembly): the page calls "main" (see apps/web/main_shim.c), the
-# memory grows as needed, and the deep calls of the windows have room to wait (asyncify).
+# In a web browser (Qt for WebAssembly, see apps/web/README.md): the memory grows as needed, the
+# windows that wait for an answer have room to wait (asyncify), and the files persist (IndexedDB).
 if(EMSCRIPTEN)
-  enable_language(C)
-  target_sources(nestalis_gui PRIVATE ${CMAKE_SOURCE_DIR}/apps/web/main_shim.c)
   target_link_options(nestalis_gui PRIVATE "SHELL:-s ALLOW_MEMORY_GROWTH=1" "SHELL:-s ASYNCIFY_STACK_SIZE=1048576" -lidbfs.js)
   # The desktop's rcc may pack the resources with zstd, which the web Qt cannot unpack.
   set_target_properties(nestalis_gui PROPERTIES AUTORCC_OPTIONS "--compress-algo;zlib")
-  # What qt_add_executable does for the web: the page (Nestalis.html, qtloader.js), the starting
-  # memory and the functions the page needs from the program.
-  if(COMMAND _qt_internal_wasm_add_target_helpers)
-    _qt_internal_wasm_add_target_helpers(nestalis_gui)
-    _qt_internal_add_wasm_extra_exported_methods(nestalis_gui)
+  if(COMMAND _qt_internal_finalize_wasm_app)
+    # Qt 6.5 and later (the official packages): asyncify is chosen when linking.
+    target_link_options(nestalis_gui PRIVATE -sASYNCIFY -Os)
+    if(QT_FEATURE_thread)
+      # The nesting uses every core: as many workers ready as the computer has (and some more).
+      set_target_properties(nestalis_gui PROPERTIES QT_WASM_PTHREAD_POOL_SIZE "navigator.hardwareConcurrency+4")
+    endif()
+    _qt_internal_finalize_wasm_app(nestalis_gui)
+  else()
+    # Qt 6.4 built for asyncify (apps/web/qt): the page calls "main" (see apps/web/main_shim.c).
+    enable_language(C)
+    target_sources(nestalis_gui PRIVATE ${CMAKE_SOURCE_DIR}/apps/web/main_shim.c)
+    if(COMMAND _qt_internal_wasm_add_target_helpers)
+      _qt_internal_wasm_add_target_helpers(nestalis_gui)
+      _qt_internal_add_wasm_extra_exported_methods(nestalis_gui)
+    endif()
+    # Its start page (Qt 6.4's loader), with Nestalis's colours, logo and texts.
+    set(APPNAME Nestalis)
+    configure_file(${CMAKE_SOURCE_DIR}/apps/web/nestalis.html ${CMAKE_CURRENT_BINARY_DIR}/Nestalis.html @ONLY)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/theme/logo.png ${CMAKE_CURRENT_BINARY_DIR}/nestalis-logo.png COPYONLY)
   endif()
   # Chinese characters: no system fonts in a browser (see Theme::apply).
   qt_add_resources(nestalis_gui "webfonts" PREFIX "/web" BASE ${CMAKE_SOURCE_DIR}/apps/web/fonts
                    FILES ${CMAKE_SOURCE_DIR}/apps/web/fonts/NotoSansSC-Nestalis.otf OPTIONS --no-compress)
-  # Nestalis's own start page (its colours, logo and texts, not Qt's), and its icon.
-  set(APPNAME Nestalis)
-  configure_file(${CMAKE_SOURCE_DIR}/apps/web/nestalis.html ${CMAKE_CURRENT_BINARY_DIR}/Nestalis.html @ONLY)
-  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/theme/logo.png ${CMAKE_CURRENT_BINARY_DIR}/nestalis-logo.png COPYONLY)
+  # Nestalis's own site (its page, both builds, the installable app, working without the
+  # internet) is put together by apps/web/make-site.py.
 endif()
 
 function(nestalis_use_ai target)

@@ -1293,7 +1293,7 @@ void PartEditor::build3DPanel ()
          QMessageBox::warning (this, T ("Export 3D"), error);
          return;
       }
-      message_->setText (T ("Saved %1").arg (QDir::toNativeSeparators (path)));
+      message_->setText (T ("Saved %1").arg (QDir::toNativeSeparators (FileDialogs::shown (path))));
    });
 }
 
