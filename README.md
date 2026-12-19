@@ -30,6 +30,10 @@ It is made of two parts:
 
 ## Download and build
 
+[![Build](https://github.com/maskendo/nestalis/actions/workflows/build.yml/badge.svg)](https://github.com/maskendo/nestalis/actions/workflows/build.yml) [![Latest version](https://img.shields.io/github/v/release/maskendo/nestalis)](https://github.com/maskendo/nestalis/releases/latest) [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
+**Download:** [the latest version](https://github.com/maskendo/nestalis/releases/latest) · **Use it in the browser:** <https://maskendo.github.io/nestalis/>
+
 Ready-made programs: `Nestalis.exe` for Windows (one file, no installation) and `Nestalis-x86_64.AppImage` for Linux (one file: `chmod +x` and double click; it needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, Mint 22 and later).
 
 **In a web browser:** the whole program, nothing to install, and the drawings never leave the computer. `Nestalis-web.html` opens with a double click; `Nestalis-web.zip` is the site to put on any web server (it uses every core of the processor, works without the internet after the first visit and installs as an app in Chrome and Edge). How it is built and how it differs from the desktop: [apps/web/README.md](apps/web/README.md).
@@ -37,6 +41,7 @@ Ready-made programs: `Nestalis.exe` for Windows (one file, no installation) and 
 To build it yourself:
 
 ```bash
+git clone https://github.com/maskendo/nestalis.git && cd nestalis
 cmake -B build -S .            # Release by default
 cmake --build build -j
 ctest --test-dir build

@@ -8,8 +8,7 @@ over serial ports and the network, so a fault in it can matter.
 Please do **not** open a public issue for a security problem (a file that makes Nestalis run code,
 write outside where it should, or crash in a way someone could use). Instead, report it privately:
 
-- with GitHub's **private vulnerability reporting** (Security › Report a vulnerability on the
-  project's page), or
+- with GitHub's **private vulnerability reporting**: <https://github.com/maskendo/nestalis/security/advisories/new>, or
 - by writing to a maintainer through the contact on the project's page.
 
 Say what it is, which version, and how to repeat it (a file that shows it helps most). You will get an

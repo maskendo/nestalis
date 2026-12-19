@@ -123,8 +123,8 @@ set_target_properties(nestalis_gui PROPERTIES OUTPUT_NAME "Nestalis")
 
 target_compile_definitions(nestalis_gui PRIVATE NESTALIS_VERSION="${PROJECT_VERSION}")
 # Where the project lives, for About and Help › Report a problem (empty: not shown; the report is copied).
-set(NESTALIS_HOMEPAGE "" CACHE STRING "Web page of the project, shown in About (empty: none)")
-set(NESTALIS_ISSUES_URL "" CACHE STRING "Page where problems are reported, opened from Help > Report a problem (empty: none)")
+set(NESTALIS_HOMEPAGE "https://github.com/maskendo/nestalis" CACHE STRING "Web page of the project, shown in About (empty: none)")
+set(NESTALIS_ISSUES_URL "https://github.com/maskendo/nestalis/issues/new/choose" CACHE STRING "Page where problems are reported, opened from Help > Report a problem (empty: none)")
 set(NESTALIS_DONATE_URL "" CACHE STRING "Page where people can support the project, opened from Help > Support Nestalis (empty: none)")
 target_compile_definitions(nestalis_gui PRIVATE NESTALIS_HOMEPAGE="${NESTALIS_HOMEPAGE}" NESTALIS_ISSUES_URL="${NESTALIS_ISSUES_URL}"
                                                 NESTALIS_DONATE_URL="${NESTALIS_DONATE_URL}")

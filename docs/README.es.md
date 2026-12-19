@@ -66,9 +66,14 @@ La versión anterior usaba un algoritmo genético sobre el orden de todas las co
 
 Sin presupuesto de optimización el resultado es de una sola pasada y determinista. Con `maxGenerations` (número de pasos de la búsqueda) y una semilla también es determinista, sea cual sea el número de hilos; con límite de tiempo depende de la velocidad de la máquina.
 
-## Compilar
+## Descargar y compilar
+
+[![Compilación](https://github.com/maskendo/nestalis/actions/workflows/build.yml/badge.svg)](https://github.com/maskendo/nestalis/actions/workflows/build.yml) [![Última versión](https://img.shields.io/github/v/release/maskendo/nestalis)](https://github.com/maskendo/nestalis/releases/latest)
+
+**Descargar:** [la última versión](https://github.com/maskendo/nestalis/releases/latest) · **Usarlo en el navegador:** <https://maskendo.github.io/nestalis/>
 
 ```bash
+git clone https://github.com/maskendo/nestalis.git && cd nestalis
 cmake -B build -S .
 cmake --build build --config Release
 ctest --test-dir build -C Release
