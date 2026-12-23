@@ -1,4 +1,5 @@
 #pragma once
+#include "nestalis/Export.hpp"
 #include "nestalis/Part.hpp"
 #include "nestalis/Types.hpp"
 
@@ -29,7 +30,7 @@ struct OutlineOptions {
  * outer contour of the result is a region with the holes directly inside it, and an island in a
  * hole is a region of its own (the inside of an "O" with a dot in it: two parts).
  */
-class Outline
+class NESTALIS_API Outline
 {
 public:
    static std::vector<Polygon> regions (const std::vector<Ring> &rings, const OutlineOptions &options = {});

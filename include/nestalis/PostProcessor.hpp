@@ -184,5 +184,5 @@ struct NESTALIS_API PostProcessor {
 /// The comments the program writes (header, sheets, parts, sheet change) are written in English
 /// and passed through this function, so the user interface can put them in its language.
 /// The text may hold %1, %2… already replaced. By default they stay as they are.
-void setCommentTranslator (std::function<std::string (const std::string &)> translator);
+NESTALIS_API void setCommentTranslator (std::function<std::string (const std::string &)> translator);
 } // namespace nestalis
