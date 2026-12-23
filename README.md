@@ -14,7 +14,7 @@ Nestalis places your parts on the sheets with as little waste as possible, plans
 
 - **Windows:** `Nestalis.exe`, a single file, nothing to install.
 - **Linux:** `Nestalis-x86_64.AppImage`, a single file (`chmod +x` and double click).
-- **In the browser:** <https://maskendo.github.io/nestalis/>, the whole program, nothing to install. Your drawings never leave your computer, and after the first visit it works without the internet.
+- **In the browser:** <https://maskendo.github.io/nestalis/>, nothing to install, made for the computer, the tablet and the phone (the whole desktop program is there too, as the classic version). Your drawings never leave your device, and after the first visit it works without the internet.
 
 All of them are on the [releases page](https://github.com/maskendo/nestalis/releases/latest).
 
@@ -36,7 +36,7 @@ All of them are on the [releases page](https://github.com/maskendo/nestalis/rele
 
 - [User manual](docs/MANUAL.md) (also inside the program: **F1**) · [en español](docs/MANUAL.es.md)
 - [Full documentation](docs/DOCUMENTATION.md): every feature, the engine, the build options · [en español](docs/DOCUMENTACION.md)
-- [Postprocessors](docs/POSTPROCESSORS.md) · [AI manual reader](docs/AI.md) · [The web version](apps/web/README.md) · [What's new](CHANGELOG.md)
+- [Postprocessors](docs/POSTPROCESSORS.md) · [AI manual reader](docs/AI.md) · [The web version](apps/webui/README.md) ([classic](apps/web/README.md)) · [What's new](CHANGELOG.md)
 
 ## Build it
 
@@ -49,7 +49,7 @@ ctest --test-dir build
 
 It needs a C++20 compiler and, for the application, Qt 6 or Qt 5.15. The [full documentation](docs/DOCUMENTATION.md#download-and-build) has the details for each system.
 
-The project has two parts: **the engine** (`include/`, `src/`), a C++20 library with no GUI dependency, and **the application** (`apps/gui/`), a Qt program that also runs in the browser (`apps/web/`).
+The project has two parts: **the engine** (`include/`, `src/`), a C++20 library with no GUI dependency, and **the application** (`apps/gui/`), a Qt program that also runs in the browser (`apps/web/`), and **the web interface** (`apps/webui/`), made for browsers and phones on top of the engine compiled to WebAssembly (`apps/webengine/`).
 
 ## Take part
 

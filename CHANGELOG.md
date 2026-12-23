@@ -2,11 +2,20 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
-## Unreleased
+## 0.8.0
 
-### Added
+A new web version, made for the browser and for the phone.
 
-- **A new web interface** (`apps/webui`), made for the browser and for the phone: parts, sheet, nesting, cutting and the machine program in five steps, with a layout for the computer, one for the tablet and one for the phone. The nesting works apart from the page (it never freezes it), shows each better layout as it finds it and can be stopped at any moment. The engine alone is compiled to WebAssembly for it (`apps/webengine`). The whole desktop program stays available in the browser as the classic version.
+### New
+
+- **The new web interface**: parts, sheet, nesting, cutting and the machine program in five steps, with a layout for the computer, one for the tablet and one for the phone (where a wide sheet is shown turned, to fill the screen).
+  - **Parts**: DXF and SVG drawings (button or drag and drop), rectangles and discs, quantities and names.
+  - **Nesting that never freezes the page**: each better layout shows as it is found, and *Stop* keeps the best one. It uses every core when the browser allows it.
+  - **The sheet**: zoom with the wheel or two fingers, one tab per sheet, the reusable remnant, and the cutting order drawn on it.
+  - **Cutting and machine**: time, length and cost per sheet; the program for any of the built-in postprocessors, and each sheet as DXF or SVG.
+  - The job is kept by the browser and can be saved as a file; installable, works offline, in five languages.
+  - Engine: `apps/webengine` (the engine alone in WebAssembly, in a Web Worker); interface in `apps/webui`.
+- **The classic version**: the whole desktop program in the browser stays available (menu › *Classic version*, `clasico/` of the site).
 
 ## 0.7.0
 

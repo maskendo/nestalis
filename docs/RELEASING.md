@@ -39,7 +39,7 @@ Each change that is published raises the version and is written down, so that an
    git push origin main v0.3.0
    ```
 
-   The *Release* workflow (`.github/workflows/release.yml`) builds and tests Nestalis on Linux and Windows, builds the web version (`apps/web/build-web.sh`) and drafts the GitHub release with the AppImage, the Windows zip, `Nestalis-web.zip`, `Nestalis-web.html` and the notes of that version. Check the draft and publish it: publishing puts the web version on GitHub Pages (`.github/workflows/pages.yml`; or upload `Nestalis-web.zip` to your own server, see its `LEEME.txt`).
+   The *Release* workflow (`.github/workflows/release.yml`) builds and tests Nestalis on Linux and Windows, builds the web version (`apps/web/build-web.sh` for the classic one, then `apps/webui/build.sh`, which puts it under `clasico/`) and drafts the GitHub release with the AppImage, the Windows zip, `Nestalis-web.zip`, `Nestalis-web.html` and the notes of that version. Check the draft and publish it: publishing puts the web version on GitHub Pages (`.github/workflows/pages.yml`; or upload `Nestalis-web.zip` to your own server, see its `LEEME.txt`).
 
    The repository variable `NESTALIS_DONATE_URL` (Settings › Secrets and variables › Actions › Variables) is the page of *Help › Support Nestalis*; the same platforms go in `.github/FUNDING.yml` for GitHub's Sponsor button.
 

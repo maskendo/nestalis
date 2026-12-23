@@ -14,7 +14,7 @@ Nestalis coloca tus piezas en las chapas con el menor desperdicio posible, plani
 
 - **Windows:** `Nestalis.exe`, un solo archivo, sin instalar nada.
 - **Linux:** `Nestalis-x86_64.AppImage`, un solo archivo (`chmod +x` y doble clic).
-- **En el navegador:** <https://maskendo.github.io/nestalis/>, el programa entero, sin instalar nada. Tus dibujos no salen de tu ordenador y, tras la primera visita, funciona sin internet.
+- **En el navegador:** <https://maskendo.github.io/nestalis/>, sin instalar nada, pensado para ordenador, tablet y móvil (el programa de escritorio entero también está, como versión clásica). Tus dibujos no salen de tu equipo y, tras la primera visita, funciona sin internet.
 
 Todo está en la [página de versiones](https://github.com/maskendo/nestalis/releases/latest).
 
@@ -36,7 +36,7 @@ Todo está en la [página de versiones](https://github.com/maskendo/nestalis/rel
 
 - [Manual de usuario](MANUAL.es.md) (también dentro del programa: **F1**) · [in English](MANUAL.md)
 - [Documentación completa](DOCUMENTACION.md): cada función, el motor, las opciones de compilación · [in English](DOCUMENTATION.md)
-- [Postprocesadores](POSTPROCESSORS.md) · [Lector de manuales con IA](AI.md) · [La versión web](../apps/web/README.md) · [Novedades](../CHANGELOG.md)
+- [Postprocesadores](POSTPROCESSORS.md) · [Lector de manuales con IA](AI.md) · [La versión web](../apps/webui/README.md) ([clásica](../apps/web/README.md)) · [Novedades](../CHANGELOG.md)
 
 ## Compilar
 
@@ -49,7 +49,7 @@ ctest --test-dir build
 
 Necesita un compilador de C++20 y, para la aplicación, Qt 6 o Qt 5.15. La [documentación completa](DOCUMENTACION.md) tiene los detalles de cada sistema.
 
-El proyecto tiene dos partes: **el motor** (`include/`, `src/`), una biblioteca C++20 sin dependencias de interfaz, y **la aplicación** (`apps/gui/`), un programa Qt que también funciona en el navegador (`apps/web/`).
+El proyecto tiene dos partes: **el motor** (`include/`, `src/`), una biblioteca C++20 sin dependencias de interfaz, y **la aplicación** (`apps/gui/`), un programa Qt que también funciona en el navegador (`apps/web/`), y **la interfaz web** (`apps/webui/`), pensada para navegadores y móviles sobre el motor compilado a WebAssembly (`apps/webengine/`).
 
 ## Participar
 

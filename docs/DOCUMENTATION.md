@@ -38,6 +38,8 @@ Ready-made programs: `Nestalis.exe` for Windows (one file, no installation) and 
 
 **In a web browser:** the whole program, nothing to install, and the drawings never leave the computer. `Nestalis-web.html` opens with a double click; `Nestalis-web.zip` is the site to put on any web server (it uses every core of the processor, works without the internet after the first visit and installs as an app in Chrome and Edge). How it is built and how it differs from the desktop: [apps/web/README.md](../apps/web/README.md).
 
+**The web interface** (from 0.8.0, the page that opens first on the site): made for the browser, the tablet and the phone, on top of the same engine compiled to WebAssembly. Parts (DXF, SVG, rectangles and discs), sheet, nesting (it never freezes the page; *Stop* keeps the best layout), cutting (time, cost, cutting order) and the machine program, in five steps. The whole program above stays on the site as the classic version (`clasico/`). See [apps/webui/README.md](../apps/webui/README.md).
+
 To build it yourself:
 
 ```bash
