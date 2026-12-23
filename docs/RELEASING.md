@@ -30,7 +30,7 @@ Each change that is published raises the version and is written down, so that an
    ```
 
    The section is what *Help › What's new* shows after an update (every section since the version the user had), and the text of the GitHub release. Write it for the people who use the program; put the names in the code after "Engine:".
-3. Update the README (English) and `docs/README.es.md` where the feature is described, and any page in `docs/` it touches.
+3. Update the documentation where the feature is described (`docs/DOCUMENTATION.md` and `docs/DOCUMENTACION.md`) and any page in `docs/` it touches. The README (`README.md`, `docs/README.es.md`) is a summary: change it only when the overview changes (a new area of work, a new platform).
 4. Run the checks of CONTRIBUTING.md (engine tests, `nestalis_gui_checks` in every language, sanitizers).
 5. Commit, then tag and push the tag:
 

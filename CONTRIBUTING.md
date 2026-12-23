@@ -12,7 +12,7 @@ cmake --build build -j
 ctest --test-dir build              # engine tests (including robustness with damaged files)
 ```
 
-The interface needs Qt 5.15 or Qt 6 (Widgets and Network). If CMake does not find Qt it builds the rest and says so; tell it where Qt is with `-DCMAKE_PREFIX_PATH=…`. The details for Linux and Windows are in the README («Download and build»).
+The interface needs Qt 5.15 or Qt 6 (Widgets and Network). If CMake does not find Qt it builds the rest and says so; tell it where Qt is with `-DCMAKE_PREFIX_PATH=…`. The details for Linux and Windows are in [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md#download-and-build) («Download and build»).
 
 ## Checking the application
 

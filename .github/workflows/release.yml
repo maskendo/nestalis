@@ -1,4 +1,5 @@
-# Publishes a version: push a tag such as v0.2.0 and this builds and tests Nestalis on Linux and
+# Publishes a version: push a tag such as v0.2.0 (or run it by hand from Actions › Release › Run
+# workflow, with the version: it makes the tag on that commit) and this builds and tests Nestalis on Linux and
 # Windows, builds the web version, and makes a GitHub release with the AppImage, the Windows zip,
 # the web site (Nestalis-web.zip), the single web page and the notes of that version from
 # CHANGELOG.md («## 0.2.0» section).
@@ -12,6 +13,10 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, as in CHANGELOG.md (0.7.0): the tag v0.7.0 is made on this commit'
+        required: true
 
 permissions:
   contents: write
@@ -111,14 +116,29 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - name: The tag
+        id: tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="v${VERSION#v}"
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "$tag"   # made with the workflow's token: it starts no other run
+          else
+            tag="$GITHUB_REF_NAME"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Notes of this version
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${{ steps.tag.outputs.tag }}"
+          version="${version#v}"
           awk -v v="$version" '/^## /{ if (found) exit; found = index($0, "## " v) == 1 } found' CHANGELOG.md > notes.md
           test -s notes.md || echo "Nestalis $version" > notes.md
       - uses: softprops/action-gh-release@v2
         with:
-          name: Nestalis ${{ github.ref_name }}
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: Nestalis ${{ steps.tag.outputs.tag }}
           body_path: notes.md
           draft: true
           files: |
