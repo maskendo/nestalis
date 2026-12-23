@@ -10,6 +10,13 @@ type Engine = {
   cut(request: unknown): unknown;
   cutPaths(request: unknown): unknown;
   sheetDxf(request: unknown): string;
+  sheetPlan(request: unknown): unknown;
+  layoutReset(request: unknown): unknown;
+  layoutState(): unknown;
+  layoutMove(index: number, x: number, y: number, rot: number, sheet: number): unknown;
+  layoutAdd(part: number, rot: number): unknown;
+  layoutRemove(index: number): unknown;
+  layoutFill(part: number, sheet: number, rotations: number[], limit: number): unknown;
 };
 
 declare const __NESTALIS_BUILD__: string;
@@ -66,6 +73,24 @@ scope.onmessage = async (e: MessageEvent) => {
         break;
       case 'dxf':
         result = E.sheetDxf(payload);
+        break;
+      case 'plan':
+        result = E.sheetPlan(payload);
+        break;
+      case 'layoutReset':
+        result = E.layoutReset(payload);
+        break;
+      case 'layoutMove':
+        result = E.layoutMove(payload.index, payload.x, payload.y, payload.rot, payload.sheet);
+        break;
+      case 'layoutAdd':
+        result = E.layoutAdd(payload.part, payload.rot);
+        break;
+      case 'layoutRemove':
+        result = E.layoutRemove(payload.index);
+        break;
+      case 'layoutFill':
+        result = E.layoutFill(payload.part, payload.sheet, payload.rotations, payload.limit);
         break;
       default:
         throw new Error('unknown request ' + type);

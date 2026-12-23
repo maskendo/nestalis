@@ -3,12 +3,15 @@ import './styles.css';
 import './words';
 import { render } from 'preact';
 import { lang } from './i18n';
+import { startHistory } from './history';
+import { startSim } from './sim';
 import { addFiles, init, running } from './state';
 import { App } from './ui/App';
 
 document.documentElement.lang = lang.value;
 render(<App />, document.getElementById('app')!);
-init();
+init().then(startHistory);
+startSim();
 
 // Works without the internet once opened, is installable, and gets the headers that let the
 // engine use every core where the server cannot send them (public/sw.js). The first time, once the

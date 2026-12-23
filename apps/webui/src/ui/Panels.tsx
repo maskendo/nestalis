@@ -22,8 +22,12 @@ import {
   postId,
   posts,
   programPreview,
+  duplicatePart,
+  mirrorPart,
+  quoteSettings,
   removePart,
   renamePart,
+  setPartOptions,
   running,
   selectedPart,
   setCopies,
@@ -37,6 +41,8 @@ import {
   type RotationMode,
   type UiPart,
 } from '../state';
+import { MATERIALS, quote } from '../quote';
+import { printQuote, printShopSheet } from '../print';
 import { IconCircle, IconDownload, IconMinus, IconPlay, IconPlus, IconRect, IconSearch, IconStop, IconTrash, IconUpload } from './icons';
 
 const FILL = ['#3a57c8', '#6a4cc6', '#26798d'];
@@ -145,7 +151,8 @@ function PartRow({ p }: { p: UiPart }) {
   const holes = p.part.holes.length;
   const [editing, setEditing] = useState(false);
   return (
-    <li class={'part' + (sel ? ' part-selected' : '') + (p.part.copies === 0 ? ' part-off' : '')} onClick={() => (selectedPart.value = sel ? null : p.key)}>
+    <li class={'part' + (sel ? ' part-selected' : '') + (p.part.copies === 0 ? ' part-off' : '')}>
+      <div class="part-row" onClick={() => (selectedPart.value = sel ? null : p.key)}>
       <Thumb p={p} />
       <div class="part-text">
         {editing ? (
@@ -172,13 +179,86 @@ function PartRow({ p }: { p: UiPart }) {
       </div>
       <div class="part-actions" onClick={(e) => e.stopPropagation()}>
         <Stepper value={p.part.copies} onChange={(v) => setCopies(p.key, v)} label={p.part.id} />
-        {sel && (
-          <button class="icon-btn danger" aria-label={t('Remove %1', p.part.id)} title={t('Remove')} onClick={() => removePart(p.key)}>
-            <IconTrash size={18} />
-          </button>
-        )}
       </div>
+      </div>
+      {sel && <PartDetails p={p} onRename={() => setEditing(true)} />}
     </li>
+  );
+}
+
+const TURNS: { id: string; label: () => string; angles?: number[] }[] = [
+  { id: 'auto', label: () => t('As the nesting') },
+  { id: 'none', label: () => t('No'), angles: [0] },
+  { id: '180', label: () => '180°', angles: [0, 180] },
+  { id: '90', label: () => '90°', angles: [0, 90, 180, 270] },
+];
+
+function turnOf(r?: number[]) {
+  if (!r) return 'auto';
+  const key = [...r].sort((a, b) => a - b).join(',');
+  return TURNS.find((x) => x.angles && x.angles.join(',') === key)?.id ?? 'auto';
+}
+
+function perimeter(r: Float64Array) {
+  let s = 0;
+  for (let i = 0; i + 1 < r.length; i += 2) {
+    const j = (i + 2) % r.length;
+    s += Math.hypot(r[j] - r[i], r[j + 1] - r[i + 1]);
+  }
+  return s;
+}
+
+/** The chosen part's details and options, under its row. */
+function PartDetails({ p, onRename }: { p: UiPart; onRename: () => void }) {
+  const kg = p.area * sheet.value.thickness * quoteSettings.value.density * 1e-6;
+  const cut = perimeter(p.part.outer) + p.part.holes.reduce((s, h) => s + perimeter(h), 0);
+  const turn = turnOf(p.part.rotations);
+  return (
+    <div class="part-details" onClick={(e) => e.stopPropagation()}>
+      <div class="part-facts small">
+        <span>
+          <b>{t('Area')}</b> {t('%1 cm²', num(p.area / 100, 1))}
+        </span>
+        <span>
+          <b>{t('Weight')}</b> {t('%1 kg', num(kg, kg < 1 ? 3 : 2))}
+        </span>
+        <span>
+          <b>{t('Cut')}</b> {t('%1 mm', num(cut))}
+        </span>
+      </div>
+      <div class="group">
+        <span class="field-label">{t('Turn this part')}</span>
+        <div class="chips" role="radiogroup" aria-label={t('Turn this part')}>
+          {TURNS.map((x) => (
+            <button role="radio" aria-checked={turn === x.id} class="chip" onClick={() => setPartOptions(p.key, { rotations: x.angles })}>
+              {x.label()}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label class="check small">
+        <input type="checkbox" checked={!!p.part.urgent} onChange={(e) => setPartOptions(p.key, { urgent: (e.target as HTMLInputElement).checked })} />
+        {t('Urgent: on the first sheets')}
+      </label>
+      <label class="check small">
+        <input type="checkbox" checked={!!p.part.filler} onChange={(e) => setPartOptions(p.key, { filler: (e.target as HTMLInputElement).checked })} />
+        {t('Filler: only in the room left over')}
+      </label>
+      <div class="row wrap">
+        <button class="btn small-btn" onClick={onRename}>
+          {t('Rename')}
+        </button>
+        <button class="btn small-btn" onClick={() => mirrorPart(p.key)}>
+          {t('Mirror')}
+        </button>
+        <button class="btn small-btn" onClick={() => duplicatePart(p.key)}>
+          {t('Duplicate')}
+        </button>
+        <button class="btn small-btn danger-btn" onClick={() => removePart(p.key)}>
+          <IconTrash size={16} /> {t('Remove')}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -277,7 +357,6 @@ export function PartsPanel() {
 
 // ------------------------------------------------------------------------------------- sheet
 
-const MATERIALS = ['S235', 'S355', 'DC01', 'AISI 304', 'AISI 316', 'AlMg3', 'Al 1050', 'Cu', 'CuZn'];
 const SIZES: [number, number][] = [
   [3000, 1500],
   [2500, 1250],
@@ -301,11 +380,21 @@ export function SheetPanel() {
         <label class="field grow">
           <span class="field-label">{t('Material')}</span>
           <span class="field-box">
-            <input list="materials" value={s.material} onInput={(e) => set({ material: (e.target as HTMLInputElement).value })} />
+            <input
+              list="materials"
+              value={s.material}
+              onInput={(e) => {
+                const material = (e.target as HTMLInputElement).value;
+                set({ material });
+                // A known material brings its density and a usual price for the quote.
+                const known = MATERIALS.find((m) => m.id === material);
+                if (known) quoteSettings.value = { ...quoteSettings.value, density: known.density, pricePerKg: known.price };
+              }}
+            />
           </span>
           <datalist id="materials">
             {MATERIALS.map((m) => (
-              <option value={m}>{materialName(m)}</option>
+              <option value={m.id}>{materialName(m.id)}</option>
             ))}
           </datalist>
         </label>
@@ -508,6 +597,43 @@ export function CutPanel() {
           <input type="checkbox" checked={showCutOrder.value} onChange={(e) => (showCutOrder.value = (e.target as HTMLInputElement).checked)} />
           {t('Show the cutting order on the sheet')}
         </label>
+        <details class="more">
+          <summary>{t('More cutting settings')}</summary>
+          <label class="field">
+            <span class="field-label">{t('Cutting order')}</span>
+            <span class="field-box">
+              <select value={p.order} onChange={(e) => set({ order: Number((e.target as HTMLSelectElement).value) })}>
+                <option value={0}>{t('Nearest next (least travel)')}</option>
+                <option value={1}>{t('In columns, left to right')}</option>
+                <option value={2}>{t('Spread the heat')}</option>
+              </select>
+            </span>
+          </label>
+          <div class="row">
+            <NumberField label={t('Micro-joints per part')} value={p.tabs} min={0} max={12} onChange={(v) => set({ tabs: Math.round(v) })} />
+            <NumberField label={t('Micro-joint length')} unit="mm" value={p.tabWidth} min={0} onChange={(v) => set({ tabWidth: v })} />
+          </div>
+          <div class="row">
+            <NumberField label={t('Lead-out')} unit="mm" value={p.leadOut} min={0} onChange={(v) => set({ leadOut: v })} />
+            <NumberField label={t('Overcut')} unit="mm" value={p.overcut} min={0} onChange={(v) => set({ overcut: v })} />
+          </div>
+          <div class="row">
+            <NumberField label={t('Mark holes under')} unit="mm" value={p.markHolesBelow} min={0} onChange={(v) => set({ markHolesBelow: v })} />
+            <NumberField label={t('Sheet change')} unit="s" value={p.sheetChange} min={0} onChange={(v) => set({ sheetChange: v })} />
+          </div>
+          <label class="check">
+            <input type="checkbox" checked={p.leadArc} onChange={(e) => set({ leadArc: (e.target as HTMLInputElement).checked })} />
+            {t('Lead-in as an arc')}
+          </label>
+          <label class="check">
+            <input type="checkbox" checked={p.entryOnEdges} onChange={(e) => set({ entryOnEdges: (e.target as HTMLInputElement).checked })} />
+            {t('Enter on straight edges, never on corners')}
+          </label>
+          <label class="check">
+            <input type="checkbox" checked={p.commonLine} onChange={(e) => set({ commonLine: (e.target as HTMLInputElement).checked })} />
+            {t('Common-line cutting (parts one kerf apart)')}
+          </label>
+        </details>
       </Section>
       {s && (
         <Section title={t('Sheet %1', currentSheet.value + 1)}>
@@ -574,6 +700,20 @@ export function MachinePanel() {
           </div>
         </Section>
       )}
+      {n && <QuotePanel />}
+      {n && (
+        <Section title={t('Documents')}>
+          <div class="row wrap">
+            <button class="btn grow" onClick={printShopSheet}>
+              {t('Shop sheet')}
+            </button>
+            <button class="btn grow" onClick={printQuote}>
+              {t('Quote')}
+            </button>
+          </div>
+          <div class="muted small">{t('They open in the print window: print them or save them as PDF.')}</div>
+        </Section>
+      )}
       {preview.value && (
         <Section title={t('Program')}>
           <pre class="code" aria-label={t('The first lines of the program')}>
@@ -599,4 +739,66 @@ export function StepPanels({ phone = false }: { phone?: boolean }) {
     case 'machine':
       return phone ? <MachinePanel /> : <><MachinePanel /><ResultPanel /></>;
   }
+}
+
+// ------------------------------------------------------------------------------------- quote
+
+export function QuotePanel() {
+  const q = quote.value;
+  const qs = quoteSettings.value;
+  const set = (patch: Partial<typeof qs>) => (quoteSettings.value = { ...qs, ...patch });
+  if (!q) return null;
+  return (
+    <Section title={t('Quote')} aside={<b class="quote-total">{money(q.total)}</b>}>
+      <div class="row">
+        <NumberField label={t('Material price')} unit="€/kg" value={qs.pricePerKg} min={0} onChange={(v) => set({ pricePerKg: v })} />
+        <NumberField label={t('Density')} unit="g/cm³" value={qs.density} min={0.1} onChange={(v) => set({ density: v })} />
+      </div>
+      <div class="row">
+        <NumberField label={t('Margin')} unit="%" value={qs.marginPct} min={0} onChange={(v) => set({ marginPct: v })} />
+        <label class="field grow">
+          <span class="field-label">{t('Customer')}</span>
+          <span class="field-box">
+            <input value={qs.customer} onInput={(e) => set({ customer: (e.target as HTMLInputElement).value })} />
+          </span>
+        </label>
+      </div>
+      <label class="check small">
+        <input type="checkbox" checked={!qs.wholeSheets} onChange={(e) => set({ wholeSheets: !(e.target as HTMLInputElement).checked })} />
+        {t('Charge only the length used of the last sheet')}
+      </label>
+      <table class="qtable">
+        <thead>
+          <tr>
+            <th>{t('Part')}</th>
+            <th>{t('Copies')}</th>
+            <th>{t('Price each')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {q.lines.map((l) => (
+            <tr>
+              <td title={l.name}>{l.name}</td>
+              <td class="n">{num(l.quantity)}</td>
+              <td class="n">{money(l.unitPrice)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div class="qsum small">
+        <div class="between">
+          <span>{t('Material: %1 kg', num(q.materialKg, 1))}</span>
+          <span>{money(q.materialCost)}</span>
+        </div>
+        <div class="between">
+          <span>{t('Machine: %1', duration(q.machineSeconds))}</span>
+          <span>{money(q.machineCost)}</span>
+        </div>
+        <div class="between">
+          <span>{t('Margin')}</span>
+          <span>{money(q.margin)}</span>
+        </div>
+      </div>
+    </Section>
+  );
 }

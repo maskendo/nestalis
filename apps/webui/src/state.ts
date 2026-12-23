@@ -50,7 +50,26 @@ export const projectName = signal('');
 export const parts = signal<UiPart[]>([]);
 export const sheet = signal<SheetSettings>({ material: 'S235', thickness: 3, width: 3000, height: 1500, spacing: 5, margin: 10 });
 export const nestSettings = signal<NestSettings>({ rotation: '90', seconds: 10 });
-export const cutParams = signal<CutParams>({ feed: 3000, rapid: 20000, pierceSeconds: 0.5, leadIn: 2, kerf: 0, costPerHour: 60 });
+export const DEFAULT_CUT: CutParams = {
+  feed: 3000,
+  rapid: 20000,
+  pierceSeconds: 0.5,
+  leadIn: 2,
+  kerf: 0,
+  costPerHour: 60,
+  tabs: 0,
+  tabWidth: 0.6,
+  tabMinSize: 40,
+  commonLine: false,
+  order: 0,
+  leadArc: false,
+  leadOut: 0,
+  overcut: 0,
+  entryOnEdges: false,
+  markHolesBelow: 0,
+  sheetChange: 0,
+};
+export const cutParams = signal<CutParams>({ ...DEFAULT_CUT });
 export const postId = signal('iso');
 export const step = signal<Step>('parts');
 export const currentSheet = signal(0);
@@ -61,8 +80,26 @@ export const showCutOrder = signal(true);
 export const cutPaths = signal<{ sheet: number; paths: Float64Array[] } | null>(null);
 export const notice = signal<Notice | null>(null);
 export const savedAt = signal<number | null>(null);
+/** The program's comments in the page's language (set by words.ts). */
+export const commentWords: { current: () => Record<string, string> } = { current: () => ({}) };
 export const engineInfo = signal<EngineInfo | null>(null);
 export const posts = signal<PostInfo[]>([]);
+
+export interface QuoteSettings {
+  /** €/kg of the material, and its density (g/cm³). */
+  pricePerKg: number;
+  density: number;
+  /** Charge whole sheets, or only the length used of the last one. */
+  wholeSheets: boolean;
+  marginPct: number;
+  customer: string;
+}
+export const quoteSettings = signal<QuoteSettings>({ pricePerKg: 1.2, density: 7.85, wholeSheets: true, marginPct: 20, customer: '' });
+
+/** Per item of the layout: 1 where it overlaps another or sticks out (after editing by hand). */
+export const conflicts = signal<Uint8Array | null>(null);
+/** The item of the layout chosen on the sheet (to move, turn or remove it). */
+export const selectedItem = signal<number | null>(null);
 
 export interface Running {
   started: number;
@@ -98,7 +135,7 @@ function newKey() {
   return Date.now().toString(36) + '-' + (keyCounter++).toString(36);
 }
 
-function uiPart(p: EnginePart, color: number, key = newKey()): UiPart {
+export function uiPart(p: EnginePart, color: number, key = newKey()): UiPart {
   const part = toOrigin(p);
   const b = ringBox(part.outer);
   return { key, part, area: partArea(part), w: b.maxX - b.minX, h: b.maxY - b.minY, color: color % 3 };
@@ -170,6 +207,42 @@ export function renamePart(key: string, id: string) {
   parts.value = parts.value.map((p) => (p.key === key ? { ...p, part: { ...p.part, id } } : p));
 }
 
+/** Per-part options: its own turns (undefined: those of the nesting), filler, urgent. */
+export function setPartOptions(key: string, options: Partial<Pick<EnginePart, 'rotations' | 'filler' | 'urgent'>>) {
+  parts.value = parts.value.map((p) => {
+    if (p.key !== key) return p;
+    const part = { ...p.part, ...options };
+    if ('rotations' in options && options.rotations === undefined) delete part.rotations;
+    return { ...p, part };
+  });
+}
+
+/** The part mirrored (turned over): left becomes right. */
+export function mirrorPart(key: string) {
+  const flip = (r: Float64Array) => {
+    const n = r.length / 2;
+    const o = new Float64Array(r.length);
+    for (let i = 0; i < n; i++) {
+      // Reversed, so the outline keeps its turning sense.
+      o[i * 2] = -r[(n - 1 - i) * 2];
+      o[i * 2 + 1] = r[(n - 1 - i) * 2 + 1];
+    }
+    return o;
+  };
+  parts.value = parts.value.map((p) =>
+    p.key === key ? uiPart({ ...p.part, outer: flip(p.part.outer), holes: p.part.holes.map(flip), marks: (p.part.marks ?? []).map(flip) }, p.color, p.key) : p,
+  );
+}
+
+export function duplicatePart(key: string) {
+  const i = parts.value.findIndex((p) => p.key === key);
+  if (i < 0) return;
+  const p = parts.value[i];
+  const copy = uiPart({ ...p.part, id: t('%1 (copy)', p.part.id) }, p.color + 1);
+  parts.value = [...parts.value.slice(0, i + 1), copy, ...parts.value.slice(i + 1)];
+  selectedPart.value = copy.key;
+}
+
 export function removePart(key: string) {
   parts.value = parts.value.filter((p) => p.key !== key);
   if (selectedPart.value === key) selectedPart.value = null;
@@ -222,6 +295,8 @@ export async function startNesting() {
   if (step.value === 'parts' || step.value === 'sheet') step.value = 'nest';
   running.value = { started: performance.now(), done: 0, total: totalCopies.value, improvements: 0, best: null };
   cutPaths.value = null;
+  conflicts.value = null;
+  selectedItem.value = null;
   let solution: Solution | null = null;
   try {
     solution = await engine.nest(request, (ev) => {
@@ -252,7 +327,7 @@ export function stopNesting() {
 
 // ------------------------------------------------------------------------------------- cutting
 
-function cutRequest(extra: Partial<Parameters<typeof engine.cut>[0]> = {}) {
+export function cutRequest(extra: Partial<Parameters<typeof engine.cut>[0]> = {}) {
   const n = nested.value!;
   return {
     parts: n.parts,
@@ -263,6 +338,7 @@ function cutRequest(extra: Partial<Parameters<typeof engine.cut>[0]> = {}) {
     params: cutParams.value,
     material: sheet.value.material,
     thickness: sheet.value.thickness,
+    comments: commentWords.current(),
     title: projectName.value || 'Nestalis',
     date: new Date().toISOString().slice(0, 10),
     ...extra,
@@ -276,7 +352,6 @@ export function updateCut() {
     if (!nested.value || running.value) return;
     try {
       cutResult.value = await engine.cut(cutRequest());
-      if (step.value === 'cut' && showCutOrder.value) await updateCutPaths();
     } catch {
       /* the engine was restarted */
     }
@@ -290,7 +365,7 @@ export async function updateCutPaths() {
   cutPaths.value = { sheet: index, paths };
 }
 
-function save(name: string, data: BlobPart, type: string) {
+export function save(name: string, data: BlobPart, type: string) {
   const blob = new Blob([data], { type });
   const picker = (window as any).showSaveFilePicker;
   if (picker && window.isSecureContext && self === top) {
@@ -320,7 +395,7 @@ function download(name: string, blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
-function baseName() {
+export function baseName() {
   return (projectName.value || 'nestalis').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'nestalis';
 }
 
@@ -391,9 +466,12 @@ const json2part = (p: any): EnginePart => ({
   outer: new Float64Array(p.outer),
   holes: (p.holes ?? []).map((h: number[]) => new Float64Array(h)),
   marks: (p.marks ?? []).map((h: number[]) => new Float64Array(h)),
+  ...(Array.isArray(p.rotations) ? { rotations: p.rotations.map(Number) } : {}),
+  ...(p.filler ? { filler: true } : {}),
+  ...(p.urgent ? { urgent: true } : {}),
 });
 
-function snapshot() {
+export function snapshot() {
   const n = nested.value;
   return {
     format: 'nestalis-web',
@@ -404,11 +482,12 @@ function snapshot() {
     nest: nestSettings.value,
     cut: cutParams.value,
     post: postId.value,
+    quote: quoteSettings.value,
     nested: n && { keys: n.keys, sheet: n.sheet, parts: n.parts.map(part2json), solution: n.solution },
   };
 }
 
-function restore(d: any) {
+export function restore(d: any) {
   if (!d || d.format !== 'nestalis-web') throw new Error('format');
   batch(() => {
     projectName.value = String(d.name ?? '');
@@ -417,10 +496,13 @@ function restore(d: any) {
     if (d.nest) nestSettings.value = { ...nestSettings.value, ...d.nest };
     if (d.cut) cutParams.value = { ...cutParams.value, ...d.cut };
     if (d.post) postId.value = d.post;
+    if (d.quote) quoteSettings.value = { ...quoteSettings.value, ...d.quote };
     nested.value = d.nested ? { keys: d.nested.keys, sheet: d.nested.sheet, parts: d.nested.parts.map(json2part), solution: d.nested.solution } : null;
     currentSheet.value = 0;
     cutResult.value = null;
     cutPaths.value = null;
+    conflicts.value = null;
+    selectedItem.value = null;
   });
   if (nested.value) updateCut();
 }
@@ -443,7 +525,7 @@ export async function init() {
   let first = true;
   effect(() => {
     // Everything that is kept: read here so a change saves it.
-    void [projectName.value, parts.value, sheet.value, nestSettings.value, cutParams.value, postId.value, nested.value];
+    void [projectName.value, parts.value, sheet.value, nestSettings.value, cutParams.value, postId.value, nested.value, quoteSettings.value];
     if (first) {
       first = false;
       return;
@@ -459,10 +541,6 @@ export async function init() {
   effect(() => {
     void [cutParams.value];
     if (nested.value && !running.value) updateCut();
-  });
-  effect(() => {
-    void [currentSheet.value, showCutOrder.value];
-    if (nested.value && !running.value && step.value === 'cut' && showCutOrder.value) updateCutPaths().catch(() => {});
   });
 }
 

@@ -1,11 +1,16 @@
-// The sheet and its parts on a canvas: drag to move, wheel or pinch to zoom, double click to fit.
+// The sheet and its parts on a canvas: drag the sheet to move it, wheel or pinch to zoom, double
+// click to fit. A part is chosen with a click (or a tap) and dragged to another place; it goes to
+// the free place nearest to where it is dropped. On a touch screen a part is dragged once chosen.
 // On a tall screen a wide sheet is shown turned a quarter, so it fills the screen.
 import { effect } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { EnginePart, Placement } from '../engine/types';
+import { STEP_CUT, STEP_MARK, STEP_PIERCE, STEP_RAPID } from '../engine/types';
 import { partPath, placedBox } from '../geometry';
 import { num, t } from '../i18n';
-import { currentSheet, cutPaths, nested, parts, running, selectedPart, sheet, showCutOrder, step } from '../state';
+import { busy, moveItem, nudge, removeItem, turnItem } from '../manual';
+import { simPlan, simPlaying, simTime } from '../sim';
+import { conflicts, currentSheet, nested, parts, running, selectedItem, selectedPart, sheet, showCutOrder, step } from '../state';
 import { IconFit, IconMinus, IconPlus } from './icons';
 
 const FILL = ['#3a57c8', '#6a4cc6', '#26798d'];
@@ -31,6 +36,8 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
     let w = 0,
       h = 0,
       dpr = 1;
+    // The part being dragged: its item, and how far it has gone (mm).
+    let drag: { index: number; dx: number; dy: number } | null = null;
     const paths = new Map<EnginePart, Path2D>();
     const pathOf = (p: EnginePart) => {
       let path = paths.get(p);
@@ -73,11 +80,18 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
         y = sy - f;
       return [(d * x - c * y) / det, (-b * x + a * y) / det];
     };
+    /** A distance on the screen as a distance on the sheet. */
+    const toWorldDelta = (dx: number, dy: number): [number, number] => {
+      const [a, b, c, d] = m;
+      const det = a * d - b * c;
+      return [(d * dx - c * dy) / det, (-b * dx + a * dy) / det];
+    };
 
     const draw = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(paint);
     };
+    const world = () => ctx.setTransform(m[0] * dpr, m[1] * dpr, m[2] * dpr, m[3] * dpr, m[4] * dpr, m[5] * dpr);
 
     const paint = () => {
       const s = size();
@@ -86,7 +100,7 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       const scale = Math.hypot(m[0], m[1]);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, el.width, el.height);
-      ctx.setTransform(m[0] * dpr, m[1] * dpr, m[2] * dpr, m[3] * dpr, m[4] * dpr, m[5] * dpr);
+      world();
       const px = 1 / scale; // one screen pixel, in mm
       ctx.fillStyle = '#1b2230';
       ctx.strokeStyle = '#3b465b';
@@ -105,9 +119,13 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
         ctx.setLineDash([]);
       }
       if (!n) return;
+      const plan = step.value === 'cut' && showCutOrder.value && !running.value ? simPlan.value : null;
+      const simulating = !!plan && plan.index === index && (simTime.value > 0 || simPlaying.value);
       const colorOf = new Map<string, number>();
       for (const p of parts.value) colorOf.set(p.key, p.color);
-      const sel = selectedPart.value;
+      const selPart = selectedPart.value;
+      const selItem = selectedItem.value;
+      const bad = conflicts.value;
       let usedX = 0;
       const items = n.solution.items;
       for (let i = 0; i < items.length; i++) {
@@ -116,23 +134,25 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
         const p = n.parts[it.part];
         const key = n.keys[it.part];
         const color = colorOf.get(key) ?? it.part % 3;
-        const a = (it.rot * Math.PI) / 180;
+        const dragged = drag && drag.index === i;
         ctx.save();
-        ctx.translate(it.x, it.y);
-        ctx.rotate(a);
+        ctx.translate(it.x + (dragged ? drag!.dx : 0), it.y + (dragged ? drag!.dy : 0));
+        ctx.rotate((it.rot * Math.PI) / 180);
         const path = pathOf(p);
-        const on = key === sel || i === hover;
-        ctx.fillStyle = on ? lighten(FILL[color]) : FILL[color];
+        const chosen = !simulating && i === selItem;
+        const on = !simulating && (chosen || key === selPart || i === hover);
+        if (dragged) ctx.globalAlpha = 0.75;
+        ctx.fillStyle = simulating ? '#2a3550' : on ? lighten(FILL[color]) : FILL[color];
         ctx.fill(path, 'evenodd');
-        ctx.strokeStyle = on ? '#ffffff' : EDGE[color];
-        ctx.lineWidth = (on ? 2 : 1.2) * px;
+        ctx.strokeStyle = bad && bad[i] ? '#ff5d6c' : chosen ? '#ffffff' : on ? '#e7ecf4' : simulating ? '#3d4a66' : EDGE[color];
+        ctx.lineWidth = (chosen || (bad && bad[i]) ? 2.5 : on ? 2 : 1.2) * px;
         ctx.stroke(path);
         ctx.restore();
-        usedX = Math.max(usedX, placedBox(p, it).maxX);
+        if (!dragged) usedX = Math.max(usedX, placedBox(p, it).maxX);
       }
       // What is left of the sheet past the parts, if it is worth keeping.
       const remnant = s.width - usedX - n.sheet.spacing;
-      if (usedX > 0 && remnant > Math.min(100, s.width * 0.05)) {
+      if (!plan && usedX > 0 && remnant > Math.min(100, s.width * 0.05)) {
         const x = usedX + n.sheet.spacing / 2;
         ctx.setLineDash([10 * px, 6 * px]);
         ctx.strokeStyle = '#e0a64a';
@@ -154,17 +174,24 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(t('Reusable remnant · %1 × %2', num(Math.floor(s.width - x)), num(s.height)), sx, sy);
-          ctx.setTransform(m[0] * dpr, m[1] * dpr, m[2] * dpr, m[3] * dpr, m[4] * dpr, m[5] * dpr);
+          world();
         }
       }
-      // The cutting order: each contour in turn, and the travel between them.
-      const cp = cutPaths.value;
-      if (step.value === 'cut' && showCutOrder.value && cp && cp.sheet === index && !running.value) {
+      if (plan && plan.index === index) paintPlan(plan, simulating, px, s.height);
+    };
+
+    // The cutting: every contour and the travel between them; while simulating, what is done so
+    // far, and the head.
+    const paintPlan = (plan: NonNullable<typeof simPlan.value>, simulating: boolean, px: number, height: number) => {
+      const st = plan.steps;
+      const now = simTime.value;
+      if (!simulating) {
         let lastX = 0,
-          lastY = s.height;
+          lastY = height;
         ctx.lineWidth = 1.2 * px;
-        cp.paths.forEach((path) => {
-          if (path.length < 4) return;
+        for (const c of plan.contours) {
+          const path = c.path;
+          if (path.length < 4) continue;
           ctx.setLineDash([5 * px, 4 * px]);
           ctx.strokeStyle = 'rgba(224,166,74,.75)';
           ctx.beginPath();
@@ -183,8 +210,59 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
           ctx.fill();
           lastX = path[path.length - 2];
           lastY = path[path.length - 1];
-        });
+        }
+        return;
       }
+      // Done so far: cuts bright, marks yellow, travel faint.
+      const cut = new Path2D(),
+        mark = new Path2D(),
+        travel = new Path2D();
+      let headX = 0,
+        headY = height,
+        kind = STEP_RAPID;
+      for (let i = 0; i + 7 < st.length; i += 8) {
+        const t0 = st[i + 5],
+          t1 = st[i + 6];
+        if (t0 > now) break;
+        const k = st[i];
+        const f = t1 > t0 ? Math.min(1, (now - t0) / (t1 - t0)) : 1;
+        const x0 = st[i + 1],
+          y0 = st[i + 2];
+        const x1 = x0 + (st[i + 3] - x0) * f,
+          y1 = y0 + (st[i + 4] - y0) * f;
+        const target = k === STEP_CUT ? cut : k === STEP_MARK ? mark : k === STEP_RAPID ? travel : null;
+        if (target) {
+          target.moveTo(x0, y0);
+          target.lineTo(x1, y1);
+        }
+        headX = x1;
+        headY = y1;
+        kind = k;
+      }
+      ctx.lineCap = 'round';
+      ctx.setLineDash([4 * px, 4 * px]);
+      ctx.strokeStyle = 'rgba(154,165,184,.45)';
+      ctx.lineWidth = px;
+      ctx.stroke(travel);
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#ffb55c';
+      ctx.lineWidth = 2.2 * px;
+      ctx.stroke(cut);
+      ctx.strokeStyle = '#f5e26b';
+      ctx.lineWidth = 1.6 * px;
+      ctx.stroke(mark);
+      // The head: a ring, glowing while it cuts or pierces.
+      const hot = kind === STEP_CUT || kind === STEP_PIERCE || kind === STEP_MARK;
+      ctx.fillStyle = hot ? 'rgba(255,140,60,.35)' : 'rgba(138,162,255,.25)';
+      ctx.beginPath();
+      ctx.arc(headX, headY, 10 * px, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = hot ? '#ffd2a8' : '#c3d0ff';
+      ctx.lineWidth = 2 * px;
+      ctx.beginPath();
+      ctx.arc(headX, headY, 6 * px, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
     };
 
     const resize = () => {
@@ -206,7 +284,20 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
     let lastSize = '';
     const stop = effect(() => {
       const s = size();
-      void [nested.value, currentSheet.value, parts.value, selectedPart.value, cutPaths.value, step.value, showCutOrder.value, running.value];
+      void [
+        nested.value,
+        currentSheet.value,
+        parts.value,
+        selectedPart.value,
+        selectedItem.value,
+        conflicts.value,
+        step.value,
+        showCutOrder.value,
+        running.value,
+        simPlan.value,
+        simTime.value,
+        simPlaying.value,
+      ];
       const key = s.width + 'x' + s.height;
       if (key !== lastSize) {
         lastSize = key;
@@ -234,10 +325,16 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       }
       return -1;
     };
+    const editable = () => !!nested.value && !running.value && !busy.value && step.value !== 'cut';
+    const choose = (i: number) => {
+      const n = nested.value;
+      selectedItem.value = i >= 0 ? i : null;
+      selectedPart.value = i >= 0 && n ? n.keys[n.solution.items[i].part] : null;
+    };
 
-    // Pointers: one drags the view, two pinch it.
+    // Pointers: one drags the view (or a part), two pinch it.
     const pointers = new Map<number, { x: number; y: number }>();
-    let downAt: { x: number; y: number; t: number } | null = null;
+    let downAt: { x: number; y: number; t: number; item: number } | null = null;
     let travelled = 0;
     const local = (e: PointerEvent | WheelEvent | MouseEvent) => {
       const r = el.getBoundingClientRect();
@@ -245,11 +342,18 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
     };
     const onDown = (e: PointerEvent) => {
       el.setPointerCapture(e.pointerId);
+      el.focus({ preventScroll: true });
       const p = local(e);
       pointers.set(e.pointerId, p);
       if (pointers.size === 1) {
-        downAt = { ...p, t: performance.now() };
+        const i = editable() ? hit(p.x, p.y) : -1;
+        // With a mouse any part is dragged; with a finger, the one chosen (else the sheet moves).
+        const grab = i >= 0 && (e.pointerType === 'mouse' || i === selectedItem.value) ? i : -1;
+        downAt = { ...p, t: performance.now(), item: grab };
         travelled = 0;
+      } else {
+        drag = null; // a second finger: pinch, not drag
+        if (downAt) downAt.item = -1;
       }
     };
     const onMove = (e: PointerEvent) => {
@@ -260,7 +364,7 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
           const i = hit(p.x, p.y);
           if (i !== hover) {
             hover = i;
-            el.style.cursor = i >= 0 ? 'pointer' : 'grab';
+            el.style.cursor = i >= 0 ? (editable() ? 'move' : 'pointer') : 'grab';
             const n = nested.value;
             el.title = i >= 0 && n ? n.parts[n.solution.items[i].part].id : '';
             draw();
@@ -269,11 +373,21 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
         return;
       }
       if (pointers.size === 1) {
-        m[4] += p.x - prev.x;
-        m[5] += p.y - prev.y;
-        travelled += Math.abs(p.x - prev.x) + Math.abs(p.y - prev.y);
-        moved = true;
+        const ddx = p.x - prev.x,
+          ddy = p.y - prev.y;
+        travelled += Math.abs(ddx) + Math.abs(ddy);
         pointers.set(e.pointerId, p);
+        if (downAt && downAt.item >= 0) {
+          if (travelled > 4) {
+            const [dx, dy] = toWorldDelta(p.x - downAt.x, p.y - downAt.y);
+            drag = { index: downAt.item, dx, dy };
+            draw();
+          }
+          return;
+        }
+        m[4] += ddx;
+        m[5] += ddy;
+        moved = true;
         draw();
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.entries()];
@@ -295,10 +409,17 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       const p = local(e);
       const single = pointers.size === 1;
       pointers.delete(e.pointerId);
-      if (single && downAt && travelled < 6 && performance.now() - downAt.t < 500) {
-        const i = hit(p.x, p.y);
-        const n = nested.value;
-        selectedPart.value = i >= 0 && n ? n.keys[n.solution.items[i].part] : null;
+      if (drag) {
+        const d = drag;
+        drag = null;
+        const it = nested.value?.solution.items[d.index];
+        if (it && e.type === 'pointerup') {
+          choose(d.index);
+          moveItem(d.index, it.x + d.dx, it.y + d.dy).then(() => draw());
+        }
+        draw();
+      } else if (single && downAt && travelled < 6 && performance.now() - downAt.t < 600) {
+        choose(hit(p.x, p.y));
       }
       if (!pointers.size) downAt = null;
     };
@@ -309,7 +430,28 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       zoomAt(k, p.x, p.y);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === '+' || e.key === '=') zoomAt(1.25, w / 2, h / 2);
+      const sel = selectedItem.value;
+      if (sel !== null && editable()) {
+        const stepMm = e.shiftKey ? 10 : 1;
+        // Arrows move the part on the sheet as it looks on the screen.
+        const arrow = (sx: number, sy: number) => {
+          const [dx, dy] = toWorldDelta(sx, sy);
+          const len = Math.hypot(dx, dy) || 1;
+          nudge(sel, (dx / len) * stepMm, (dy / len) * stepMm);
+          e.preventDefault();
+        };
+        if (e.key === 'ArrowLeft') return arrow(-1, 0);
+        if (e.key === 'ArrowRight') return arrow(1, 0);
+        if (e.key === 'ArrowUp') return arrow(0, -1);
+        if (e.key === 'ArrowDown') return arrow(0, 1);
+        if (e.key === 'r' || e.key === 'R') return turnItem(sel, e.shiftKey ? -90 : 90);
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          return removeItem(sel);
+        }
+      }
+      if (e.key === 'Escape') choose(-1);
+      else if (e.key === '+' || e.key === '=') zoomAt(1.25, w / 2, h / 2);
       else if (e.key === '-') zoomAt(0.8, w / 2, h / 2);
       else if (e.key === '0') fit();
     };

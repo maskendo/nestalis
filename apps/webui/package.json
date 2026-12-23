@@ -1,7 +1,7 @@
 {
   "name": "nestalis-webui",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.9.0",
   "type": "module",
   "description": "Nestalis on the web: the engine in a worker and a web-native, mobile-first interface",
   "license": "MIT",

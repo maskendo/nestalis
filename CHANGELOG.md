@@ -2,6 +2,21 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.9.0
+
+The web version gets the workshop's tools: parts placed by hand, the cut simulated, the quote and the documents.
+
+### New
+
+- **Parts by hand on the sheet** (web): drag a part to another place and it goes to the nearest free spot; click it (tap it on a phone) to turn it, add a copy, fill the room left with it, take it to another sheet or remove it. Arrows move it 1 mm (10 with Shift), R turns it, Delete removes it. Parts that overlap or stick out show in red. Engine: the desktop's `ManualLayout`, in the worker.
+- **Simulation of the cutting** (web, *Cutting* step): the head goes over the sheet in the machine's order, at ×1 to ×100, with a timeline to go back and forth.
+- **Quote** (web, *Machine* step): material by weight (price per kg and density, whole sheets or only the length used), machine time by the hour and the margin, part by part, with the customer's name.
+- **Documents to print or save as PDF** (web): the shop sheet (each sheet drawn with its parts numbered, its time, pierces and length) and the quote.
+- **Each part's options** (web): its own turns, urgent (on the first sheets), filler (only in the room left over), mirror, duplicate, rename; and its area, weight and cut length.
+- **More cutting settings** (web): cutting order, micro-joints, lead-in as an arc, lead-out, overcut, entering on straight edges, marking small holes, common-line cutting and sheet change time.
+- **Undo and redo** (web): Ctrl+Z and Ctrl+Y, or the buttons at the top.
+- The programs written by the web version have their comments in its language, as the desktop's.
+
 ## 0.8.0
 
 A new web version, made for the browser and for the phone.

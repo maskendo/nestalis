@@ -19,8 +19,15 @@ by the browser (IndexedDB) and can be saved as a file.
   on a phone held upright a wide sheet is shown turned, to fill the screen.
 - **Cutting**: speeds, pierce time, lead-in, kerf and machine cost; time, length and cost per
   sheet, and the cutting order drawn on the sheet.
+- **By hand**: drag a part to another place (it goes to the nearest free spot), turn it, copy it,
+  fill the room left with it, take it to another sheet, remove it; overlaps show in red.
+- **Simulation**: the head goes over the sheet in the machine's order, from ×1 to ×100.
 - **Machine**: the program for any of the built-in postprocessors (ISO, GRBL, LinuxCNC, Mach3,
-  Hypertherm, Fanuc, Sinumerik, ESSI, EIA…), and each sheet as DXF or SVG.
+  Hypertherm, Fanuc, Sinumerik, ESSI, EIA…), with its comments in the page's language, and each
+  sheet as DXF or SVG.
+- **Quote and documents**: the price part by part (material by weight, machine time, margin), and
+  the shop sheet and the quote to print or save as PDF.
+- **Each part**: its own turns, urgent, filler, mirror, duplicate; undo and redo for everything.
 - Five languages (English, Spanish, German, French, Chinese), installable, works offline.
 
 Three layouts from the same pieces: computer (parts, sheet and settings side by side), tablet (a
@@ -57,9 +64,10 @@ translations.
 
 | | |
 |---|---|
-| `../webengine/NestalisEngine.cpp` | The engine's functions for JavaScript (Embind): `importFile`, `nest`, `cut`, `cutPaths`, `sheetDxf`, `postprocessors`. Millimetres, shapes as `Float64Array`. |
+| `../webengine/NestalisEngine.cpp` | The engine's functions for JavaScript (Embind): `importFile`, `nest`, `cut`, `sheetPlan`, `sheetDxf`, `postprocessors`, and `layout…` (the desktop's `ManualLayout`, for placing parts by hand). Millimetres, shapes as `Float64Array`. |
 | `src/engine/` | The worker that loads the engine (with threads when it can), and the page's side: requests as promises; *Stop* ends the worker and keeps the best layout. |
 | `src/state.ts` | The job (signals), what the buttons do, and keeping it in the browser. |
+| `src/manual.ts`, `src/sim.ts`, `src/quote.ts`, `src/print.ts`, `src/history.ts` | Placing parts by hand, the simulation, the quote, the documents to print, undo and redo. |
 | `src/ui/` | The interface (Preact): `App.tsx` (the three layouts), `Panels.tsx` (the five steps), `SheetView.tsx` (the sheet on a canvas). |
 | `src/words.ts` | The words in every language, one line per text. |
 

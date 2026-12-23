@@ -1,6 +1,6 @@
 // The page's side of the engine: requests as promises. Nesting can be stopped at any moment: the
 // worker is stopped and the best layout it had found so far is kept.
-import type { CutRequest, CutResult, EngineInfo, ImportResult, NestEvent, NestRequest, Solution } from './types';
+import type { CutRequest, CutResult, EngineInfo, ImportResult, LayoutState, NestEvent, NestRequest, SheetPlan, Solution } from './types';
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; onEvent?: (e: NestEvent) => void };
 
@@ -11,6 +11,8 @@ export class EngineClient {
   private nesting: { id: number; best: Solution | null } | null = null;
   private oneCore = false;
   info: Promise<EngineInfo>;
+  /** Goes up each time the worker starts again (its layout by hand is then gone). */
+  generation = 0;
 
   constructor() {
     try {
@@ -23,6 +25,7 @@ export class EngineClient {
   }
 
   private start() {
+    this.generation++;
     const base = new URL('engine/', document.baseURI).href;
     this.worker = new Worker(new URL('./worker.ts', import.meta.url), {
       type: 'module',
@@ -97,6 +100,30 @@ export class EngineClient {
 
   sheetDxf(req: CutRequest): Promise<string> {
     return this.request('dxf', req);
+  }
+
+  sheetPlan(req: CutRequest): Promise<SheetPlan> {
+    return this.request('plan', req);
+  }
+
+  layoutReset(req: { parts: unknown[]; sheet: unknown; spacing: number; margin: number; items: unknown[]; sheets: number }): Promise<LayoutState> {
+    return this.request('layoutReset', req);
+  }
+
+  layoutMove(index: number, x: number, y: number, rot: number, sheet: number): Promise<LayoutState> {
+    return this.request('layoutMove', { index, x, y, rot, sheet });
+  }
+
+  layoutAdd(part: number, rot: number): Promise<LayoutState> {
+    return this.request('layoutAdd', { part, rot });
+  }
+
+  layoutRemove(index: number): Promise<LayoutState> {
+    return this.request('layoutRemove', { index });
+  }
+
+  layoutFill(part: number, sheet: number, rotations: number[], limit: number): Promise<LayoutState> {
+    return this.request('layoutFill', { part, sheet, rotations, limit });
   }
 }
 

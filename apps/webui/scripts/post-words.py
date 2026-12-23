@@ -6,7 +6,11 @@ import json, os, re
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.normpath(os.path.join(here, '..', '..', '..'))
 src = open(os.path.join(root, 'src', 'PostProcessor.cpp'), encoding='utf-8').read()
-literals = set(bytes(m, 'utf-8').decode('unicode_escape').encode('latin-1').decode('utf-8') for m in re.findall(r'"((?:[^"\\]|\\.)*)"', src))
+# String literals, those written over several lines joined ("a " "b" is "a b").
+literal = r'"((?:[^"\\]|\\.)*)"'
+joined = re.sub(r'"\s*\n\s*"', '', src)
+unescape = lambda m: bytes(m, 'utf-8').decode('unicode_escape').encode('latin-1').decode('utf-8')
+literals = set(unescape(m) for m in re.findall(literal, joined)) | set(unescape(m) for m in re.findall(literal, src))
 langs, out = None, {}
 for line in open(os.path.join(root, 'apps', 'gui', 'i18n', 'translations.tsv'), encoding='utf-8'):
     line = line.rstrip('\n')

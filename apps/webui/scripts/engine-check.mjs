@@ -36,5 +36,15 @@ for (const it of sol.items) {
 const c = E.cut({ parts, sheet, sheets: sol.sheets, items: sol.items, spacing: 5, post: 'iso', params: { feed: 3000 } });
 if (!(c.seconds > 0) || !/G0?1 /.test(c.program ?? '')) fail('program');
 if (!E.sheetDxf({ parts, sheet, items: sol.items, index: 0 }).includes('ENTITIES')) fail('DXF');
+// The cutting step by step (the simulation) takes as long as the plan says.
+const plan = E.sheetPlan({ parts, sheet, sheets: sol.sheets, items: sol.items, spacing: 5, params: { feed: 3000 }, index: 0 });
+if (!plan.contours.length || Math.abs(plan.steps[plan.steps.length - 2] - plan.seconds) > 1e-6) fail('sheet plan');
+// By hand: every move goes to a free place, and nothing overlaps.
+let st = E.layoutReset({ parts, sheet, spacing: 5, margin, items: sol.items, sheets: sol.sheets });
+st = E.layoutMove(0, sheet.width / 2, sheet.height / 2, 90, 0);
+st = E.layoutAdd(1, 0);
+if (!st.ok || st.items.length !== sol.items.length + 1) fail('adding a copy by hand');
+st = E.layoutFill(2, st.items[st.items.length - 1].sheet, [0, 90], 5);
+if (Array.from(st.conflicts).some((c) => c)) fail('parts placed by hand overlap');
 console.log(`engine ${E.version()}: ${r.parts.length} kinds, ${sol.items.length} placed on ${sol.sheets} sheet(s), ${(sol.density * 100).toFixed(1)} %, program of ${c.program.split('\n').length} lines: correct`);
 process.exit(0);

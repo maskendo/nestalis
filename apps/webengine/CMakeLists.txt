@@ -2,7 +2,9 @@
 # Web Worker. Built with Emscripten only (emcmake cmake -DNESTALIS_BUILD_WEBENGINE=ON ...).
 # Build it with -fwasm-exceptions in CMAKE_CXX_FLAGS (the engine reports bad files with exceptions).
 # With -pthread in CMAKE_CXX_FLAGS it nests on every core (the page must be cross-origin isolated).
-add_executable(nestalis_engine NestalisEngine.cpp)
+# ManualLayout (placing parts by hand, as in the desktop program) uses the engine only.
+add_executable(nestalis_engine NestalisEngine.cpp ../gui/ManualLayout.cpp)
+target_include_directories(nestalis_engine PRIVATE ../gui)
 target_link_libraries(nestalis_engine PRIVATE nestalis)
 target_compile_definitions(nestalis_engine PRIVATE NESTALIS_VERSION_STRING="${PROJECT_VERSION}")
 set(_engine_link

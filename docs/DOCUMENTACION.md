@@ -11,7 +11,7 @@ Tiene dos partes:
 
 **En el navegador:** el programa entero, sin instalar nada, y los dibujos no salen del ordenador. `Nestalis-web.html` se abre con doble clic; `Nestalis-web.zip` es el sitio para cualquier servidor web (usa todos los núcleos del procesador, funciona sin internet tras la primera visita y se instala como aplicación en Chrome y Edge). Cómo se compila y en qué se diferencia del escritorio: [apps/web/README.md](../apps/web/README.md).
 
-**La interfaz web** (desde la 0.8.0, la página que se abre primero en el sitio): pensada para el navegador, la tablet y el móvil, sobre el mismo motor compilado a WebAssembly. Piezas (DXF, SVG, rectángulos y discos), chapa, anidado (nunca congela la página; *Parar* se queda con el mejor), corte (tiempo, coste, orden de corte) y el programa de la máquina, en cinco pasos. El programa entero de arriba sigue en el sitio como versión clásica (`clasico/`). Ver [apps/webui/README.md](../apps/webui/README.md).
+**La interfaz web** (desde la 0.8.0, la página que se abre primero en el sitio): pensada para el navegador, la tablet y el móvil, sobre el mismo motor compilado a WebAssembly. Piezas (DXF, SVG, rectángulos y discos), chapa, anidado (nunca congela la página; *Parar* se queda con el mejor), corte (tiempo, coste, orden de corte) y el programa de la máquina, en cinco pasos; las piezas se mueven, giran y copian a mano en la chapa, el corte se simula, y el presupuesto y la hoja de taller se imprimen o se guardan en PDF. El programa entero de arriba sigue en el sitio como versión clásica (`clasico/`). Ver [apps/webui/README.md](../apps/webui/README.md).
 
 ![Nestalis: el trabajo de ejemplo anidado en cinco chapas](images/nestalis-es.png)
 

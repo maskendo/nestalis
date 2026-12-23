@@ -26,8 +26,10 @@ import {
   type Step,
 } from '../state';
 import { IconClose, IconCut, IconDownload, IconMachine, IconMore, IconNest, IconParts, IconSheet, IconTune, IconUpload, Logo } from './icons';
-import { MachinePanel, NestButton, NestPanel, NestProgress, PartsPanel, ResultPanel, StepPanels, materialName, openFilePicker, useMetrics } from './Panels';
+import { CutPanel, MachinePanel, NestButton, NestPanel, NestProgress, PartsPanel, ResultPanel, StepPanels, materialName, openFilePicker, useMetrics } from './Panels';
 import { SheetView } from './SheetView';
+import { HandHint, ItemBar, SimPlayer } from './Tools';
+import { canRedo, canUndo, redo, undo } from '../history';
 import { placedBox } from '../geometry';
 
 declare const __NESTALIS_DONATE_URL__: string;
@@ -108,6 +110,32 @@ function Stepper() {
         </button>
       ))}
     </nav>
+  );
+}
+
+const IconUndo = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M9 14L4 9l5-5" />
+    <path d="M4 9h10a6 6 0 010 12h-3" />
+  </svg>
+);
+const IconRedo = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M15 14l5-5-5-5" />
+    <path d="M20 9H10a6 6 0 000 12h3" />
+  </svg>
+);
+
+function UndoButtons() {
+  return (
+    <span class="undo">
+      <button class="icon-btn bordered" aria-label={t('Undo')} title={t('Undo (Ctrl+Z)')} onClick={undo} disabled={!canUndo.value}>
+        <IconUndo />
+      </button>
+      <button class="icon-btn bordered" aria-label={t('Redo')} title={t('Redo (Ctrl+Y)')} onClick={redo} disabled={!canRedo.value}>
+        <IconRedo />
+      </button>
+    </span>
   );
 }
 
@@ -385,6 +413,7 @@ function Desktop() {
         <ProjectTitle />
         <Stepper />
         <div class="actions">
+          <UndoButtons />
           <button class="btn" onClick={() => (menu.value = 'export')} disabled={!parts.value.length}>
             {t('Export')}
           </button>
@@ -410,6 +439,9 @@ function Desktop() {
           <div class="stage">
             <SheetView />
             <EmptyState />
+            <ItemBar />
+            <SimPlayer />
+            <HandHint />
           </div>
         </main>
         <aside class="right" aria-label={t('Settings')}>
@@ -440,6 +472,7 @@ function Tablet() {
         </div>
         <ProjectTitle />
         <span class="grow" />
+        <UndoButtons />
         <StatusPill />
         <NestButton />
         <button class="icon-btn" aria-label={t('More')} onClick={() => (menu.value = true)}>
@@ -468,6 +501,8 @@ function Tablet() {
           <div class="stage">
             <SheetView insetLeft={open.value && innerWidth >= 900 ? 384 : 0} />
             <EmptyState insetLeft={open.value && innerWidth >= 900 ? 384 : 0} />
+            <ItemBar />
+            <SimPlayer />
             {open.value && (
               <div class="float" role="dialog" aria-label={STEP_LABEL[step.value]()}>
                 <div class="float-head">
@@ -497,11 +532,17 @@ function Phone() {
   const m = useMetrics();
   const s = sheet.value;
   const card = step.value === 'nest';
+  const cutting = step.value === 'cut' && !!nested.value;
   return (
     <div class="app phone">
       <header class="header">
         <Logo />
         <ProjectTitle sub={`${materialName(s.material)} · ${num(s.thickness, s.thickness % 1 ? 1 : 0)} mm`} />
+        {canUndo.value && (
+          <button class="icon-btn" aria-label={t('Undo')} onClick={undo}>
+            <IconUndo />
+          </button>
+        )}
         <button class="icon-btn" aria-label={t('More')} onClick={() => (menu.value = true)}>
           <IconMore />
         </button>
@@ -510,8 +551,21 @@ function Phone() {
       <div class="stage">
         <SheetView compact />
         {card && <EmptyState />}
+        {card && <ItemBar />}
       </div>
-      {card ? (
+      {cutting ? (
+        <section class="sheet-card" aria-label={t('Cutting')}>
+          <div class="handle" />
+          <SimPlayer inline />
+          <div class="between">
+            <Metric label={t('Cutting time')} value={m.time} />
+            <Metric label={t('Cost')} value={m.cost} />
+            <button class="icon-btn square" aria-label={t('Cutting settings')} onClick={() => (tune.value = true)}>
+              <IconTune />
+            </button>
+          </div>
+        </section>
+      ) : card ? (
         <section class="sheet-card" aria-label={t('Nest')}>
           <div class="handle" />
           <div class="between">
@@ -553,14 +607,14 @@ function Phone() {
       </nav>
       {tune.value && (
         <div class="menu-back" onClick={() => (tune.value = false)}>
-          <div class="bottom-sheet" role="dialog" aria-label={t('Nesting settings')} onClick={(e) => e.stopPropagation()}>
+          <div class="bottom-sheet" role="dialog" aria-label={cutting ? t('Cutting settings') : t('Nesting settings')} onClick={(e) => e.stopPropagation()}>
             <div class="float-head">
-              <b>{t('Nesting settings')}</b>
+              <b>{cutting ? t('Cutting settings') : t('Nesting settings')}</b>
               <button class="icon-btn" aria-label={t('Close')} onClick={() => (tune.value = false)}>
                 <IconClose size={18} />
               </button>
             </div>
-            <NestPanel />
+            {cutting ? <CutPanel /> : <NestPanel />}
             <ResultPanel />
           </div>
         </div>
@@ -596,6 +650,17 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         downloadProject();
+      }
+      // Undo and redo, except while typing in a field (the field has its own).
+      const typing = (e.target as HTMLElement)?.closest?.('input, select, textarea');
+      if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      }
+      if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
       }
     };
     addEventListener('keydown', k);

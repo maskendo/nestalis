@@ -9,7 +9,12 @@
 //                                       callback ("improved", solution) while it works
 //   cut (request)                    -> {sheets: [{seconds, cutLength, rapidLength, pierces, contours}],
 //                                       program, extension, seconds, cost}
-//   sheetDxf ({..., index})        -> the layout of sheet `index` as a DXF file (text)
+//   sheetDxf ({..., index})        -> the layout of sheet `index`
+//   sheetPlan ({..., index})       -> the cutting of sheet `index`, for the simulation: contours
+//                                     (path, cutting flags, item) and steps (kind, from, to, t0, t1)
+//   layoutReset / layoutMove / layoutAdd / layoutRemove / layoutFill / layoutState: placing parts
+//                                     by hand (ManualLayout, as in the desktop program): every
+//                                     move goes to the nearest free place. as a DXF file (text)
 //
 // A solution: {items: [{part, sheet, x, y, rot}], sheets, unplaced: [part], density, utilization,
 // usedWidth, evaluations}. A placed part is its shape turned `rot` degrees about the origin
@@ -26,11 +31,14 @@
 #include <nestalis/io/DxfImport.hpp>
 #include <nestalis/io/SvgParser.hpp>
 
+#include "ManualLayout.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -310,11 +318,14 @@ val nest (const val &request, const val &callback)
 
 /// The placed shapes, sheet by sheet, and for each the index of its item in the solution.
 std::vector<std::vector<Polygon>> placedBySheet (const std::vector<Part> &parts, const val &items, int sheets,
-                                                 std::vector<std::vector<int>> *index)
+                                                 std::vector<std::vector<int>> *index, std::vector<std::vector<int>> *itemOf = nullptr)
 {
    std::vector<std::vector<Polygon>> out (static_cast<size_t> (std::max (0, sheets)));
    if (index) {
       index->assign (out.size (), {});
+   }
+   if (itemOf) {
+      itemOf->assign (out.size (), {});
    }
    const int n = items["length"].as<int> ();
    for (int i = 0; i < n; ++i) {
@@ -333,6 +344,9 @@ std::vector<std::vector<Polygon>> placedBySheet (const std::vector<Part> &parts,
       out[static_cast<size_t> (sheet)].push_back (NestingSolver::placedShape (parts[static_cast<size_t> (part)], item));
       if (index) {
          (*index)[static_cast<size_t> (sheet)].push_back (part);
+      }
+      if (itemOf) {
+         (*itemOf)[static_cast<size_t> (sheet)].push_back (i);
       }
    }
    return out;
@@ -353,7 +367,42 @@ CutParams paramsFromJs (const val &p)
    c.tabs = static_cast<int> (number (p, "tabs", c.tabs));
    c.power = static_cast<int> (number (p, "power", c.power));
    c.commonLine = flag (p, "commonLine", c.commonLine);
+   c.tabWidth = number (p, "tabWidth", c.tabWidth);
+   c.tabMinSize = number (p, "tabMinSize", c.tabMinSize);
+   c.order = static_cast<CutOrder> (std::clamp (static_cast<int> (number (p, "order", 0)), 0, 2));
+   c.sheetChange = number (p, "sheetChange", c.sheetChange);
+   c.markHolesBelow = number (p, "markHolesBelow", c.markHolesBelow);
+   c.overcut = number (p, "overcut", c.overcut);
+   c.entryOnEdges = flag (p, "entryOnEdges", c.entryOnEdges);
+   c.leadArc = flag (p, "leadArc", c.leadArc);
+   c.leadOut = number (p, "leadOut", c.leadOut);
+   c.cornerLoop = number (p, "cornerLoop", c.cornerLoop);
    return c;
+}
+
+/// The program's comments in the page's language: {English text: translation}.
+void setComments (const val &request)
+{
+   const val words = request["comments"];
+   std::map<std::string, std::string> dict;
+   if (!words.isUndefined () && !words.isNull () && words.typeOf ().as<std::string> () == "object") {
+      const val keys = val::global ("Object").call<val> ("keys", words);
+      const int n = keys["length"].as<int> ();
+      for (int i = 0; i < n; ++i) {
+         const std::string k = keys[i].as<std::string> ();
+         if (words[k].isString ()) {
+            dict[k] = words[k].as<std::string> ();
+         }
+      }
+   }
+   if (dict.empty ()) {
+      setCommentTranslator ({});
+      return;
+   }
+   setCommentTranslator ([dict] (const std::string &text) {
+      const auto it = dict.find (text);
+      return it == dict.end () ? text : it->second;
+   });
 }
 
 val cut (const val &request)
@@ -363,19 +412,34 @@ val cut (const val &request)
    const double width = number (sheet, "width", 3000.0);
    const double height = number (sheet, "height", 1500.0);
    const int sheets = static_cast<int> (number (request, "sheets", 1));
-   std::vector<std::vector<int>> index;
-   const std::vector<std::vector<Polygon>> shapes = placedBySheet (parts, request["items"], sheets, &index);
+   std::vector<std::vector<int>> index, itemOf;
+   const std::vector<std::vector<Polygon>> shapes = placedBySheet (parts, request["items"], sheets, &index, &itemOf);
    CutParams params = paramsFromJs (request["params"]);
+   const int itemCount = request["items"]["length"].as<int> ();
+   std::vector<double> itemSeconds (static_cast<size_t> (std::max (0, itemCount)), 0.0);
    params.leadIn = std::max (0.0, std::min (params.leadIn, number (request, "spacing", params.leadIn)));
    const CutPoint home {0.0, height};
    std::vector<CutSheetPlan> plans;
    val out = val::object ();
    val list = val::array ();
    double seconds = 0.0;
-   for (const std::vector<Polygon> &s : shapes) {
-      plans.push_back (CutPlanner::plan (s, params, home));
+   for (size_t sheet = 0; sheet < shapes.size (); ++sheet) {
+      plans.push_back (CutPlanner::plan (shapes[sheet], params, home));
       const CutSheetPlan &p = plans.back ();
       seconds += p.seconds;
+      if (p.pierces > 0) {
+         seconds += params.sheetChange;
+      }
+      // Each part's share of the machine time (for the quote): what is done on its contours.
+      for (const CutStep &step : p.steps) {
+         if (step.contour < 0) {
+            continue;
+         }
+         const int k = p.contours[static_cast<size_t> (step.contour)].item;
+         if (k >= 0 && static_cast<size_t> (k) < itemOf[sheet].size ()) {
+            itemSeconds[static_cast<size_t> (itemOf[sheet][static_cast<size_t> (k)])] += step.t1 - step.t0;
+         }
+      }
       val o = val::object ();
       o.set ("seconds", p.seconds);
       o.set ("cutLength", p.cutLength);
@@ -386,9 +450,15 @@ val cut (const val &request)
    }
    out.set ("sheets", list);
    out.set ("seconds", seconds);
+   {
+      val a = val::global ("Float64Array").new_ (itemSeconds.size ());
+      a.call<void> ("set", val (emscripten::typed_memory_view (itemSeconds.size (), itemSeconds.data ())));
+      out.set ("itemSeconds", a);
+   }
    out.set ("cost", seconds / 3600.0 * params.costPerHour);
    const std::string postId = text (request, "post");
    if (!postId.empty ()) {
+      setComments (request);
       const PostProcessor &post = PostProcessor::byId (postId);
       std::vector<std::vector<std::string>> names (shapes.size ());
       for (size_t s = 0; s < index.size (); ++s) {
@@ -473,6 +543,177 @@ std::string sheetDxf (const val &request)
    }
    return dxf.str ();
 }
+
+val sheetPlan (const val &request)
+{
+   // The cutting of one sheet, step by step, for the simulation.
+   const std::vector<Part> parts = partsFromJs (request["parts"]);
+   const double height = number (request["sheet"], "height", 1500.0);
+   const int sheet = static_cast<int> (number (request, "index", 0));
+   std::vector<std::vector<int>> itemOf;
+   const std::vector<std::vector<Polygon>> shapes = placedBySheet (parts, request["items"], sheet + 1, nullptr, &itemOf);
+   CutParams params = paramsFromJs (request["params"]);
+   params.leadIn = std::max (0.0, std::min (params.leadIn, number (request, "spacing", params.leadIn)));
+   const CutSheetPlan plan = CutPlanner::plan (shapes.empty () ? std::vector<Polygon> {} : shapes.back (), params, {0.0, height});
+   const std::vector<int> &items = itemOf.empty () ? std::vector<int> {} : itemOf.back ();
+   val contours = val::array ();
+   for (const CutContour &c : plan.contours) {
+      std::vector<double> flat;
+      flat.reserve (c.path.size () * 2);
+      for (const CutPoint &p : c.path) {
+         flat.push_back (p.x);
+         flat.push_back (p.y);
+      }
+      val o = val::object ();
+      val path = val::global ("Float64Array").new_ (flat.size ());
+      path.call<void> ("set", val (emscripten::typed_memory_view (flat.size (), flat.data ())));
+      o.set ("path", path);
+      std::vector<unsigned char> on (c.cutting.begin (), c.cutting.end ());
+      val cutting = val::global ("Uint8Array").new_ (on.size ());
+      cutting.call<void> ("set", val (emscripten::typed_memory_view (on.size (), on.data ())));
+      o.set ("cutting", cutting);
+      o.set ("item", c.item >= 0 && static_cast<size_t> (c.item) < items.size () ? items[static_cast<size_t> (c.item)] : -1);
+      o.set ("hole", c.hole);
+      o.set ("length", c.length);
+      contours.call<void> ("push", o);
+   }
+   std::vector<double> steps;
+   steps.reserve (plan.steps.size () * 8);
+   for (const CutStep &st : plan.steps) {
+      steps.insert (steps.end (), {static_cast<double> (st.kind), st.from.x, st.from.y, st.to.x, st.to.y, st.t0, st.t1, static_cast<double> (st.contour)});
+   }
+   val out = val::object ();
+   out.set ("contours", contours);
+   val a = val::global ("Float64Array").new_ (steps.size ());
+   a.call<void> ("set", val (emscripten::typed_memory_view (steps.size (), steps.data ())));
+   out.set ("steps", a);
+   out.set ("seconds", plan.seconds);
+   out.set ("index", sheet);
+   return out;
+}
+
+// ----------------------------------------------------------------------------- by hand
+
+ManualLayout layout;
+
+val layoutState ()
+{
+   val out = val::object ();
+   val items = val::array ();
+   for (const SolutionItem &it : layout.items ()) {
+      val i = val::object ();
+      i.set ("part", it.partIndex);
+      i.set ("sheet", it.binIndex);
+      i.set ("x", static_cast<double> (it.tx) / kScale);
+      i.set ("y", static_cast<double> (it.ty) / kScale);
+      i.set ("rot", it.rotationDeg);
+      items.call<void> ("push", i);
+   }
+   out.set ("items", items);
+   out.set ("sheets", layout.sheetCount ());
+   std::vector<char> bad = layout.conflicts ();
+   std::vector<unsigned char> b (bad.begin (), bad.end ());
+   val conflicts = val::global ("Uint8Array").new_ (b.size ());
+   conflicts.call<void> ("set", val (emscripten::typed_memory_view (b.size (), b.data ())));
+   out.set ("conflicts", conflicts);
+   const Solution s = layout.solution ();
+   out.set ("density", s.density);
+   out.set ("utilization", s.utilization);
+   out.set ("usedWidth", s.usedWidth);
+   return out;
+}
+
+void trimSheets ()
+{
+   while (layout.removeLastSheet ()) {
+   }
+}
+
+val layoutReset (const val &request)
+{
+   Bin bin = binFromJs (request["sheet"]);
+   Solution start;
+   const val items = request["items"];
+   const int n = items.isArray () ? items["length"].as<int> () : 0;
+   for (int i = 0; i < n; ++i) {
+      const val it = items[i];
+      SolutionItem item;
+      item.partIndex = static_cast<int> (number (it, "part", -1));
+      item.binIndex = static_cast<int> (number (it, "sheet", 0));
+      item.tx = toInternal (number (it, "x", 0.0));
+      item.ty = toInternal (number (it, "y", 0.0));
+      item.rotationDeg = number (it, "rot", 0.0);
+      start.placements.push_back (item);
+   }
+   start.binsUsed = std::max (1, static_cast<int> (number (request, "sheets", 1)));
+   layout.reset (partsFromJs (request["parts"]), std::move (bin), toInternal (number (request, "spacing", 5.0)),
+                 toInternal (number (request, "margin", 10.0)), &start);
+   return layoutState ();
+}
+
+/// Moves (or turns, or takes to another sheet) item `index` to the free place nearest to (x, y).
+val layoutMove (int index, double x, double y, double rot, int sheet)
+{
+   val out = val::object ();
+   const auto &items = layout.items ();
+   bool ok = false;
+   if (index >= 0 && index < static_cast<int> (items.size ())) {
+      const int part = items[static_cast<size_t> (index)].partIndex;
+      while (sheet >= layout.sheetCount ()) {
+         layout.addSheet ();
+      }
+      if (ManualLayout::turnAllowed (layout.parts ()[static_cast<size_t> (part)], rot)) {
+         if (const auto p = layout.resolve (part, rot, sheet, {toInternal (x), toInternal (y)}, index)) {
+            layout.setItem (index, rot, sheet, *p);
+            ok = true;
+         }
+      }
+   }
+   trimSheets ();
+   out = layoutState ();
+   out.set ("ok", ok);
+   return out;
+}
+
+/// One more copy of `part`, at the first free place (a new sheet if there is none).
+val layoutAdd (int part, double rot)
+{
+   bool ok = false;
+   if (part >= 0 && part < static_cast<int> (layout.parts ().size ())) {
+      auto where = layout.autoPlace (part, rot);
+      if (!where) {
+         layout.addSheet ();
+         where = layout.autoPlace (part, rot);
+      }
+      if (where) {
+         layout.addItem (part, rot, where->first, where->second);
+         ok = true;
+      }
+   }
+   trimSheets ();
+   val out = layoutState ();
+   out.set ("ok", ok);
+   return out;
+}
+
+val layoutRemove (int index)
+{
+   if (index >= 0 && index < static_cast<int> (layout.items ().size ())) {
+      layout.removeItem (index);
+   }
+   trimSheets ();
+   return layoutState ();
+}
+
+/// Fills the room left on `sheet` with copies of `part` (at most `limit`).
+val layoutFill (int part, int sheet, const val &rotations, int limit)
+{
+   std::vector<double> angles = rotations.isArray () ? emscripten::convertJSArrayToNumberVector<double> (rotations) : std::vector<double> {0.0};
+   const int added = layout.fill (part, sheet, angles, std::max (0, limit));
+   val out = layoutState ();
+   out.set ("added", added);
+   return out;
+}
 } // namespace
 
 EMSCRIPTEN_BINDINGS (nestalis_engine)
@@ -484,4 +725,11 @@ EMSCRIPTEN_BINDINGS (nestalis_engine)
    emscripten::function ("cut", &cut);
    emscripten::function ("cutPaths", &cutPaths);
    emscripten::function ("sheetDxf", &sheetDxf);
+   emscripten::function ("sheetPlan", &sheetPlan);
+   emscripten::function ("layoutReset", &layoutReset);
+   emscripten::function ("layoutState", &layoutState);
+   emscripten::function ("layoutMove", &layoutMove);
+   emscripten::function ("layoutAdd", &layoutAdd);
+   emscripten::function ("layoutRemove", &layoutRemove);
+   emscripten::function ("layoutFill", &layoutFill);
 }
