@@ -1,6 +1,6 @@
-# Nestalis
+# Nestalis — documentación
 
-*Versión en español del manual. La de referencia, en inglés, es [README.md](../README.md).*
+*Versión en español de la documentación. La de referencia, en inglés, es [DOCUMENTATION.md](DOCUMENTATION.md); el resumen del proyecto está en el [README](README.es.md).*
 
 **Programa libre de anidado y corte para talleres de chapa, madera, plástico y textil.** Nestalis coloca las piezas en las chapas con el menor desperdicio posible, planifica el corte, lo simula, escribe el programa para el control de tu máquina e imprime los documentos que necesita el taller. Funciona en Linux, Windows y en el navegador, en español, inglés, alemán, francés y chino, y es software libre con licencia MIT: gratis, para todos, para siempre.
 
