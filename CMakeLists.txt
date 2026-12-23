@@ -17,6 +17,7 @@ option(NESTALIS_BUILD_GUI "Build the Qt desktop application (needs Qt 6 or Qt 5 
 option(NESTALIS_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 option(NESTALIS_THREADS "Enable multithreading support" ON)
 option(NESTALIS_PROFILING "Enable lightweight profiling" OFF)
+option(NESTALIS_BUILD_WEBENGINE "Build the engine alone for the web interface (Emscripten only)" OFF)
 
 # Warnings razonables
 if(MSVC)
@@ -244,6 +245,11 @@ target_link_libraries(svgdebug PRIVATE nestalis)
 # --- Desktop application (Qt) ---
 if(NESTALIS_BUILD_GUI)
   add_subdirectory(apps/gui)
+endif()
+
+# --- The engine alone for the web interface (Emscripten) ---
+if(NESTALIS_BUILD_WEBENGINE AND EMSCRIPTEN)
+  add_subdirectory(apps/webengine)
 endif()
 
 # Tests

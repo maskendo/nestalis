@@ -72,3 +72,27 @@ jobs:
         with:
           name: Nestalis-Windows
           path: dist/
+
+  webui:
+    name: Web interface (engine in WebAssembly)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tools (Emscripten 5.0.5)
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install 5.0.5 && "$HOME/emsdk/emsdk" activate 5.0.5
+      - name: Build
+        run: |
+          . "$HOME/emsdk/emsdk_env.sh"
+          apps/webui/build.sh site-webui
+      - name: Engine check (import, nest, program)
+        run: node apps/webui/scripts/engine-check.mjs build-web/engine-st/apps/webengine/nestalis-engine.js "apps/gui/examples/03 Parts from a CAD drawing.dxf"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-interface
+          path: site-webui

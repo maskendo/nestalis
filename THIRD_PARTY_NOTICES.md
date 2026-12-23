@@ -10,6 +10,9 @@ Nestalis is under the MIT licence (file `LICENSE`). It uses these components, ea
 | [Inter](https://rsms.me/inter/) | Interface typeface (outside Windows) | SIL Open Font License 1.1 | `apps/gui/theme/Inter-LICENSE.txt` |
 | [Noto Sans CJK SC](https://github.com/notofonts/noto-cjk) (a subset) | Chinese characters in the web version (a browser has no system fonts for them) | SIL Open Font License 1.1 | `apps/web/fonts/` (with `OFL.txt`) |
 | [Emscripten](https://emscripten.org) (its runtime: libc, libc++, the JavaScript glue) | The web version (WebAssembly) | MIT / University of Illinois NCSA | Part of the web build; not in this repository |
+| [Preact](https://preactjs.com) and [@preact/signals](https://github.com/preactjs/signals) | The web interface (`apps/webui`) | MIT | npm, bundled into the web site when it is built |
+| [Inter](https://rsms.me/inter/) via [@fontsource-variable/inter](https://fontsource.org) | Typeface of the web interface | SIL Open Font License 1.1 | npm, bundled into the web site when it is built |
+| [Vite](https://vite.dev) and [TypeScript](https://www.typescriptlang.org) | Building the web interface (not in the site) | MIT / Apache 2.0 | npm, when building |
 | [GoogleTest](https://github.com/google/googletest) | Tests (not in the program) | BSD 3-Clause | Downloaded when building the tests |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) and [ggml](https://github.com/ggml-org/ggml) | Running the AI model that reads manuals, on the processor | MIT | Downloaded when building (CMake FetchContent), linked statically |
 | [zlib](https://zlib.net) | Reading compressed PDFs | zlib licence | The system's (Linux) or Qt's own copy (Windows, web) |

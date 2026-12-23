@@ -82,6 +82,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Tools (Emscripten 5.0.5, Qt 6.12.1 for WebAssembly)
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build
@@ -99,7 +102,9 @@ jobs:
             -DNESTALIS_DONATE_URL=${{ vars.NESTALIS_DONATE_URL }}
         run: |
           . "$HOME/emsdk/emsdk_env.sh"
-          apps/web/build-web.sh dist/Nestalis-web
+          # The classic version (the desktop program in the browser) goes under clasico/ of the site.
+          apps/web/build-web.sh dist/classic
+          NESTALIS_DONATE_URL="${{ vars.NESTALIS_DONATE_URL }}" apps/webui/build.sh dist/Nestalis-web dist/classic
           (cd dist && zip -qr Nestalis-web.zip Nestalis-web)
       - uses: actions/upload-artifact@v4
         with:

@@ -2,6 +2,12 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## Unreleased
+
+### Added
+
+- **A new web interface** (`apps/webui`), made for the browser and for the phone: parts, sheet, nesting, cutting and the machine program in five steps, with a layout for the computer, one for the tablet and one for the phone. The nesting works apart from the page (it never freezes it), shows each better layout as it finds it and can be stopped at any moment. The engine alone is compiled to WebAssembly for it (`apps/webengine`). The whole desktop program stays available in the browser as the classic version.
+
 ## 0.7.0
 
 Nestalis in a web browser: the whole program, nothing to install, and the drawings never leave the computer.
