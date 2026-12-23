@@ -21,6 +21,10 @@ option(NESTALIS_PROFILING "Enable lightweight profiling" OFF)
 # Warnings razonables
 if(MSVC)
   add_compile_options(/W4)
+  # M_PI and friends (<cmath> gives them only when asked), sources read as UTF-8 (they hold
+  # accents and Chinese), and room for the big files.
+  add_compile_definitions(_USE_MATH_DEFINES)
+  add_compile_options(/utf-8 /bigobj)
   if(NESTALIS_WARNINGS_AS_ERRORS)
     add_compile_options(/WX)
   endif()

@@ -163,6 +163,10 @@ if(NESTALIS_AI)
   endif()
   FetchContent_MakeAvailable(llama)
   set(BUILD_SHARED_LIBS ${_nestalis_shared})
+  if(MSVC)
+    # llama.cpp is C++17: u8"…" there is plain char, not C++20's char8_t.
+    target_compile_options(llama PRIVATE /Zc:char8_t-)
+  endif()
   if(MINGW)
     # Older MinGW-w64 headers lack a Windows 8 structure that ggml uses.
     set_source_files_properties(${llama_SOURCE_DIR}/ggml/src/ggml-cpu/ggml-cpu.c TARGET_DIRECTORY ggml-cpu
