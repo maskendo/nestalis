@@ -7,7 +7,9 @@ import {
   STEPS,
   addFiles,
   currentSheet,
+  downloadAllDxf,
   downloadProject,
+  startNesting,
   downloadSheetDxf,
   downloadSheetSvg,
   engineInfo,
@@ -25,7 +27,16 @@ import {
   step,
   type Step,
 } from '../state';
-import { IconClose, IconCut, IconDownload, IconMachine, IconMore, IconNest, IconParts, IconSheet, IconTune, IconUpload, Logo } from './icons';
+import { dialog, openWindow } from './dialogs';
+import { ImageDialog, LibraryDialog, TextDialog } from './AddDialogs';
+import { CheckDialog, HelpDialog, JobsDialog } from './JobDialogs';
+import { PostDialog, TablesDialog } from './MachineDialogs';
+import { Palette, palette } from './Palette';
+import { PartEditor } from './PartEditor';
+import { CompareDialog, StockDialog, ZonesDialog } from './SheetDialogs';
+import { jobs } from '../jobs';
+import { themeChoice, viewOptions, type ThemeChoice } from '../view';
+import { IconJobs, IconKeys, IconPlus, IconSearch, IconClose, IconCut, IconDownload, IconMachine, IconMore, IconNest, IconParts, IconSheet, IconTune, IconUpload, Logo } from './icons';
 import { CutPanel, MachinePanel, NestButton, NestPanel, NestProgress, PartsPanel, ResultPanel, StepPanels, materialName, openFilePicker, useMetrics } from './Panels';
 import { SheetView } from './SheetView';
 import { HandHint, ItemBar, SimPlayer } from './Tools';
@@ -153,21 +164,35 @@ function Menu({ onClose }: { onClose: () => void }) {
         <button role="menuitem" onClick={act(openFilePicker)}>
           <IconUpload size={18} /> {t('Add drawings or open a job…')}
         </button>
+        <button role="menuitem" onClick={act(() => openWindow({ kind: 'jobs' }))}>
+          <IconJobs size={18} /> {t('My jobs')}
+          {jobs.value.length > 0 && <span class="count">{jobs.value.length}</span>}
+        </button>
+        <button role="menuitem" onClick={act(newProject)}>
+          <IconPlus size={18} /> {t('New job')}
+        </button>
         <button role="menuitem" onClick={act(downloadProject)} disabled={!parts.value.length}>
           <IconDownload size={18} /> {t('Save the job as a file')}
-        </button>
-        <button
-          role="menuitem"
-          onClick={act(() => {
-            if (!parts.value.length || confirm(t('Start a new job? The parts and the layout of this one are cleared.'))) newProject();
-          })}
-        >
-          <IconClose size={18} /> {t('New job')}
         </button>
         <button role="menuitem" onClick={act(() => loadExample())}>
           <IconParts size={18} /> {t('Load the example')}
         </button>
         <div class="menu-sep" />
+        <button role="menuitem" onClick={act(() => (palette.value = true))}>
+          <IconSearch size={18} /> {t('Find anything')} <kbd>Ctrl K</kbd>
+        </button>
+        <button role="menuitem" class="keys-entry" onClick={act(() => openWindow({ kind: 'help' }))}>
+          <IconKeys size={18} /> {t('Keyboard')}
+        </button>
+        <div class="menu-sep" />
+        <label class="menu-lang">
+          <span>{t('Look')}</span>
+          <select value={themeChoice.value} onChange={(e) => (themeChoice.value = (e.target as HTMLSelectElement).value as ThemeChoice)}>
+            <option value="dark">{t('Dark')}</option>
+            <option value="light">{t('Light')}</option>
+            <option value="auto">{t('As the device')}</option>
+          </select>
+        </label>
         <label class="menu-lang">
           <span>{t('Language')}</span>
           <select value={lang.value} onChange={(e) => setLang((e.target as HTMLSelectElement).value as Lang)}>
@@ -221,11 +246,9 @@ function ExportMenu({ onClose }: { onClose: () => void }) {
         {n && n.solution.sheets > 1 && (
           <button
             role="menuitem"
-            onClick={act(async () => {
-              for (let i = 0; i < n.solution.sheets; i++) await downloadSheetDxf(i);
-            })}
+            onClick={act(downloadAllDxf)}
           >
-            <IconDownload size={18} /> {t('Every sheet as DXF')}
+            <IconDownload size={18} /> {t('Every sheet as DXF (.zip)')}
           </button>
         )}
         <button role="menuitem" disabled={!parts.value.length} onClick={act(downloadProject)}>
@@ -275,6 +298,7 @@ function partAreaOf(p: { outer: Float64Array; holes: Float64Array[] }) {
 function sheetUse(i: number) {
   const n = nested.value;
   if (!n) return 0;
+  if (n.solution.sheets === 1) return n.solution.density; // the same figure as the result's
   let area = 0,
     used = 0;
   for (const it of itemsOnSheet(i)) {
@@ -333,11 +357,14 @@ function EmptyState({ insetLeft = 0 }: { insetLeft?: number }) {
         <>
           <p class="empty-title">{t('Nest your parts on the sheet')}</p>
           <p class="muted">{t('Add DXF or SVG drawings, or drop them here. Everything stays on your device.')}</p>
-          <div class="row center">
+          <div class="row middle">
             <button class="btn primary" onClick={openFilePicker}>
               <IconUpload size={18} /> {t('Add drawings')}
             </button>
-            <button class="btn" onClick={() => loadExample()}>
+            <button class="btn" onClick={() => openWindow({ kind: 'library' })}>
+              {t('Library of shapes')}
+            </button>
+            <button class="btn ghost" onClick={() => loadExample()}>
               {t('Try the example')}
             </button>
           </div>
@@ -633,6 +660,38 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
+function Windows() {
+  const w = dialog.value;
+  switch (w?.kind) {
+    case 'library':
+      return <LibraryDialog />;
+    case 'text':
+      return <TextDialog />;
+    case 'image':
+      return <ImageDialog file={w.file} />;
+    case 'editor':
+      return <PartEditor key={w.key ?? 'new'} partKey={w.key} />;
+    case 'jobs':
+      return <JobsDialog />;
+    case 'zones':
+      return <ZonesDialog />;
+    case 'stock':
+      return <StockDialog />;
+    case 'compare':
+      return <CompareDialog />;
+    case 'tables':
+      return <TablesDialog />;
+    case 'post':
+      return <PostDialog />;
+    case 'check':
+      return <CheckDialog />;
+    case 'help':
+      return <HelpDialog />;
+    default:
+      return null;
+  }
+}
+
 export function App() {
   const layout = useLayout();
   useEffect(() => {
@@ -643,6 +702,16 @@ export function App() {
   void lang.value; // the words change with the language
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        palette.value = !palette.value;
+        return;
+      }
+      if (dialog.value || palette.value) return; // the window has its own keys
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        startNesting();
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         openFilePicker();
@@ -652,7 +721,7 @@ export function App() {
         downloadProject();
       }
       // Undo and redo, except while typing in a field (the field has its own).
-      const typing = (e.target as HTMLElement)?.closest?.('input, select, textarea');
+      const typing = (e.target as HTMLElement)?.closest?.('input:not([type=checkbox]):not([type=range]), select, textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -662,6 +731,17 @@ export function App() {
         e.preventDefault();
         redo();
       }
+      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^[1-5]$/.test(e.key)) step.value = STEPS[Number(e.key) - 1];
+      const key = e.key.toLowerCase();
+      if (key === 'n') viewOptions.value = { ...viewOptions.value, names: !viewOptions.value.names };
+      if (key === 'm') viewOptions.value = { ...viewOptions.value, measure: !viewOptions.value.measure };
+      if (e.key === '?') openWindow({ kind: 'help' });
+      if (e.key === 'PageDown' || e.key === 'PageUp') {
+        e.preventDefault();
+        const last = (nested.value?.solution.sheets ?? 1) - 1;
+        currentSheet.value = Math.max(0, Math.min(last, currentSheet.value + (e.key === 'PageDown' ? 1 : -1)));
+      }
     };
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
@@ -669,6 +749,8 @@ export function App() {
   return (
     <>
       {layout === 'desktop' ? <Desktop /> : layout === 'tablet' ? <Tablet /> : <Phone />}
+      <Windows />
+      {palette.value && <Palette />}
       <Toast />
       <DropZone />
     </>

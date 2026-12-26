@@ -74,6 +74,11 @@ scope.onmessage = async (e: MessageEvent) => {
       case 'dxf':
         result = E.sheetDxf(payload);
         break;
+      case 'call': {
+        const f = (E as unknown as Record<string, (arg?: unknown) => unknown>)[payload.name];
+        result = payload.arg === null ? f() : f(payload.arg);
+        break;
+      }
       case 'plan':
         result = E.sheetPlan(payload);
         break;

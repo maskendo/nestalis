@@ -7,14 +7,24 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { EnginePart, Placement } from '../engine/types';
 import { STEP_CUT, STEP_MARK, STEP_PIERCE, STEP_RAPID } from '../engine/types';
 import { partPath, placedBox } from '../geometry';
-import { num, t } from '../i18n';
+import { fitHeight, labelSpot } from '../label';
+import { theme, viewOptions } from '../view';
+import { num, size as mm, t } from '../i18n';
 import { busy, moveItem, nudge, removeItem, turnItem } from '../manual';
 import { simPlan, simPlaying, simTime } from '../sim';
-import { conflicts, currentSheet, nested, parts, running, selectedItem, selectedPart, sheet, showCutOrder, step } from '../state';
-import { IconFit, IconMinus, IconPlus } from './icons';
+import { conflicts, currentSheet, cutExtras, nested, parts, running, selectedItem, selectedPart, sheet, showCutOrder, stale, step } from '../state';
+import { IconFit, IconMinus, IconPlus, IconRuler, IconTag } from './icons';
 
-const FILL = ['#3a57c8', '#6a4cc6', '#26798d'];
-const EDGE = ['#8aa2ff', '#ad94ff', '#67cbe0'];
+const DARK = {
+  fill: ['#3a57c8', '#6a4cc6', '#26798d'], edge: ['#8aa2ff', '#ad94ff', '#67cbe0'], sheet: '#1b2230', border: '#3b465b', margin: '#2c3548', chosen: '#ffffff', on: '#e7ecf4',
+  simFill: '#2a3550', simEdge: '#3d4a66', remnant: '#e0a64a', text: '#7f8aa0', name: '#ffffff', path: 'rgba(255,255,255,.9)', travel: 'rgba(224,166,74,.75)', simTravel: 'rgba(154,165,184,.45)',
+  cut: '#ffb55c', mark: '#f5e26b', zone: 'rgba(224,130,90,.5)', tag: 'rgba(38,47,66,.94)', tagText: '#e7ecf4', measure: '#ffd28a',
+};
+const LIGHT: typeof DARK = {
+  fill: ['#8ea4f5', '#b8a2f3', '#7cc9d8'], edge: ['#2f49b5', '#5a3cb0', '#1d6a7c'], sheet: '#ffffff', border: '#b4bfd0', margin: '#d9e0ea', chosen: '#0d1118', on: '#26314a',
+  simFill: '#e6ebf6', simEdge: '#b9c5dd', remnant: '#c27a12', text: '#5f6c84', name: '#101828', path: 'rgba(20,28,46,.9)', travel: 'rgba(194,122,18,.8)', simTravel: 'rgba(95,108,132,.5)',
+  cut: '#d9560f', mark: '#a88a00', zone: 'rgba(200,90,40,.45)', tag: 'rgba(255,255,255,.95)', tagText: '#1a2233', measure: '#b45f06',
+};
 
 type M = [number, number, number, number, number, number];
 
@@ -93,7 +103,26 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
     };
     const world = () => ctx.setTransform(m[0] * dpr, m[1] * dpr, m[2] * dpr, m[3] * dpr, m[4] * dpr, m[5] * dpr);
 
+    const tag = (text: string, x: number, y: number, C: typeof DARK) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.font = '600 12px "Inter Variable", Inter, system-ui, sans-serif';
+      const tw = ctx.measureText(text).width + 14;
+      const tx = Math.max(4, Math.min(w - tw - 4, x - tw / 2)),
+        ty = Math.max(4, Math.min(h - 26, y - 11));
+      ctx.fillStyle = C.tag;
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, tw, 22, 7);
+      ctx.fill();
+      ctx.fillStyle = C.tagText;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, tx + 7, ty + 11.5);
+      world();
+    };
+    const toScreen = (x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
     const paint = () => {
+      const C = theme.value === 'light' ? LIGHT : DARK;
       const s = size();
       const n = nested.value;
       const index = currentSheet.value;
@@ -102,8 +131,8 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       ctx.clearRect(0, 0, el.width, el.height);
       world();
       const px = 1 / scale; // one screen pixel, in mm
-      ctx.fillStyle = '#1b2230';
-      ctx.strokeStyle = '#3b465b';
+      ctx.fillStyle = C.sheet;
+      ctx.strokeStyle = C.border;
       ctx.lineWidth = 1.5 * px;
       ctx.beginPath();
       ctx.rect(0, 0, s.width, s.height);
@@ -113,11 +142,12 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       const margin = (n ? n.sheet.margin : sheet.value.margin) || 0;
       if (margin > 0 && margin * scale > 3) {
         ctx.setLineDash([4 * px, 4 * px]);
-        ctx.strokeStyle = '#2c3548';
+        ctx.strokeStyle = C.margin;
         ctx.lineWidth = px;
         ctx.strokeRect(margin, margin, s.width - 2 * margin, s.height - 2 * margin);
         ctx.setLineDash([]);
       }
+      paintZones((n && !stale.value ? n.sheet.zones : sheet.value.zones) ?? [], px, C);
       if (!n) return;
       const plan = step.value === 'cut' && showCutOrder.value && !running.value ? simPlan.value : null;
       const simulating = !!plan && plan.index === index && (simTime.value > 0 || simPlaying.value);
@@ -142,20 +172,42 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
         const chosen = !simulating && i === selItem;
         const on = !simulating && (chosen || key === selPart || i === hover);
         if (dragged) ctx.globalAlpha = 0.75;
-        ctx.fillStyle = simulating ? '#2a3550' : on ? lighten(FILL[color]) : FILL[color];
+        ctx.fillStyle = simulating ? C.simFill : on ? lighten(C.fill[color]) : C.fill[color];
         ctx.fill(path, 'evenodd');
-        ctx.strokeStyle = bad && bad[i] ? '#ff5d6c' : chosen ? '#ffffff' : on ? '#e7ecf4' : simulating ? '#3d4a66' : EDGE[color];
+        ctx.strokeStyle = bad && bad[i] ? '#ff5d6c' : chosen ? C.chosen : on ? C.on : simulating ? C.simEdge : C.edge[color];
         ctx.lineWidth = (chosen || (bad && bad[i]) ? 2.5 : on ? 2 : 1.2) * px;
         ctx.stroke(path);
+        if (p.marks?.length && !simulating) {
+          // Bend and marking lines.
+          ctx.setLineDash([6 * px, 4 * px]);
+          ctx.strokeStyle = C.mark;
+          ctx.lineWidth = 1.2 * px;
+          for (const k of p.marks) {
+            ctx.beginPath();
+            for (let q = 0; q + 1 < k.length; q += 2) (q ? ctx.lineTo : ctx.moveTo).call(ctx, k[q], k[q + 1]);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+        }
         ctx.restore();
         if (!dragged) usedX = Math.max(usedX, placedBox(p, it).maxX);
       }
+      const opt = viewOptions.value;
+      if (opt.names && !simulating) paintNames(n, index, scale, C);
+      if (opt.sizes && selItem !== null && !simulating && !drag && items[selItem]?.sheet === index) {
+        // The size of the chosen part, along its sides as it lies.
+        const b = placedBox(n.parts[items[selItem].part], items[selItem]);
+        const p0 = toScreen(b.minX, b.minY),
+          p1 = toScreen(b.maxX, b.maxY);
+        const bottom = Math.max(p0[1], p1[1]);
+        tag(`${mm(b.maxX - b.minX)} × ${mm(b.maxY - b.minY)} mm`, (p0[0] + p1[0]) / 2, bottom + 18, C);
+      }
       // What is left of the sheet past the parts, if it is worth keeping.
       const remnant = s.width - usedX - n.sheet.spacing;
-      if (!plan && usedX > 0 && remnant > Math.min(100, s.width * 0.05)) {
+      if ((!plan || cutExtras.value.remnant) && !simulating && usedX > 0 && remnant > Math.min(100, s.width * 0.05)) {
         const x = usedX + n.sheet.spacing / 2;
         ctx.setLineDash([10 * px, 6 * px]);
-        ctx.strokeStyle = '#e0a64a';
+        ctx.strokeStyle = C.remnant;
         ctx.lineWidth = 2 * px;
         ctx.beginPath();
         ctx.moveTo(x, 0);
@@ -169,7 +221,7 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
           const sx = m[0] * cx + m[2] * cy + m[4],
             sy = m[1] * cx + m[3] * cy + m[5];
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.fillStyle = '#7f8aa0';
+          ctx.fillStyle = C.text;
           ctx.font = '500 13px "Inter Variable", Inter, system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -177,12 +229,13 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
           world();
         }
       }
-      if (plan && plan.index === index) paintPlan(plan, simulating, px, s.height);
+      if (plan && plan.index === index) paintPlan(plan, simulating, px, s.height, C);
+      paintMeasure(px, C);
     };
 
     // The cutting: every contour and the travel between them; while simulating, what is done so
     // far, and the head.
-    const paintPlan = (plan: NonNullable<typeof simPlan.value>, simulating: boolean, px: number, height: number) => {
+    const paintPlan = (plan: NonNullable<typeof simPlan.value>, simulating: boolean, px: number, height: number, C: typeof DARK) => {
       const st = plan.steps;
       const now = simTime.value;
       if (!simulating) {
@@ -193,13 +246,13 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
           const path = c.path;
           if (path.length < 4) continue;
           ctx.setLineDash([5 * px, 4 * px]);
-          ctx.strokeStyle = 'rgba(224,166,74,.75)';
+          ctx.strokeStyle = C.travel;
           ctx.beginPath();
           ctx.moveTo(lastX, lastY);
           ctx.lineTo(path[0], path[1]);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.strokeStyle = 'rgba(255,255,255,.9)';
+          ctx.strokeStyle = C.path;
           ctx.beginPath();
           ctx.moveTo(path[0], path[1]);
           for (let i = 2; i + 1 < path.length; i += 2) ctx.lineTo(path[i], path[i + 1]);
@@ -210,6 +263,12 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
           ctx.fill();
           lastX = path[path.length - 2];
           lastY = path[path.length - 1];
+        }
+        ctx.strokeStyle = C.mark;
+        for (const k of plan.marks ?? []) {
+          ctx.beginPath();
+          for (let i = 0; i + 1 < k.length; i += 2) (i ? ctx.lineTo : ctx.moveTo).call(ctx, k[i], k[i + 1]);
+          ctx.stroke();
         }
         return;
       }
@@ -241,14 +300,14 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       }
       ctx.lineCap = 'round';
       ctx.setLineDash([4 * px, 4 * px]);
-      ctx.strokeStyle = 'rgba(154,165,184,.45)';
+      ctx.strokeStyle = C.simTravel;
       ctx.lineWidth = px;
       ctx.stroke(travel);
       ctx.setLineDash([]);
-      ctx.strokeStyle = '#ffb55c';
+      ctx.strokeStyle = C.cut;
       ctx.lineWidth = 2.2 * px;
       ctx.stroke(cut);
-      ctx.strokeStyle = '#f5e26b';
+      ctx.strokeStyle = C.mark;
       ctx.lineWidth = 1.6 * px;
       ctx.stroke(mark);
       // The head: a ring, glowing while it cuts or pierces.
@@ -263,6 +322,120 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       ctx.arc(headX, headY, 6 * px, 0, Math.PI * 2);
       ctx.stroke();
       ctx.lineCap = 'butt';
+    };
+
+    const paintZones = (zones: { x: number; y: number; w: number; h: number }[], px: number, C: typeof DARK) => {
+      for (const z of zones) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(z.x, z.y, z.w, z.h);
+        ctx.clip();
+        ctx.strokeStyle = C.zone;
+        ctx.lineWidth = 2 * px;
+        const gap = 10 * px;
+        ctx.beginPath();
+        for (let k = -z.h; k < z.w; k += gap) {
+          ctx.moveTo(z.x + k, z.y + z.h);
+          ctx.lineTo(z.x + k + z.h, z.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+        ctx.strokeStyle = C.zone;
+        ctx.lineWidth = 1.5 * px;
+        ctx.strokeRect(z.x, z.y, z.w, z.h);
+      }
+    };
+    /** The name of each part, where it fits; its number where the name does not. */
+    const paintNames = (n: NonNullable<typeof nested.value>, index: number, scale: number, C: typeof DARK) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = C.name;
+      n.solution.items.forEach((it) => {
+        if (it.sheet !== index) return;
+        const p = n.parts[it.part];
+        const spot = labelSpot(p);
+        const a = (it.rot * Math.PI) / 180;
+        const [x, y] = toScreen(spot.x * Math.cos(a) - spot.y * Math.sin(a) + it.x, spot.x * Math.sin(a) + spot.y * Math.cos(a) + it.y);
+        if (x < -20 || y < -20 || x > w + 20 || y > h + 20) return;
+        const onScreen = { ...spot, r: spot.r * scale };
+        for (const text of [p.id, String(it.part + 1)]) {
+          const f = fitHeight(onScreen, text.length, 8, 15);
+          if (!f) continue;
+          ctx.font = `600 ${f}px "Inter Variable", Inter, system-ui, sans-serif`;
+          ctx.fillText(text, x, y);
+          break;
+        }
+      });
+      world();
+    };
+    // Measuring: two points of the sheet; it catches corners and centres.
+    let ruler: [number, number][] = [];
+    let ruling = false;
+    const catchPoint = (sx: number, sy: number): [number, number] => {
+      const [x, y] = toWorld(sx, sy);
+      const n = nested.value;
+      const scale = Math.hypot(m[0], m[1]);
+      let best: [number, number] = [x, y],
+        bd = 12 / scale;
+      const look = (px: number, py: number) => {
+        const d = Math.hypot(px - x, py - y);
+        if (d < bd) {
+          bd = d;
+          best = [px, py];
+        }
+      };
+      const s = size();
+      for (const c of [[0, 0], [s.width, 0], [s.width, s.height], [0, s.height]]) look(c[0], c[1]);
+      if (n)
+        for (const it of n.solution.items) {
+          if (it.sheet !== currentSheet.value) continue;
+          const p = n.parts[it.part];
+          const b = placedBox(p, it);
+          if (x < b.minX - bd || x > b.maxX + bd || y < b.minY - bd || y > b.maxY + bd) continue;
+          const a = (it.rot * Math.PI) / 180,
+            c = Math.cos(a),
+            q = Math.sin(a);
+          for (const r of [p.outer, ...p.holes]) {
+            let cx = 0,
+              cy = 0;
+            for (let i = 0; i < r.length; i += 2) {
+              look(r[i] * c - r[i + 1] * q + it.x, r[i] * q + r[i + 1] * c + it.y);
+              cx += r[i];
+              cy += r[i + 1];
+            }
+            if (r !== p.outer) {
+              cx /= r.length / 2;
+              cy /= r.length / 2;
+              look(cx * c - cy * q + it.x, cx * q + cy * c + it.y);
+            }
+          }
+        }
+      return best;
+    };
+    const paintMeasure = (px: number, C: typeof DARK) => {
+      if (!viewOptions.value.measure || !ruler.length) return;
+      ctx.strokeStyle = C.measure;
+      ctx.fillStyle = C.measure;
+      ctx.lineWidth = 2 * px;
+      if (ruler.length === 2) {
+        ctx.beginPath();
+        ctx.moveTo(...ruler[0]);
+        ctx.lineTo(...ruler[1]);
+        ctx.stroke();
+      }
+      for (const p of ruler) {
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], 4 * px, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (ruler.length === 2) {
+        const [a, b] = ruler;
+        const dx = Math.abs(b[0] - a[0]),
+          dy = Math.abs(b[1] - a[1]);
+        const [x, y] = toScreen((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+        tag(`${mm(Math.hypot(dx, dy))} mm${dx > 0.01 && dy > 0.01 ? `  (${num(dx, 1)} × ${num(dy, 1)})` : ''}`, x, y - 20, C);
+      }
     };
 
     const resize = () => {
@@ -297,7 +470,12 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
         simPlan.value,
         simTime.value,
         simPlaying.value,
+        theme.value,
+        viewOptions.value,
+        cutExtras.value,
+        sheet.value,
       ];
+      if (!viewOptions.value.measure) ruler = [];
       const key = s.width + 'x' + s.height;
       if (key !== lastSize) {
         lastSize = key;
@@ -345,6 +523,16 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       el.focus({ preventScroll: true });
       const p = local(e);
       pointers.set(e.pointerId, p);
+      if (pointers.size === 1 && viewOptions.value.measure && e.button === 0) {
+        ruler = [catchPoint(p.x, p.y)];
+        ruling = true;
+        draw();
+        return;
+      }
+      if (ruling) {
+        ruling = false;
+        ruler = [];
+      }
       if (pointers.size === 1) {
         const i = editable() ? hit(p.x, p.y) : -1;
         // With a mouse any part is dragged; with a finger, the one chosen (else the sheet moves).
@@ -358,8 +546,17 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
     };
     const onMove = (e: PointerEvent) => {
       const p = local(e);
+      if (ruling && pointers.size === 1) {
+        ruler = [ruler[0], catchPoint(p.x, p.y)];
+        draw();
+        return;
+      }
       const prev = pointers.get(e.pointerId);
       if (!prev) {
+        if (viewOptions.value.measure) {
+          el.style.cursor = 'crosshair';
+          return;
+        }
         if (e.pointerType === 'mouse') {
           const i = hit(p.x, p.y);
           if (i !== hover) {
@@ -409,6 +606,12 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
       const p = local(e);
       const single = pointers.size === 1;
       pointers.delete(e.pointerId);
+      if (ruling) {
+        ruling = false;
+        if (ruler.length < 2) ruler = [];
+        draw();
+        return;
+      }
       if (drag) {
         const d = drag;
         drag = null;
@@ -450,7 +653,11 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
           return removeItem(sel);
         }
       }
-      if (e.key === 'Escape') choose(-1);
+      if (e.key === 'Escape') {
+        choose(-1);
+        ruler = [];
+        if (viewOptions.value.measure) viewOptions.value = { ...viewOptions.value, measure: false };
+      }
       else if (e.key === '+' || e.key === '=') zoomAt(1.25, w / 2, h / 2);
       else if (e.key === '-') zoomAt(0.8, w / 2, h / 2);
       else if (e.key === '0') fit();
@@ -478,6 +685,14 @@ export function SheetView({ compact = false, insetLeft = 0 }: { compact?: boolea
   return (
     <div class="view" ref={host}>
       <canvas ref={canvas} tabIndex={0} role="img" aria-label={t('The nested sheet')} />
+      <div class={compact ? 'viewtools viewtools-compact' : 'viewtools'} role="toolbar" aria-label={t('View')}>
+        <button type="button" aria-pressed={viewOptions.value.names} title={t('Names on the parts (N)')} aria-label={t('Names on the parts')} onClick={() => (viewOptions.value = { ...viewOptions.value, names: !viewOptions.value.names })}>
+          <IconTag size={18} />
+        </button>
+        <button type="button" aria-pressed={viewOptions.value.measure} title={t('Measure (M)')} aria-label={t('Measure')} onClick={() => (viewOptions.value = { ...viewOptions.value, measure: !viewOptions.value.measure })}>
+          <IconRuler size={18} />
+        </button>
+      </div>
       <div class={compact ? 'zoom zoom-compact' : 'zoom'}>
         {!compact && (
           <button aria-label={t('Zoom out')} title={t('Zoom out')} onClick={() => api.current?.zoom(0.8)}>

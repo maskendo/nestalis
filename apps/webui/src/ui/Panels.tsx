@@ -1,13 +1,15 @@
 // The panels of the five steps: parts, sheet, nesting (and its result), cutting, machine.
 import { useSignal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
-import type { JSX } from 'preact';
-import { svgPath } from '../geometry';
-import { duration, money, num, percent, t } from '../i18n';
+import { useEffect, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { duration, money, num, percent, size, t } from '../i18n';
 import {
-  addDisc,
   addFiles,
-  addRectangle,
+  clearParts,
+  cutExtras,
+  multiplyCopies,
+  rotations,
+  say,
   currentSheet,
   cutParams,
   cutResult,
@@ -20,7 +22,6 @@ import {
   nested,
   parts,
   postId,
-  posts,
   programPreview,
   duplicatePart,
   mirrorPart,
@@ -42,106 +43,36 @@ import {
   type UiPart,
 } from '../state';
 import { MATERIALS, quote } from '../quote';
+import { stock } from '../stock';
 import { printQuote, printShopSheet } from '../print';
-import { IconCircle, IconDownload, IconMinus, IconPlay, IconPlus, IconRect, IconSearch, IconStop, IconTrash, IconUpload } from './icons';
+import { describe, flagged, issues, worst } from '../check';
+import { engine } from '../engine/client';
+import { keepPart } from '../jobs';
+import { allPosts, chooseMachine, describeMatch, forgetMachine, keepMachine, machineChanged, machineId, machines, tableId, tableMatch, tables } from '../machine';
+import { saveCosts } from '../partlist';
+import { printLabels, printParts } from '../print';
+import { openWindow } from './dialogs';
+import { Check, NumberField, PartPicture, Section, SelectField, Stepper } from './fields';
+import { IconDownload, IconDraw, IconImage, IconLibrary, IconMore, IconPlay, IconPlus, IconSearch, IconStop, IconText, IconTrash, IconUpload } from './icons';
+import { materialName } from './names';
 
-const FILL = ['#3a57c8', '#6a4cc6', '#26798d'];
-const EDGE = ['#8aa2ff', '#ad94ff', '#67cbe0'];
+export { materialName };
 
 export function openFilePicker() {
   const input = document.createElement('input');
   input.type = 'file';
   input.multiple = true;
-  input.accept = '.dxf,.svg,.json,image/svg+xml';
+  input.accept = '.dxf,.svg,.json,.csv,image/svg+xml';
   input.onchange = () => input.files && addFiles([...input.files]);
   input.click();
 }
 
-// ------------------------------------------------------------------------------------- fields
-
-function NumberField(props: { label: string; value: number; unit?: string; min?: number; max?: number; step?: number; onChange: (v: number) => void }) {
-  const [text, setText] = useState(String(props.value));
-  const focused = useRef(false);
-  useEffect(() => {
-    if (!focused.current) setText(String(props.value));
-  }, [props.value]);
-  const commit = (s: string) => {
-    const v = Number(s.replace(',', '.'));
-    if (Number.isFinite(v)) {
-      const c = Math.max(props.min ?? -Infinity, Math.min(props.max ?? Infinity, v));
-      props.onChange(c);
-    }
-  };
-  return (
-    <label class="field">
-      <span class="field-label">{props.label}</span>
-      <span class="field-box">
-        <input
-          inputMode="decimal"
-          value={text}
-          onFocus={() => (focused.current = true)}
-          onBlur={() => {
-            focused.current = false;
-            setText(String(props.value));
-          }}
-          onInput={(e) => {
-            const s = (e.target as HTMLInputElement).value;
-            setText(s);
-            commit(s);
-          }}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-        />
-        {props.unit && <span class="field-unit">{props.unit}</span>}
-      </span>
-    </label>
-  );
-}
-
-function Section(props: { title: string; children: any; class?: string; aside?: JSX.Element }) {
-  return (
-    <section class={'card ' + (props.class ?? '')}>
-      <div class="card-head">
-        <h2 class="card-title">{props.title}</h2>
-        {props.aside}
-      </div>
-      {props.children}
-    </section>
-  );
-}
-
 // ------------------------------------------------------------------------------------- parts
 
-function Thumb({ p, size = 44 }: { p: UiPart; size?: number }) {
-  const { d, w, h } = svgPath(p.part);
-  const pad = Math.max(w, h) * 0.08 || 1;
+function Thumb({ p }: { p: UiPart }) {
   return (
-    <span class="thumb" style={{ width: size + 'px', height: size + 'px' }}>
-      <svg viewBox={`${-pad} ${-pad} ${w + pad * 2} ${h + pad * 2}`} width={size - 10} height={size - 10} aria-hidden="true">
-        <path d={d} fill={FILL[p.color]} fill-rule="evenodd" stroke={EDGE[p.color]} stroke-width={Math.max(w, h) / 40} vector-effect="non-scaling-stroke" />
-      </svg>
-    </span>
-  );
-}
-
-function Stepper({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
-  return (
-    <span class="stepper">
-      <button aria-label={t('One less: %1', label)} onClick={() => onChange(value - 1)} disabled={value <= 0}>
-        <IconMinus size={16} />
-      </button>
-      <input
-        aria-label={t('Copies of %1', label)}
-        inputMode="numeric"
-        value={value}
-        onInput={(e) => {
-          const v = parseInt((e.target as HTMLInputElement).value, 10);
-          if (Number.isFinite(v)) onChange(v);
-        }}
-        onFocus={(e) => (e.target as HTMLInputElement).select()}
-      />
-      <button aria-label={t('One more: %1', label)} onClick={() => onChange(value + 1)}>
-        <IconPlus size={16} />
-      </button>
+    <span class="thumb">
+      <PartPicture part={p.part} size={36} color={p.color} />
     </span>
   );
 }
@@ -150,9 +81,10 @@ function PartRow({ p }: { p: UiPart }) {
   const sel = selectedPart.value === p.key;
   const holes = p.part.holes.length;
   const [editing, setEditing] = useState(false);
+  const bad = worst(issues.value.get(p.key));
   return (
     <li class={'part' + (sel ? ' part-selected' : '') + (p.part.copies === 0 ? ' part-off' : '')}>
-      <div class="part-row" onClick={() => (selectedPart.value = sel ? null : p.key)}>
+      <div class="part-row" onClick={() => (selectedPart.value = sel ? null : p.key)} onDblClick={() => openWindow({ kind: 'editor', key: p.key })}>
       <Thumb p={p} />
       <div class="part-text">
         {editing ? (
@@ -168,15 +100,30 @@ function PartRow({ p }: { p: UiPart }) {
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           />
         ) : (
-          <div class="part-name" onDblClick={() => setEditing(true)} title={p.part.id}>
+          <div class="part-name" title={p.part.id}>
             {p.part.id}
           </div>
         )}
         <div class="muted small">
-          {num(p.w, p.w < 100 ? 1 : 0)} × {num(p.h, p.h < 100 ? 1 : 0)}
+          {size(p.w, 1)} × {size(p.h, 1)}
           {holes ? ' · ' + (holes === 1 ? t('1 hole') : t('%1 holes', holes)) : ''}
+          {p.part.urgent ? ' · ' + t('urgent') : p.part.filler ? ' · ' + t('filler') : ''}
         </div>
       </div>
+      {bad > 0 && (
+        <button
+          type="button"
+          class={'badge badge-' + bad}
+          title={issues.value.get(p.key)!.map(describe).join('\n')}
+          aria-label={t('Something to look at in %1', p.part.id)}
+          onClick={(e) => {
+            e.stopPropagation();
+            openWindow({ kind: 'check' });
+          }}
+        >
+          {bad > 1 ? '✕' : '!'}
+        </button>
+      )}
       <div class="part-actions" onClick={(e) => e.stopPropagation()}>
         <Stepper value={p.part.copies} onChange={(v) => setCopies(p.key, v)} label={p.part.id} />
       </div>
@@ -244,7 +191,14 @@ function PartDetails({ p, onRename }: { p: UiPart; onRename: () => void }) {
         <input type="checkbox" checked={!!p.part.filler} onChange={(e) => setPartOptions(p.key, { filler: (e.target as HTMLInputElement).checked })} />
         {t('Filler: only in the room left over')}
       </label>
+      <HowMany p={p} />
       <div class="row wrap">
+        <button class="btn small-btn primary" onClick={() => openWindow({ kind: 'editor', key: p.key })}>
+          <IconDraw size={16} /> {t('Edit')}
+        </button>
+        <button class="btn small-btn" onClick={() => keepPart(p.part)}>
+          <IconLibrary size={16} /> {t('Keep in my library')}
+        </button>
         <button class="btn small-btn" onClick={onRename}>
           {t('Rename')}
         </button>
@@ -262,51 +216,126 @@ function PartDetails({ p, onRename }: { p: UiPart; onRename: () => void }) {
   );
 }
 
-function SimplePartForm({ onDone }: { onDone: () => void }) {
-  const kind = useSignal<'rect' | 'disc'>('rect');
-  const a = useSignal(200);
-  const b = useSignal(100);
-  const copies = useSignal(10);
+/** How many copies fill one sheet of the job: worked out on asking. */
+function HowMany({ p }: { p: UiPart }) {
+  const [state, setState] = useState<number | 'busy' | null>(null);
+  useEffect(() => setState(null), [p.part.outer, sheet.value, nestSettings.value.rotation]);
+  const count = async () => {
+    if (running.value) return;
+    setState('busy');
+    const s = sheet.value;
+    const most = Math.min(3000, Math.ceil((s.width * s.height) / Math.max(1, p.area)));
+    try {
+      const r = await engine.nest(
+        {
+          parts: [{ ...p.part, copies: most, filler: false, urgent: false }],
+          sheet: { width: s.width, height: s.height, zones: s.zones },
+          spacing: s.spacing,
+          margin: s.margin,
+          rotations: rotations(nestSettings.value.rotation),
+          seconds: 0,
+          maxSheets: 1,
+        },
+        () => {},
+      );
+      setState(r ? r.items.filter((i) => i.sheet === 0).length : null);
+    } catch {
+      setState(null);
+    }
+  };
+  if (typeof state === 'number')
+    return (
+      <div class="note small between">
+        <span>{state ? t('%1 fit on a sheet of %2 × %3.', num(state), num(sheet.value.width), num(sheet.value.height)) : t('It does not fit on the sheet.')}</span>
+        {state > 0 && state !== p.part.copies && (
+          <button class="btn small-btn" onClick={() => setCopies(p.key, state)}>
+            {t('Set %1', num(state))}
+          </button>
+        )}
+      </div>
+    );
   return (
-    <div class="simple">
-      <div class="chips" role="radiogroup" aria-label={t('Shape')}>
-        <button role="radio" aria-checked={kind.value === 'rect'} class="chip" onClick={() => (kind.value = 'rect')}>
-          <IconRect size={16} /> {t('Rectangle')}
+    <button class="btn small-btn" onClick={count} disabled={state === 'busy' || !!running.value}>
+      {state === 'busy' ? t('Counting…') : t('How many fit on a sheet?')}
+    </button>
+  );
+}
+
+/** A small menu under a button. */
+export function DropMenu({ button, label, children, class: cls = '' }: { button: ComponentChildren; label: string; children: ComponentChildren; class?: string }) {
+  const open = useSignal(false);
+  useEffect(() => {
+    if (!open.value) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
+      open.value = false;
+    };
+    addEventListener('click', close);
+    addEventListener('keydown', close);
+    return () => {
+      removeEventListener('click', close);
+      removeEventListener('keydown', close);
+    };
+  }, [open.value]);
+  return (
+    <span class="drop-menu">
+      <button
+        type="button"
+        class={cls}
+        aria-haspopup="menu"
+        aria-expanded={open.value}
+        aria-label={label}
+        title={label}
+        onClick={(e) => {
+          e.stopPropagation();
+          open.value = !open.value;
+        }}
+      >
+        {button}
+      </button>
+      {open.value && (
+        <div class="menu menu-drop" role="menu">
+          {children}
+        </div>
+      )}
+    </span>
+  );
+}
+
+const WAYS = [
+  { icon: IconUpload, name: () => t('Drawings from my device'), about: () => t('DXF, SVG or a parts list (CSV)'), run: openFilePicker },
+  { icon: IconLibrary, name: () => t('Library of shapes'), about: () => t('Forty shapes to measure, and yours'), run: () => openWindow({ kind: 'library' }) },
+  { icon: IconDraw, name: () => t('Draw a part'), about: () => t('With exact measures'), run: () => openWindow({ kind: 'editor' }) },
+  { icon: IconText, name: () => t('A text'), about: () => t('Loose letters or a sign'), run: () => openWindow({ kind: 'text' }) },
+  { icon: IconImage, name: () => t('A picture'), about: () => t('A logo or a silhouette'), run: () => openWindow({ kind: 'image' }) },
+];
+export function AddMenu({ small = true }: { small?: boolean }) {
+  return (
+    <DropMenu
+      class={'btn primary' + (small ? ' small-btn' : '')}
+      label={t('Add parts')}
+      button={
+        <>
+          <IconPlus size={16} /> {t('Add')}
+        </>
+      }
+    >
+      {WAYS.map((w) => (
+        <button type="button" role="menuitem" onClick={w.run}>
+          <w.icon size={20} />
+          <span class="menu-two">
+            {w.name()}
+            <span class="muted small">{w.about()}</span>
+          </span>
         </button>
-        <button role="radio" aria-checked={kind.value === 'disc'} class="chip" onClick={() => {
-            kind.value = 'disc';
-            b.value = 0;
-          }}>
-          <IconCircle size={16} /> {t('Disc')}
-        </button>
-      </div>
-      <div class="row">
-        <NumberField label={kind.value === 'rect' ? t('Width') : t('Diameter')} unit="mm" value={a.value} min={1} onChange={(v) => (a.value = v)} />
-        <NumberField label={kind.value === 'rect' ? t('Height') : t('Hole Ø')} unit="mm" value={b.value} min={0} onChange={(v) => (b.value = v)} />
-        <NumberField label={t('Copies')} value={copies.value} min={1} onChange={(v) => (copies.value = Math.round(v))} />
-      </div>
-      <div class="row end">
-        <button class="btn" onClick={onDone}>
-          {t('Cancel')}
-        </button>
-        <button
-          class="btn primary"
-          onClick={() => {
-            if (kind.value === 'rect') addRectangle(a.value, Math.max(1, b.value), copies.value);
-            else addDisc(a.value, b.value < a.value ? b.value : 0, copies.value);
-            onDone();
-          }}
-        >
-          {t('Add')}
-        </button>
-      </div>
-    </div>
+      ))}
+    </DropMenu>
   );
 }
 
 export function PartsPanel() {
   const query = useSignal('');
-  const adding = useSignal(false);
+  const times = useSignal(0);
   const list = parts.value;
   const q = query.value.trim().toLowerCase();
   const shown = q ? list.filter((p) => p.part.id.toLowerCase().includes(q)) : list;
@@ -319,10 +348,58 @@ export function PartsPanel() {
             {list.length === 1 ? t('1 kind') : t('%1 kinds', list.length)} · {totalCopies.value === 1 ? t('1 part') : t('%1 parts', num(totalCopies.value))}
           </div>
         </div>
-        <button class="btn primary small-btn" onClick={openFilePicker}>
-          <IconUpload size={16} /> {t('Add')}
-        </button>
+        <span class="row">
+          {list.length > 0 && (
+            <DropMenu class="icon-btn" label={t('More about the list')} button={<IconMore size={18} />}>
+              <button type="button" role="menuitem" onClick={() => (times.value = 2)}>
+                {t('Multiply the quantities…')}
+              </button>
+              <button type="button" role="menuitem" onClick={() => openWindow({ kind: 'check' })}>
+                {t('Check the parts')}
+              </button>
+              <button type="button" role="menuitem" onClick={printParts}>
+                {t('Drawings of the parts (PDF)')}
+              </button>
+              <div class="menu-sep" />
+              <button
+                type="button"
+                role="menuitem"
+                class="bad"
+                onClick={() => {
+                  clearParts();
+                  say(t('List emptied. Undo brings it back.'));
+                }}
+              >
+                {t('Empty the list')}
+              </button>
+            </DropMenu>
+          )}
+          <AddMenu />
+        </span>
       </div>
+      {times.value > 0 && (
+        <div class="inline-form">
+          <NumberField label={t('Multiply every quantity by')} value={times.value} min={1} max={1000} autoFocus onChange={(v) => (times.value = Math.round(v))} />
+          <button class="btn" onClick={() => (times.value = 0)}>
+            {t('Cancel')}
+          </button>
+          <button
+            class="btn primary"
+            onClick={() => {
+              multiplyCopies(times.value);
+              times.value = 0;
+            }}
+          >
+            {t('Apply')}
+          </button>
+        </div>
+      )}
+      {flagged.value.length > 0 && (
+        <button class="flagged small" onClick={() => openWindow({ kind: 'check' })}>
+          <span class={'badge badge-' + Math.max(...flagged.value.map((p) => worst(issues.value.get(p.key))))}>!</span>
+          {flagged.value.length === 1 ? t('One part has something to look at.') : t('%1 parts have something to look at.', flagged.value.length)}
+        </button>
+      )}
       {list.length > 6 && (
         <label class="search">
           <IconSearch size={16} />
@@ -337,20 +414,19 @@ export function PartsPanel() {
           <button class="btn primary" onClick={openFilePicker}>
             <IconUpload size={18} /> {t('Add drawings')}
           </button>
-          <button class="btn" onClick={() => loadExample()}>
+          <div class="ways">
+            {WAYS.slice(1).map((w) => (
+              <button type="button" onClick={w.run}>
+                <w.icon size={22} />
+                {w.name()}
+              </button>
+            ))}
+          </div>
+          <button class="btn ghost" onClick={() => loadExample()}>
             {t('Try the example')}
           </button>
         </div>
       )}
-      <div class="parts-foot">
-        {adding.value ? (
-          <SimplePartForm onDone={() => (adding.value = false)} />
-        ) : (
-          <button class="btn ghost wide" onClick={() => (adding.value = true)}>
-            <IconPlus size={16} /> {t('Rectangle or disc')}
-          </button>
-        )}
-      </div>
     </div>
   );
 }
@@ -427,23 +503,21 @@ export function SheetPanel() {
         <NumberField label={t('Gap between parts')} unit="mm" value={s.spacing} min={0} onChange={(v) => set({ spacing: v })} />
         <NumberField label={t('Edge margin')} unit="mm" value={s.margin} min={0} onChange={(v) => set({ margin: v })} />
       </div>
+      <div class="trio">
+        <button class="btn small-btn" onClick={() => openWindow({ kind: 'zones' })} title={t('Zones to keep free')}>
+          {t('Zones')}
+          {!!s.zones?.length && <span class="count">{s.zones.length}</span>}
+        </button>
+        <button class="btn small-btn" onClick={() => openWindow({ kind: 'stock' })} title={t('Stock of sheets and remnants')}>
+          {t('Stock')}
+          {stock.value.length > 0 && <span class="count">{stock.value.length}</span>}
+        </button>
+        <button class="btn small-btn" onClick={() => openWindow({ kind: 'compare' })} disabled={!parts.value.length || !!running.value} title={t('Which sheet suits this job?')}>
+          {t('Compare')}
+        </button>
+      </div>
     </Section>
   );
-}
-
-export function materialName(m: string) {
-  const names: Record<string, string> = {
-    S235: t('Steel S235'),
-    S355: t('Steel S355'),
-    DC01: t('Cold-rolled steel DC01'),
-    'AISI 304': t('Stainless AISI 304'),
-    'AISI 316': t('Stainless AISI 316'),
-    AlMg3: t('Aluminium AlMg3'),
-    'Al 1050': t('Aluminium 1050'),
-    Cu: t('Copper'),
-    CuZn: t('Brass'),
-  };
-  return names[m] ?? m;
 }
 
 // ------------------------------------------------------------------------------------- nesting
@@ -452,6 +526,7 @@ const ROT: { id: RotationMode; label: () => string }[] = [
   { id: 'none', label: () => t('No') },
   { id: '180', label: () => '180°' },
   { id: '90', label: () => '90°' },
+  { id: '45', label: () => '45°' },
   { id: '15', label: () => '15°' },
 ];
 
@@ -578,9 +653,22 @@ export function CutPanel() {
   const set = (patch: Partial<typeof p>) => (cutParams.value = { ...p, ...patch });
   const c = cutResult.value;
   const s = c?.sheets[currentSheet.value];
+  const x = cutExtras.value;
+  const setX = (patch: Partial<typeof x>) => (cutExtras.value = { ...x, ...patch });
   return (
     <>
       <Section title={t('Cutting')}>
+        <SelectField
+          label={t('Cutting table')}
+          value={tableId.value}
+          onChange={(v) => (v === 'see' ? openWindow({ kind: 'tables' }) : (tableId.value = v))}
+          options={[
+            { value: '', label: t('None: the speeds I write') },
+            ...tables.value.map((x) => ({ value: x.id, label: t(x.name) })),
+            { value: 'see', label: t('See and change the tables…') },
+          ]}
+        />
+        {tableMatch.value && <div class={'note small' + (tableMatch.value.kind === 'none' ? ' note-warn' : '')}>{describeMatch(tableMatch.value)}</div>}
         <div class="row">
           <NumberField label={t('Cutting speed')} unit="mm/min" value={p.feed} min={1} onChange={(v) => set({ feed: v })} />
           <NumberField label={t('Travel speed')} unit="mm/min" value={p.rapid} min={1} onChange={(v) => set({ rapid: v })} />
@@ -597,6 +685,42 @@ export function CutPanel() {
           <input type="checkbox" checked={showCutOrder.value} onChange={(e) => (showCutOrder.value = (e.target as HTMLInputElement).checked)} />
           {t('Show the cutting order on the sheet')}
         </label>
+        <details class="more">
+          <summary>{t('Also cut and engrave')}</summary>
+          <Check checked={x.remnant} onChange={(v) => setX({ remnant: v })}>
+            {t('Cut the remnant free')}
+          </Check>
+          <Check checked={x.skeleton > 0} onChange={(v) => setX({ skeleton: v ? 500 : 0 })}>
+            {t('Cut up the skeleton')}
+          </Check>
+          {x.skeleton > 0 && <NumberField label={t('Pieces of')} unit="mm" value={x.skeleton} min={50} max={3000} onChange={(v) => setX({ skeleton: v })} />}
+          <Check checked={x.numbers} onChange={(v) => setX({ numbers: v })}>
+            {t('Engrave each part’s number')}
+          </Check>
+          <Check checked={x.bends} onChange={(v) => setX({ bends: v })}>
+            {t('Engrave the bend lines')}
+          </Check>
+          {(x.numbers || x.bends) && (
+            <div class="row">
+              <NumberField label={t('Engraving speed')} unit="mm/min" value={p.markFeed} min={1} onChange={(v) => set({ markFeed: v })} />
+              <NumberField label={t('Power')} unit="%" value={p.markPower} min={1} max={100} onChange={(v) => set({ markPower: Math.round(v) })} />
+            </div>
+          )}
+        </details>
+        <details class="more">
+          <summary>{t('Head protection')}</summary>
+          <Check checked={p.headShield} onChange={(v) => set({ headShield: v })}>
+            {t('Keep the head away from pieces that may tip')}
+          </Check>
+          {p.headShield && (
+            <>
+              <NumberField label={t('Distance between slats')} unit="mm" value={p.slatPitch} min={5} max={500} onChange={(v) => set({ slatPitch: v })} />
+              <Check checked={p.slatsAlongX} onChange={(v) => set({ slatsAlongX: v })}>
+                {t('The slats run along the sheet')}
+              </Check>
+            </>
+          )}
+        </details>
         <details class="more">
           <summary>{t('More cutting settings')}</summary>
           <label class="field">
@@ -620,6 +744,10 @@ export function CutPanel() {
           <div class="row">
             <NumberField label={t('Mark holes under')} unit="mm" value={p.markHolesBelow} min={0} onChange={(v) => set({ markHolesBelow: v })} />
             <NumberField label={t('Sheet change')} unit="s" value={p.sheetChange} min={0} onChange={(v) => set({ sheetChange: v })} />
+          </div>
+          <div class="row">
+            <NumberField label={t('Loops on corners')} unit="mm" value={p.cornerLoop} min={0} onChange={(v) => set({ cornerLoop: v })} />
+            <NumberField label={t('Power')} unit="%" value={p.power} min={1} max={100} onChange={(v) => set({ power: Math.round(v) })} />
           </div>
           <label class="check">
             <input type="checkbox" checked={p.leadArc} onChange={(e) => set({ leadArc: (e.target as HTMLInputElement).checked })} />
@@ -652,40 +780,97 @@ export function CutPanel() {
 // ------------------------------------------------------------------------------------- machine
 
 export function MachinePanel() {
-  const list = posts.value;
+  const list = allPosts.value;
   const preview = useSignal('');
+  const checked = useSignal<{ ok: boolean; problems: string[]; contours: number } | null>(null);
+  const naming = useSignal<string | null>(null);
   const n = nested.value;
   useEffect(() => {
     let live = true;
     if (!n || running.value) {
       preview.value = '';
+      checked.value = null;
       return;
     }
     programPreview()
-      .then((p) => live && (preview.value = p.split('\n').slice(0, 60).join('\n')))
+      .then((r) => {
+        if (!live || !r) return;
+        preview.value = (r.program ?? '').split('\n').slice(0, 60).join('\n');
+        checked.value = r.check ?? null;
+      })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [n, postId.value, cutParams.value, running.value]);
+  }, [n, postId.value, cutParams.value, cutExtras.value, running.value, allPosts.value]);
   const current = list.find((p) => p.id === postId.value);
+  const mine = machines.value.find((m) => m.id === machineId.value);
   return (
     <>
       <Section title={t('Machine')}>
-        <label class="field">
-          <span class="field-label">{t('Control (postprocessor)')}</span>
-          <span class="field-box">
-            <select value={postId.value} onChange={(e) => (postId.value = (e.target as HTMLSelectElement).value)}>
-              {list.map((p) => (
-                <option value={p.id}>{t(p.name)}</option>
-              ))}
-            </select>
-          </span>
-        </label>
-        {current?.description && <div class="muted small">{t(current.description)}</div>}
+        {machines.value.length > 0 && (
+          <SelectField
+            label={t('My machine')}
+            value={mine?.id ?? ''}
+            onChange={chooseMachine}
+            options={[{ value: '', label: t('None of mine') }, ...machines.value.map((m) => ({ value: m.id, label: m.name }))]}
+          />
+        )}
+        <SelectField
+          label={t('Control (postprocessor)')}
+          value={postId.value}
+          onChange={(v) => (postId.value = v)}
+          options={list.map((p) => ({ value: p.id, label: p.own ? p.name : t(p.name), group: p.own ? t('Mine') : t('Built in') }))}
+        />
+        {current?.description && <div class="muted small">{current.own ? current.description : t(current.description)}</div>}
+        {naming.value !== null ? (
+          <form
+            class="inline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (naming.value!.trim()) keepMachine(naming.value!.trim());
+              naming.value = null;
+            }}
+          >
+            <label class="field">
+              <span class="field-label">{t('Name of the machine')}</span>
+              <span class="field-box">
+                <input value={naming.value} placeholder={t('Laser 3 kW')} autoFocus onInput={(e) => (naming.value = (e.target as HTMLInputElement).value)} />
+              </span>
+            </label>
+            <button class="btn primary">{t('Save')}</button>
+          </form>
+        ) : (
+          <div class="row wrap">
+            {mine && machineChanged.value && (
+              <button class="btn small-btn" onClick={() => keepMachine(mine.name, mine.id)}>
+                {t('Save the changes')}
+              </button>
+            )}
+            <button class="btn small-btn" onClick={() => (naming.value = '')}>
+              {t('Save as my machine…')}
+            </button>
+            <button class="btn small-btn" onClick={() => openWindow({ kind: 'post' })}>
+              {t('Adapt the program…')}
+            </button>
+            {mine && (
+              <button class="icon-btn danger" aria-label={t('Forget %1', mine.name)} title={t('Forget %1', mine.name)} onClick={() => forgetMachine(mine.id)}>
+                <IconTrash size={16} />
+              </button>
+            )}
+          </div>
+        )}
         <button class="btn primary big" onClick={downloadProgram} disabled={!n || !!running.value}>
           <IconDownload /> {t('Download the program')} {current ? `(.${current.extension})` : ''}
         </button>
+        {checked.value &&
+          (checked.value.ok ? (
+            <div class="note note-ok small">{t('Checked: the program cuts the %1 contours of the job, where they are.', num(checked.value.contours))}</div>
+          ) : (
+            <div class="note note-warn small">
+              {t('Look at the program before using it.')} {checked.value.problems.join(' ')}
+            </div>
+          ))}
         {!n && <div class="muted small tcenter">{t('Nest the parts first.')}</div>}
       </Section>
       {n && (
@@ -709,6 +894,15 @@ export function MachinePanel() {
             </button>
             <button class="btn grow" onClick={printQuote}>
               {t('Quote')}
+            </button>
+            <button class="btn grow" onClick={printLabels}>
+              {t('Labels')}
+            </button>
+            <button class="btn grow" onClick={printParts}>
+              {t('Part drawings')}
+            </button>
+            <button class="btn grow" onClick={saveCosts}>
+              {t('Costs (CSV, Excel)')}
             </button>
           </div>
           <div class="muted small">{t('They open in the print window: print them or save them as PDF.')}</div>

@@ -90,6 +90,8 @@ jobs:
         run: |
           . "$HOME/emsdk/emsdk_env.sh"
           apps/webui/build.sh site-webui
+      - name: Texts (every one in the five languages)
+        run: python3 apps/webui/scripts/words-check.py
       - name: Engine check (import, nest, program)
         run: node apps/webui/scripts/engine-check.mjs build-web/engine-st/apps/webengine/nestalis-engine.js "apps/gui/examples/03 Parts from a CAD drawing.dxf"
       - uses: actions/upload-artifact@v4

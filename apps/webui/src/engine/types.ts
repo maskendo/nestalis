@@ -7,6 +7,8 @@ export interface EnginePart {
   outer: Float64Array;
   holes: Float64Array[];
   marks?: Float64Array[];
+  /** How each mark folds, degrees (0: only engraved). */
+  bends?: number[];
   /** Its own turns (degrees); none: those of the nesting. */
   rotations?: number[];
   filler?: boolean;
@@ -63,11 +65,24 @@ export interface CutParams {
   markHolesBelow: number;
   /** Seconds to change sheets (unload, load, square). */
   sheetChange: number;
+  /** % of full power, cutting gas and its pressure (bar): from the cutting table. */
+  power: number;
+  gas: string;
+  gasPressure: number;
+  /** Loops on sharp corners, mm (0: none). */
+  cornerLoop: number;
+  markFeed: number;
+  markPower: number;
+  /** Keep the head away from pieces that may tip between the slats. */
+  headShield: boolean;
+  slatPitch: number;
+  slatsAlongX: boolean;
 }
 
 export interface SheetSize {
   width: number;
   height: number;
+  zones?: { x: number; y: number; w: number; h: number }[];
 }
 
 export interface NestRequest {
@@ -78,6 +93,7 @@ export interface NestRequest {
   rotations: number[];
   seconds: number;
   seed?: number;
+  maxSheets?: number;
 }
 
 export interface CutRequest {
@@ -87,7 +103,9 @@ export interface CutRequest {
   items: Placement[];
   spacing: number;
   params: CutParams;
-  post?: string;
+  post?: string | Record<string, unknown>;
+  extras?: { remnants: number[]; skeletonStep: number };
+  strokes?: Float64Array[][];
   title?: string;
   material?: string;
   thickness?: number;
@@ -102,6 +120,11 @@ export interface CutSheet {
   rapidLength: number;
   pierces: number;
   contours: number;
+  markLength: number;
+  markedHoles: number;
+  sharedLength: number;
+  shieldHeld: number;
+  shieldDetours: number;
 }
 
 export interface CutResult {
@@ -110,8 +133,12 @@ export interface CutResult {
   /** Machine seconds spent on each item of the layout (its contours). */
   itemSeconds: Float64Array;
   cost: number;
+  /** The program (the first one, if the control takes one per sheet), and all of them. */
   program?: string;
+  programs?: string[];
   extension?: string;
+  /** The program written, read back and compared with the plan. */
+  check?: { ok: boolean; problems: string[]; contours: number; lines: number };
 }
 
 export interface PostInfo {
@@ -146,6 +173,8 @@ export interface SheetPlan {
   steps: Float64Array;
   seconds: number;
   index: number;
+  /** What is engraved, before cutting. */
+  marks: Float64Array[];
 }
 
 /** Step kinds in SheetPlan.steps. */
@@ -164,4 +193,45 @@ export interface LayoutState {
   usedWidth: number;
   ok?: boolean;
   added?: number;
+}
+
+export interface CutSetting {
+  /** "steel", "stainless", "aluminium", "copper", "titanium", "wood" or "plastic". */
+  material: string;
+  thickness: number;
+  feed: number;
+  pierceSeconds: number;
+  kerf: number;
+  leadIn: number;
+  power: number;
+  gas: string;
+  pressure: number;
+  drillBelow: number;
+  note: string;
+}
+export interface CutTable {
+  id: string;
+  name: string;
+  process: string;
+  rows: CutSetting[];
+}
+export interface TableMatch {
+  kind: 'exact' | 'between' | 'thinner' | 'none';
+  setting: CutSetting;
+  below: number;
+  above: number;
+}
+
+export interface PartIssue {
+  kind: string;
+  /** 0 note, 1 warning, 2 error. */
+  severity: number;
+  count: number;
+  size: number;
+  areas: Float64Array[];
+}
+
+export interface Traced {
+  placed: EnginePart[];
+  parts: EnginePart[];
 }

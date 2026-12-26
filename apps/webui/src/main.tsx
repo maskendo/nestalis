@@ -5,13 +5,26 @@ import { render } from 'preact';
 import { lang } from './i18n';
 import { startHistory } from './history';
 import { startSim } from './sim';
-import { addFiles, init, running } from './state';
+import { startCheck } from './check';
+import { loadMyParts, startJobs } from './jobs';
+import { startMachine } from './machine';
+import { addFiles, fileKinds, init, running } from './state';
+import { openWindow } from './ui/dialogs';
+import { startView } from './view';
 import { App } from './ui/App';
 
 document.documentElement.lang = lang.value;
+startView();
 render(<App />, document.getElementById('app')!);
-init().then(startHistory);
+startMachine();
+init().then(() => {
+  startHistory();
+  startJobs();
+  startCheck();
+});
 startSim();
+loadMyParts();
+fileKinds.picture = (file) => openWindow({ kind: 'image', file });
 
 // Works without the internet once opened, is installable, and gets the headers that let the
 // engine use every core where the server cannot send them (public/sw.js). The first time, once the

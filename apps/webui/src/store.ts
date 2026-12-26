@@ -1,4 +1,5 @@
-// The job kept in the browser (IndexedDB), so it is there the next time the page opens.
+// What the browser keeps. The jobs and the parts of one's library (they can be big) in IndexedDB;
+// the settings (machines, tables, stock…) in localStorage, shared by every job.
 const DB = 'nestalis-web';
 const STORE = 'projects';
 
@@ -11,24 +12,41 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveProject(data: unknown): Promise<void> {
+async function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest | void): Promise<T> {
   const db = await open();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(data, 'current');
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(STORE, mode);
+      const r = f(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(r ? (r.result as T) : (undefined as T));
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
 }
 
-export async function loadProject(): Promise<any> {
-  const db = await open();
-  const data = await new Promise((resolve, reject) => {
-    const r = db.transaction(STORE).objectStore(STORE).get('current');
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-  db.close();
-  return data;
+export const put = (key: string, value: unknown) => run<void>('readwrite', (s) => void s.put(value, key));
+export const get = <T>(key: string) => run<T | undefined>('readonly', (s) => s.get(key));
+export const remove = (key: string) => run<void>('readwrite', (s) => void s.delete(key));
+
+export const saveProject = (data: unknown) => put('current', data);
+export const loadProject = () => get<any>('current');
+
+export function readSetting<T>(key: string, fallback: T): T {
+  try {
+    const s = localStorage.getItem('nestalis-' + key);
+    return s ? (JSON.parse(s) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeSetting(key: string, value: unknown) {
+  try {
+    localStorage.setItem('nestalis-' + key, JSON.stringify(value));
+  } catch {
+    /* storage may be off or full */
+  }
 }

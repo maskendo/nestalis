@@ -113,3 +113,46 @@ export function toOrigin(p: EnginePart): EnginePart {
   };
   return { ...p, outer: move(p.outer), holes: p.holes.map(move), marks: (p.marks ?? []).map(move) };
 }
+
+/** A ring or line of a part, where the part is placed. */
+export function placeRing(r: Float64Array, it: Placement): Float64Array {
+  const a = (it.rot * Math.PI) / 180,
+    c = Math.cos(a),
+    s = Math.sin(a);
+  const out = new Float64Array(r.length);
+  for (let i = 0; i + 1 < r.length; i += 2) {
+    out[i] = r[i] * c - r[i + 1] * s + it.x;
+    out[i + 1] = r[i] * s + r[i + 1] * c + it.y;
+  }
+  return out;
+}
+
+export function ringLength(r: ArrayLike<number>, closed = true): number {
+  let s = 0;
+  const n = r.length;
+  for (let i = 0; i + 1 < n; i += 2) {
+    const j = i + 2 < n ? i + 2 : closed ? 0 : -1;
+    if (j >= 0) s += Math.hypot(r[j] - r[i], r[j + 1] - r[i + 1]);
+  }
+  return s;
+}
+
+/** Is the ring a circle? Its centre and diameter if all its points (12 or more) are on one. */
+export function asCircle(r: ArrayLike<number>): { cx: number; cy: number; d: number } | null {
+  const n = r.length / 2;
+  if (n < 12) return null;
+  const b = ringBox(r);
+  const cx = (b.minX + b.maxX) / 2,
+    cy = (b.minY + b.maxY) / 2;
+  const rad = (b.maxX - b.minX + b.maxY - b.minY) / 4;
+  if (rad <= 0) return null;
+  const tol = Math.max(0.03, rad * 0.004);
+  for (let i = 0; i < n; i++) if (Math.abs(Math.hypot(r[i * 2] - cx, r[i * 2 + 1] - cy) - rad) > tol) return null;
+  return { cx, cy, d: rad * 2 };
+}
+
+/** The bend and marking lines of a part as an SVG path, moved as svgPath moves the part. */
+export function marksPath(p: EnginePart): string {
+  const b = ringBox(p.outer);
+  return (p.marks ?? []).map((m) => Array.from({ length: m.length / 2 }, (_, i) => `${i ? 'L' : 'M'}${+(m[i * 2] - b.minX).toFixed(2)} ${+(m[i * 2 + 1] - b.minY).toFixed(2)}`).join('')).join('');
+}

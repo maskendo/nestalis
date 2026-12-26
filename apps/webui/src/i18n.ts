@@ -58,6 +58,12 @@ export function num(value: number, digits = 0): string {
   return f.format(value);
 }
 
+/** A measure with as many decimals as it needs, `most` at most: 12, 12.5, 12.35. */
+export function size(value: number, most = 2): string {
+  const v = +value.toFixed(most);
+  return num(v, Math.min(most, (String(v).split('.')[1] ?? '').length));
+}
+
 export function percent(value: number): string {
   return t('%1 %', num(value * 100, 1));
 }

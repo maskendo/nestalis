@@ -1,5 +1,6 @@
 // The page's side of the engine: requests as promises. Nesting can be stopped at any moment: the
 // worker is stopped and the best layout it had found so far is kept.
+import type { CutTable, EnginePart, PartIssue, TableMatch, Traced } from './types';
 import type { CutRequest, CutResult, EngineInfo, ImportResult, LayoutState, NestEvent, NestRequest, SheetPlan, Solution } from './types';
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; onEvent?: (e: NestEvent) => void };
@@ -105,6 +106,20 @@ export class EngineClient {
   sheetPlan(req: CutRequest): Promise<SheetPlan> {
     return this.request('plan', req);
   }
+
+  /** Any of the engine's functions by its name, with one argument. */
+  private call<T>(name: string, arg: unknown = null): Promise<T> {
+    return this.request('call', { name, arg });
+  }
+  postDefinition = (id: string) => this.call<Record<string, unknown>>('postDefinition', id);
+  cutTables = () => this.call<CutTable[]>('cutTables');
+  cutSetting = (table: CutTable, material: string, thickness: number) => this.call<TableMatch>('cutSetting', { table, material, thickness });
+  tableFromCsv = (csv: string) => this.call<{ ok: boolean; error: string; table: CutTable }>('tableFromCsv', csv);
+  tableToCsv = (table: CutTable) => this.call<string>('tableToCsv', table);
+  checkParts = (req: { parts: EnginePart[]; sheet: { width: number; height: number }; margin: number; thickness: number; kerf: number; rotations: number[] }) =>
+    this.call<PartIssue[][]>('checkParts', req);
+  regions = (req: { rings: Float64Array[]; nonZero?: boolean; simplify?: number; minArea?: number }) => this.call<EnginePart[]>('regions', req);
+  traceImage = (req: { mask: Uint8Array; width: number; height: number; mmPerPixel: number; smooth: number; name: string }) => this.call<Traced>('traceImage', req);
 
   layoutReset(req: { parts: unknown[]; sheet: unknown; spacing: number; margin: number; items: unknown[]; sheets: number }): Promise<LayoutState> {
     return this.request('layoutReset', req);

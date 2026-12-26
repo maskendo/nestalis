@@ -2,6 +2,25 @@
 
 Each published change raises the version (see docs/RELEASING.md): the third number for fixes and small improvements, the second for new features.
 
+## 0.10.0
+
+The web version learns most of what the desktop does before and after the nesting.
+
+### New
+
+- **More ways to add parts** (web): a library of forty shapes made to measure (flanges, plates, brackets, gears…) and one's own; a **part editor** with outline, holes, slots, corners, bend lines and exact sizes, for mouse and finger; **texts** as loose letters or as a plate; **pictures** (a logo) traced into parts; and parts lists in CSV.
+- **Check the parts** (web): holes too small, thin webs, holes near a bend… for the job's thickness and kerf, with the places ringed on the part.
+- **Sheet** (web): **zones** no part may use (clamps, a damaged corner), the **stock** of sheets and remnants, **which sheet suits the job** (the usual formats nested and priced side by side) and how many of a part fit on a sheet. Turns every 45°.
+- **Cutting** (web): **cutting tables** by material and thickness that set speed, pierce, gas and kerf, to copy and adapt; the remnant cut off, the skeleton cut up, part numbers and bend lines engraved, and head protection.
+- **Machine** (web): **postprocessors of one's own**, edited with the job's program beside them (the same files as the desktop); machines kept with all their settings; every program is **read back and compared** with the job before it is saved.
+- **Documents** (web): labels with bar codes, part drawings with their sizes, the costs as CSV, and all the drawings or programs in one .zip.
+- **My jobs** (web): every job is kept by the browser, with its picture.
+- **Easier to use** (web): Ctrl+K finds any command; dark and light; part names and measuring on the sheet; bend lines drawn on the parts.
+
+### Fixed
+
+- Web: sizes show only the decimals they need, and the list of parts leaves more room for the names.
+
 ## 0.9.0
 
 The web version gets the workshop's tools: parts placed by hand, the cut simulated, the quote and the documents.

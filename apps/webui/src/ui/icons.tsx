@@ -131,3 +131,51 @@ export const IconCircle = (p: P) => (
     <circle cx="12" cy="12" r="3" />
   </S>
 );
+
+export const IconDraw = (p: P) => (
+  <S {...p}>
+    <path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3" />
+  </S>
+);
+export const IconLibrary = (p: P) => (
+  <S {...p}>
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <circle cx="17.5" cy="6.5" r="3.5" />
+    <path d="M3 21l3.5-7 3.5 7z" />
+    <path d="M14 14h7v3h-4v4h-3z" />
+  </S>
+);
+export const IconText = (p: P) => (
+  <S {...p}>
+    <path d="M5 7V4h14v3M12 4v16M9 20h6" />
+  </S>
+);
+export const IconImage = (p: P) => (
+  <S {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="10" r="1.8" />
+    <path d="M4 18l5-4 3 2 4-4 5 5" />
+  </S>
+);
+export const IconRuler = (p: P) => (
+  <S {...p}>
+    <path d="M3 16L16 3l5 5L8 21zM8 11l2 2M11 8l2 2M14 5l2 2" />
+  </S>
+);
+export const IconTag = (p: P) => (
+  <S {...p}>
+    <path d="M4 5v6l9 9 7-7-9-9H5a1 1 0 00-1 1z" />
+    <path d="M8 8.5v.01" />
+  </S>
+);
+export const IconJobs = (p: P) => (
+  <S {...p}>
+    <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
+  </S>
+);
+export const IconKeys = (p: P) => (
+  <S {...p}>
+    <rect x="2" y="6" width="20" height="12" rx="2" />
+    <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" />
+  </S>
+);

@@ -12,6 +12,12 @@
 //   sheetDxf ({..., index})        -> the layout of sheet `index`
 //   sheetPlan ({..., index})       -> the cutting of sheet `index`, for the simulation: contours
 //                                     (path, cutting flags, item) and steps (kind, from, to, t0, t1)
+//   cutTables () / cutSetting ({table | tableId, material, thickness}): the cutting tables, and
+//                                     what one gives for a material and thickness
+//   checkParts ({parts, sheet, margin, thickness, kerf, rotations}) -> per part, what may not cut well
+//   regions ({rings, nonZero, simplify, smooth, reach, minArea}) -> clean parts from loose contours
+//   traceImage ({mask, width, height, mmPerPixel, smooth})       -> parts from a picture
+//   postDefinition (id)             -> a postprocessor as JSON-able object (the desktop's file format)
 //   layoutReset / layoutMove / layoutAdd / layoutRemove / layoutFill / layoutState: placing parts
 //                                     by hand (ManualLayout, as in the desktop program): every
 //                                     move goes to the nearest free place. as a DXF file (text)
@@ -25,8 +31,12 @@
 
 #include <nestalis/Config.hpp>
 #include <nestalis/CutPlan.hpp>
+#include <nestalis/CutTable.hpp>
 #include <nestalis/Geometry.hpp>
 #include <nestalis/NestingSolver.hpp>
+#include <nestalis/Outline.hpp>
+#include <nestalis/PartCheck.hpp>
+#include <nestalis/Placement.hpp>
 #include <nestalis/PostProcessor.hpp>
 #include <nestalis/io/DxfImport.hpp>
 #include <nestalis/io/SvgParser.hpp>
@@ -113,6 +123,9 @@ val partToJs (const Part &p)
       marks.call<void> ("push", ringToJs (m));
    }
    o.set ("marks", marks);
+   if (!p.bendAngles.empty ()) {
+      o.set ("bends", val::array (p.bendAngles));
+   }
    return o;
 }
 
@@ -129,12 +142,16 @@ Part partFromJs (const val &v, size_t index)
          p.shape.holes.push_back (ringFromJs (holes[i]));
       }
    }
+   Geometry::normalize (p.shape); // the outline one way round and the holes the other, however drawn
    const val marks = v["marks"];
    if (!marks.isUndefined () && !marks.isNull ()) {
       const int n = marks["length"].as<int> ();
       for (int i = 0; i < n; ++i) {
          p.marks.push_back (ringFromJs (marks[i]));
       }
+   }
+   if (v["bends"].isArray ()) {
+      p.bendAngles = emscripten::convertJSArrayToNumberVector<double> (v["bends"]);
    }
    p.filler = flag (v, "filler", false);
    p.urgent = flag (v, "urgent", false);
@@ -163,6 +180,37 @@ Bin binFromJs (const val &sheet)
    Polygon box;
    box.outer = {{0, 0}, {toInternal (w), 0}, {toInternal (w), toInternal (h)}, {0, toInternal (h)}};
    Geometry::normalize (box);
+   // The zones to keep free ({x, y, w, h}) are holes of the sheet: cut to it, merged, and wound
+   // the other way round from its outline (as SheetZones in the desktop program).
+   const val zones = sheet["zones"];
+   if (zones.isArray ()) {
+      const i64 W = toInternal (w), H = toInternal (h);
+      std::vector<Polygon> rects;
+      const int n = zones["length"].as<int> ();
+      for (int i = 0; i < n; ++i) {
+         const double x = number (zones[i], "x", 0.0), y = number (zones[i], "y", 0.0);
+         const i64 x0 = std::clamp<i64> (toInternal (x), 0, W), x1 = std::clamp<i64> (toInternal (x + number (zones[i], "w", 0.0)), 0, W);
+         const i64 y0 = std::clamp<i64> (toInternal (y), 0, H), y1 = std::clamp<i64> (toInternal (y + number (zones[i], "h", 0.0)), 0, H);
+         if (x1 > x0 && y1 > y0) {
+            Polygon r;
+            r.outer = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0, y0}};
+            rects.push_back (std::move (r));
+         }
+      }
+      if (!rects.empty ()) {
+         for (const Polygon &m : Placement::unite (rects)) {
+            Ring hole = m.outer;
+            long double twice = 0.0L;
+            for (size_t i = 0; i + 1 < hole.size (); ++i) {
+               twice += static_cast<long double> (hole[i].x) * hole[i + 1].y - static_cast<long double> (hole[i + 1].x) * hole[i].y;
+            }
+            if (twice > 0.0L) {
+               std::reverse (hole.begin (), hole.end ());
+            }
+            box.holes.push_back (std::move (hole));
+         }
+      }
+   }
    return Bin {"sheet", std::move (box), 1};
 }
 
@@ -377,8 +425,92 @@ CutParams paramsFromJs (const val &p)
    c.leadArc = flag (p, "leadArc", c.leadArc);
    c.leadOut = number (p, "leadOut", c.leadOut);
    c.cornerLoop = number (p, "cornerLoop", c.cornerLoop);
+   c.markFeed = number (p, "markFeed", c.markFeed);
+   c.markPower = static_cast<int> (number (p, "markPower", c.markPower));
+   c.gas = text (p, "gas");
+   c.gasPressure = number (p, "gasPressure", c.gasPressure);
+   c.headShield = flag (p, "headShield", c.headShield);
+   c.slatPitch = number (p, "slatPitch", c.slatPitch);
+   c.slatsAlongX = flag (p, "slatsAlongX", c.slatsAlongX);
    return c;
 }
+
+/// What goes with the parts on every sheet: the line that frees the remnant, the skeleton in
+/// pieces, and what is engraved (request.extras: {remnants: [x or -1 per sheet], skeletonStep};
+/// request.strokes: per sheet, the engraved strokes). As MainWindow::planFor in the desktop program.
+struct Extras {
+   std::vector<double> remnants;
+   double skeletonStep {0.0};
+   double spacing {0.0};
+   std::vector<std::vector<std::vector<CutPoint>>> strokes;
+   Bin bin;
+
+   explicit Extras (const val &request) : spacing (number (request, "spacing", 0.0)), bin (binFromJs (request["sheet"]))
+   {
+      const val e = request["extras"];
+      if (!e.isUndefined () && !e.isNull ()) {
+         if (e["remnants"].isArray ()) {
+            remnants = emscripten::convertJSArrayToNumberVector<double> (e["remnants"]);
+         }
+         skeletonStep = number (e, "skeletonStep", 0.0);
+      }
+      const val bySheet = request["strokes"];
+      if (bySheet.isArray ()) {
+         const int n = bySheet["length"].as<int> ();
+         for (int s = 0; s < n; ++s) {
+            std::vector<std::vector<CutPoint>> list;
+            const int m = bySheet[s]["length"].as<int> ();
+            for (int k = 0; k < m; ++k) {
+               const std::vector<double> flat = emscripten::convertJSArrayToNumberVector<double> (bySheet[s][k]);
+               std::vector<CutPoint> stroke;
+               for (size_t i = 0; i + 1 < flat.size (); i += 2) {
+                  stroke.push_back ({flat[i], flat[i + 1]});
+               }
+               if (stroke.size () >= 2) {
+                  list.push_back (std::move (stroke));
+               }
+            }
+            strokes.push_back (std::move (list));
+         }
+      }
+   }
+
+   CutSheetPlan plan (const std::vector<Polygon> &shapes, size_t sheet, const CutParams &params, CutPoint home) const
+   {
+      CutSheetPlan out = CutPlanner::plan (shapes, params, home);
+      if (shapes.empty ()) {
+         return out;
+      }
+      const Box box = Geometry::boundingBox (bin.boundary.outer);
+      const double remnant = sheet < remnants.size () ? remnants[sheet] : -1.0;
+      if (skeletonStep > 0.0) {
+         const double clearance = std::max (spacing / 2.0, params.kerf);
+         Box area = box;
+         i64 end = box.min_x;
+         for (const Polygon &p : shapes) {
+            end = std::max (end, Geometry::boundingBox (p.outer).max_x);
+         }
+         area.max_x = std::min (box.max_x, remnant >= 0.0 ? toInternal (remnant) : end + toInternal (clearance));
+         std::vector<Polygon> obstacles = shapes;
+         for (const Ring &h : bin.boundary.holes) {
+            Polygon z;
+            z.outer = h;
+            Geometry::normalize (z);
+            obstacles.push_back (std::move (z));
+         }
+         for (const auto &[a, b] : CutPlanner::skeletonCuts (obstacles, area, skeletonStep, clearance)) {
+            CutPlanner::appendLine (out, a, b, params, home, -2);
+         }
+      }
+      if (remnant >= 0.0) {
+         CutPlanner::appendLine (out, {remnant, box.min_y / kScale}, {remnant, box.max_y / kScale}, params, home);
+      }
+      if (sheet < strokes.size () && !strokes[sheet].empty ()) {
+         CutPlanner::prependMarks (out, strokes[sheet], params, home);
+      }
+      return out;
+   }
+};
 
 /// The program's comments in the page's language: {English text: translation}.
 void setComments (const val &request)
@@ -405,6 +537,173 @@ void setComments (const val &request)
    });
 }
 
+// A postprocessor as the desktop program writes it in its files (the same names), so the ones of
+// one's own go from one to the other.
+val linesToJs (const std::vector<std::string> &v)
+{
+   val a = val::array ();
+   for (const std::string &s : v) {
+      a.call<void> ("push", s);
+   }
+   return a;
+}
+
+std::vector<std::string> linesFromJs (const val &v, const std::vector<std::string> &fallback)
+{
+   if (!v.isArray ()) {
+      return fallback;
+   }
+   std::vector<std::string> out;
+   const int n = v["length"].as<int> ();
+   for (int i = 0; i < n; ++i) {
+      if (v[i].isString ()) {
+         out.push_back (v[i].as<std::string> ());
+      }
+   }
+   return out;
+}
+
+val postToJs (const PostProcessor &p)
+{
+   val o = val::object ();
+   o.set ("id", p.id);
+   o.set ("nombre", p.name);
+   o.set ("descripcion", p.description);
+   o.set ("extension", p.extension);
+   o.set ("dialecto", std::string (p.dialect == PostProcessor::Dialect::Hpgl ? "hpgl" : p.dialect == PostProcessor::Dialect::Dxf ? "dxf" : p.dialect == PostProcessor::Dialect::Essi ? "essi" : "iso"));
+   o.set ("numerosDeLinea", p.lineNumbers);
+   o.set ("lineaInicio", p.lineStart);
+   o.set ("lineaPaso", p.lineStep);
+   o.set ("comentarioAbre", p.commentOpen);
+   o.set ("comentarioCierra", p.commentClose);
+   o.set ("soloAscii", p.asciiComments);
+   o.set ("decimales", p.decimals);
+   o.set ("quitarCeros", p.trimZeros);
+   o.set ("dosCifras", p.twoDigitCodes);
+   o.set ("invertirY", p.flipY);
+   o.set ("inicio", linesToJs (p.programStart));
+   o.set ("preparacion", linesToJs (p.setup));
+   o.set ("fin", linesToJs (p.programEnd));
+   o.set ("numeroPrograma", p.programNumber);
+   o.set ("encender", p.beamOn);
+   o.set ("apagar", p.beamOff);
+   o.set ("potenciaMaxima", p.powerScale);
+   o.set ("grabar", p.markOn);
+   o.set ("trasGrabar", p.afterMarks);
+   o.set ("pausaPerforar", p.pierceDwell);
+   o.set ("pausa", p.dwell);
+   o.set ("arcos", p.arcs);
+   o.set ("toleranciaArcos", p.arcTolerance);
+   o.set ("compensacionMaquina", p.machineKerf);
+   o.set ("compensacionOn", p.kerfOn);
+   o.set ("compensacionOff", p.kerfOff);
+   o.set ("cambioChapa", p.sheetChange);
+   o.set ("ficheroPorChapa", p.filePerSheet);
+   o.set ("ejeZ", p.useZ);
+   o.set ("zSeguridad", p.zSafe);
+   o.set ("zProfundidad", p.zDepth);
+   o.set ("zLengueta", p.zTab);
+   o.set ("avanceBajada", p.plungeFeed);
+   o.set ("rpm", p.spindleRpm);
+   o.set ("pulgadas", p.inches);
+   o.set ("incremental", p.incremental);
+   o.set ("centroArcos", std::string (p.arcCentre == PostProcessor::ArcCentre::Absolute ? "absoluto" : p.arcCentre == PostProcessor::ArcCentre::Radius ? "radio" : "relativo"));
+   o.set ("espacios", p.spaces);
+   o.set ("modalG", p.modalCodes);
+   o.set ("modalXY", p.modalCoordinates);
+   o.set ("puntoDecimal", p.decimalPoint);
+   o.set ("cifrasLinea", p.lineDigits);
+   o.set ("vueltaLinea", p.lineWrap);
+   o.set ("crlf", p.crlf);
+   o.set ("unidadEssi", p.essiUnit);
+   o.set ("apagarGrabado", p.markOff);
+   o.set ("inicioChapa", linesToJs (p.sheetStart));
+   o.set ("finChapa", linesToJs (p.sheetEnd));
+   o.set ("inicioContorno", linesToJs (p.contourStart));
+   o.set ("finContorno", linesToJs (p.contourEnd));
+   o.set ("inicioAgujero", linesToJs (p.holeStart));
+   o.set ("finAgujero", linesToJs (p.holeEnd));
+   o.set ("agujeroPequeno", p.smallHole);
+   o.set ("avanceAgujeroPequeno", p.smallHoleFeed);
+   return o;
+}
+
+PostProcessor postFromJs (const val &o)
+{
+   PostProcessor p; // the generic one's values for anything missing
+   p.id = text (o, "id", p.id);
+   p.name = text (o, "nombre", p.name);
+   p.description = text (o, "descripcion", p.description);
+   p.extension = text (o, "extension", p.extension);
+   const std::string dialect = text (o, "dialecto", "iso");
+   p.dialect = dialect == "hpgl" ? PostProcessor::Dialect::Hpgl : dialect == "dxf" ? PostProcessor::Dialect::Dxf : dialect == "essi" ? PostProcessor::Dialect::Essi : PostProcessor::Dialect::Iso;
+   p.lineNumbers = flag (o, "numerosDeLinea", p.lineNumbers);
+   p.lineStart = static_cast<int> (number (o, "lineaInicio", p.lineStart));
+   p.lineStep = static_cast<int> (number (o, "lineaPaso", p.lineStep));
+   p.commentOpen = text (o, "comentarioAbre", p.commentOpen);
+   p.commentClose = text (o, "comentarioCierra", p.commentClose);
+   p.asciiComments = flag (o, "soloAscii", p.asciiComments);
+   p.decimals = static_cast<int> (number (o, "decimales", p.decimals));
+   p.trimZeros = flag (o, "quitarCeros", p.trimZeros);
+   p.twoDigitCodes = flag (o, "dosCifras", p.twoDigitCodes);
+   p.flipY = flag (o, "invertirY", p.flipY);
+   p.programStart = linesFromJs (o["inicio"], p.programStart);
+   p.setup = linesFromJs (o["preparacion"], p.setup);
+   p.programEnd = linesFromJs (o["fin"], p.programEnd);
+   p.programNumber = static_cast<int> (number (o, "numeroPrograma", p.programNumber));
+   p.beamOn = text (o, "encender", p.beamOn);
+   p.beamOff = text (o, "apagar", p.beamOff);
+   p.powerScale = static_cast<int> (number (o, "potenciaMaxima", p.powerScale));
+   p.markOn = text (o, "grabar", p.markOn);
+   p.afterMarks = text (o, "trasGrabar", p.afterMarks);
+   p.pierceDwell = flag (o, "pausaPerforar", p.pierceDwell);
+   p.dwell = text (o, "pausa", p.dwell);
+   p.arcs = flag (o, "arcos", p.arcs);
+   p.arcTolerance = number (o, "toleranciaArcos", p.arcTolerance);
+   p.machineKerf = flag (o, "compensacionMaquina", p.machineKerf);
+   p.kerfOn = text (o, "compensacionOn", p.kerfOn);
+   p.kerfOff = text (o, "compensacionOff", p.kerfOff);
+   p.sheetChange = text (o, "cambioChapa", p.sheetChange);
+   p.filePerSheet = flag (o, "ficheroPorChapa", p.filePerSheet);
+   p.useZ = flag (o, "ejeZ", p.useZ);
+   p.zSafe = number (o, "zSeguridad", p.zSafe);
+   p.zDepth = number (o, "zProfundidad", p.zDepth);
+   p.zTab = number (o, "zLengueta", p.zTab);
+   p.plungeFeed = number (o, "avanceBajada", p.plungeFeed);
+   p.spindleRpm = static_cast<int> (number (o, "rpm", p.spindleRpm));
+   p.inches = flag (o, "pulgadas", p.inches);
+   p.incremental = flag (o, "incremental", p.incremental);
+   const std::string centre = text (o, "centroArcos", "relativo");
+   p.arcCentre = centre == "absoluto" ? PostProcessor::ArcCentre::Absolute : centre == "radio" ? PostProcessor::ArcCentre::Radius : PostProcessor::ArcCentre::Relative;
+   p.spaces = flag (o, "espacios", p.spaces);
+   p.modalCodes = flag (o, "modalG", p.modalCodes);
+   p.modalCoordinates = flag (o, "modalXY", p.modalCoordinates);
+   p.decimalPoint = flag (o, "puntoDecimal", p.decimalPoint);
+   p.lineDigits = static_cast<int> (number (o, "cifrasLinea", p.lineDigits));
+   p.lineWrap = static_cast<int> (number (o, "vueltaLinea", p.lineWrap));
+   p.crlf = flag (o, "crlf", p.crlf);
+   p.essiUnit = number (o, "unidadEssi", p.essiUnit);
+   p.markOff = text (o, "apagarGrabado", p.markOff);
+   p.sheetStart = linesFromJs (o["inicioChapa"], p.sheetStart);
+   p.sheetEnd = linesFromJs (o["finChapa"], p.sheetEnd);
+   p.contourStart = linesFromJs (o["inicioContorno"], p.contourStart);
+   p.contourEnd = linesFromJs (o["finContorno"], p.contourEnd);
+   p.holeStart = linesFromJs (o["inicioAgujero"], p.holeStart);
+   p.holeEnd = linesFromJs (o["finAgujero"], p.holeEnd);
+   p.smallHole = number (o, "agujeroPequeno", p.smallHole);
+   p.smallHoleFeed = static_cast<int> (number (o, "avanceAgujeroPequeno", p.smallHoleFeed));
+   p.decimals = std::clamp (p.decimals, 0, 6);
+   p.powerScale = std::max (1, p.powerScale);
+   p.lineDigits = std::clamp (p.lineDigits, 0, 8);
+   p.lineWrap = std::max (0, p.lineWrap);
+   p.essiUnit = std::clamp (p.essiUnit, 0.0001, 10.0);
+   p.smallHole = std::max (0.0, p.smallHole);
+   p.smallHoleFeed = std::clamp (p.smallHoleFeed, 1, 200);
+   return p;
+}
+
+val postDefinition (const std::string &id) { return postToJs (PostProcessor::byId (id)); }
+
 val cut (const val &request)
 {
    const std::vector<Part> parts = partsFromJs (request["parts"]);
@@ -419,12 +718,13 @@ val cut (const val &request)
    std::vector<double> itemSeconds (static_cast<size_t> (std::max (0, itemCount)), 0.0);
    params.leadIn = std::max (0.0, std::min (params.leadIn, number (request, "spacing", params.leadIn)));
    const CutPoint home {0.0, height};
+   const Extras extras (request);
    std::vector<CutSheetPlan> plans;
    val out = val::object ();
    val list = val::array ();
    double seconds = 0.0;
    for (size_t sheet = 0; sheet < shapes.size (); ++sheet) {
-      plans.push_back (CutPlanner::plan (shapes[sheet], params, home));
+      plans.push_back (extras.plan (shapes[sheet], sheet, params, home));
       const CutSheetPlan &p = plans.back ();
       seconds += p.seconds;
       if (p.pierces > 0) {
@@ -446,6 +746,11 @@ val cut (const val &request)
       o.set ("rapidLength", p.rapidLength);
       o.set ("pierces", p.pierces);
       o.set ("contours", static_cast<int> (p.contours.size ()));
+      o.set ("markLength", p.markLength);
+      o.set ("markedHoles", p.markedHoles);
+      o.set ("sharedLength", p.sharedLength);
+      o.set ("shieldHeld", p.shieldHeld);
+      o.set ("shieldDetours", p.shieldDetours);
       list.call<void> ("push", o);
    }
    out.set ("sheets", list);
@@ -456,10 +761,10 @@ val cut (const val &request)
       out.set ("itemSeconds", a);
    }
    out.set ("cost", seconds / 3600.0 * params.costPerHour);
-   const std::string postId = text (request, "post");
-   if (!postId.empty ()) {
+   const val chosen = request["post"];
+   if (chosen.isString () ? !chosen.as<std::string> ().empty () : (!chosen.isUndefined () && !chosen.isNull ())) {
       setComments (request);
-      const PostProcessor &post = PostProcessor::byId (postId);
+      const PostProcessor post = chosen.isString () ? PostProcessor::byId (chosen.as<std::string> ()) : postFromJs (chosen);
       std::vector<std::vector<std::string>> names (shapes.size ());
       for (size_t s = 0; s < index.size (); ++s) {
          for (int part : index[s]) {
@@ -478,12 +783,38 @@ val cut (const val &request)
          CutParams exact = params;
          exact.kerf = 0.0;
          program.clear ();
-         for (const std::vector<Polygon> &s : shapes) {
-            program.push_back (CutPlanner::plan (s, exact, home));
+         for (size_t s = 0; s < shapes.size (); ++s) {
+            program.push_back (extras.plan (shapes[s], s, exact, home));
          }
       }
-      out.set ("program", post.write (program, params, height, text (request, "title", "Nestalis"), &names, &info));
+      const std::string title = text (request, "title", "Nestalis");
+      val files = val::array ();
+      if (post.filePerSheet && program.size () > 1) {
+         // One program per sheet, for the controls that want them so.
+         for (size_t s = 0; s < program.size (); ++s) {
+            PostProcessor::JobInfo one = info;
+            one.firstSheet = static_cast<int> (s) + 1;
+            const std::vector<std::vector<std::string>> its {names[s]};
+            files.call<void> ("push", val::u8string (post.write ({program[s]}, params, height, title, &its, &one).c_str ()));
+         }
+      } else {
+         files.call<void> ("push", val::u8string (post.write (program, params, height, title, &names, &info).c_str ()));
+      }
+      out.set ("programs", files);
+      out.set ("program", files[0]);
       out.set ("extension", post.extension);
+      // Written, read back and compared with the plan: that it cuts what is on the sheet.
+      const PostProcessor::Check check = post.check (program, params, height);
+      val c = val::object ();
+      c.set ("ok", check.ok);
+      val problems = val::array ();
+      for (const std::string &t : check.problems) {
+         problems.call<void> ("push", t);
+      }
+      c.set ("problems", problems);
+      c.set ("contours", check.contours);
+      c.set ("lines", check.lines);
+      out.set ("check", c);
    }
    return out;
 }
@@ -554,7 +885,8 @@ val sheetPlan (const val &request)
    const std::vector<std::vector<Polygon>> shapes = placedBySheet (parts, request["items"], sheet + 1, nullptr, &itemOf);
    CutParams params = paramsFromJs (request["params"]);
    params.leadIn = std::max (0.0, std::min (params.leadIn, number (request, "spacing", params.leadIn)));
-   const CutSheetPlan plan = CutPlanner::plan (shapes.empty () ? std::vector<Polygon> {} : shapes.back (), params, {0.0, height});
+   const Extras extras (request);
+   const CutSheetPlan plan = extras.plan (shapes.empty () ? std::vector<Polygon> {} : shapes.back (), static_cast<size_t> (sheet), params, {0.0, height});
    const std::vector<int> &items = itemOf.empty () ? std::vector<int> {} : itemOf.back ();
    val contours = val::array ();
    for (const CutContour &c : plan.contours) {
@@ -587,8 +919,256 @@ val sheetPlan (const val &request)
    val a = val::global ("Float64Array").new_ (steps.size ());
    a.call<void> ("set", val (emscripten::typed_memory_view (steps.size (), steps.data ())));
    out.set ("steps", a);
+   val marks = val::array ();
+   for (const auto &stroke : plan.marks) {
+      std::vector<double> flat;
+      for (const CutPoint &p : stroke) {
+         flat.push_back (p.x);
+         flat.push_back (p.y);
+      }
+      val m = val::global ("Float64Array").new_ (flat.size ());
+      m.call<void> ("set", val (emscripten::typed_memory_view (flat.size (), flat.data ())));
+      marks.call<void> ("push", m);
+   }
+   out.set ("marks", marks);
    out.set ("seconds", plan.seconds);
    out.set ("index", sheet);
+   return out;
+}
+
+// --------------------------------------------------------------- tables, checks, contours
+
+val settingToJs (const CutSetting &r)
+{
+   val o = val::object ();
+   o.set ("material", familyKey (r.material));
+   o.set ("thickness", r.thickness);
+   o.set ("feed", r.feed);
+   o.set ("pierceSeconds", r.pierceSeconds);
+   o.set ("kerf", r.kerf);
+   o.set ("leadIn", r.leadIn);
+   o.set ("power", r.power);
+   o.set ("gas", r.gas);
+   o.set ("pressure", r.pressure);
+   o.set ("drillBelow", r.drillBelow);
+   o.set ("note", r.note);
+   return o;
+}
+
+CutSetting settingFromJs (const val &o)
+{
+   CutSetting r;
+   r.material = familyFromKey (text (o, "material", "steel"));
+   r.thickness = number (o, "thickness", r.thickness);
+   r.feed = number (o, "feed", r.feed);
+   r.pierceSeconds = number (o, "pierceSeconds", r.pierceSeconds);
+   r.kerf = number (o, "kerf", r.kerf);
+   r.leadIn = number (o, "leadIn", r.leadIn);
+   r.power = static_cast<int> (number (o, "power", r.power));
+   r.gas = text (o, "gas");
+   r.pressure = number (o, "pressure", r.pressure);
+   r.drillBelow = number (o, "drillBelow", r.drillBelow);
+   r.note = text (o, "note");
+   return r;
+}
+
+val tableToJs (const CutTable &t)
+{
+   val o = val::object ();
+   o.set ("id", t.id);
+   o.set ("name", t.name);
+   o.set ("process", t.process);
+   val rows = val::array ();
+   for (const CutSetting &r : t.rows) {
+      rows.call<void> ("push", settingToJs (r));
+   }
+   o.set ("rows", rows);
+   return o;
+}
+
+CutTable tableFromJs (const val &o)
+{
+   CutTable t;
+   t.id = text (o, "id");
+   t.name = text (o, "name");
+   t.process = text (o, "process", t.process);
+   if (o["rows"].isArray ()) {
+      const int n = o["rows"]["length"].as<int> ();
+      for (int i = 0; i < n; ++i) {
+         t.rows.push_back (settingFromJs (o["rows"][i]));
+      }
+   }
+   return t;
+}
+
+val cutTables ()
+{
+   val out = val::array ();
+   for (const CutTable &t : CutTable::builtIns ()) {
+      out.call<void> ("push", tableToJs (t));
+   }
+   return out;
+}
+
+val cutSetting (const val &request)
+{
+   const CutTable table = tableFromJs (request["table"]);
+   const CutTable::Match m = table.find (text (request, "material"), number (request, "thickness", 1.0));
+   val out = val::object ();
+   out.set ("kind", std::string (m.kind == CutTable::Match::Exact     ? "exact"
+                                 : m.kind == CutTable::Match::Between ? "between"
+                                 : m.kind == CutTable::Match::Thinner ? "thinner"
+                                                                      : "none"));
+   out.set ("setting", settingToJs (m.setting));
+   out.set ("below", m.below);
+   out.set ("above", m.above);
+   return out;
+}
+
+val tableFromCsv (const std::string &csv)
+{
+   CutTable t;
+   std::string error;
+   val out = val::object ();
+   const bool ok = CutTable::fromCsv (csv, t, &error);
+   out.set ("ok", ok);
+   out.set ("error", error);
+   out.set ("table", tableToJs (t));
+   return out;
+}
+
+std::string tableToCsv (const val &table) { return tableFromJs (table).toCsv (); }
+
+val checkParts (const val &request)
+{
+   const std::vector<Part> parts = partsFromJs (request["parts"]);
+   PartCheckParams p;
+   p.thickness = number (request, "thickness", 2.0);
+   p.kerf = number (request, "kerf", 0.0);
+   const double margin = number (request, "margin", 0.0);
+   p.sheetWidth = number (request["sheet"], "width", 0.0) - 2.0 * margin;
+   p.sheetHeight = number (request["sheet"], "height", 0.0) - 2.0 * margin;
+   const std::vector<double> turns = request["rotations"].isArray () ? emscripten::convertJSArrayToNumberVector<double> (request["rotations"]) : std::vector<double> {0.0, 90.0};
+   static const char *const kinds[] = {"tooBig", "belowKerf", "smallHoles", "narrowSlots", "narrowNotches", "thinWebs", "smallPart",
+                                       "holeNearBend", "shortFlange", "bendThroughHole", "bendsCross", "bendTooLong", "bendTooHeavy"};
+   val out = val::array ();
+   for (const Part &part : parts) {
+      p.rotations = part.rotations.empty () ? turns : part.rotations;
+      val list = val::array ();
+      for (const PartIssue &i : checkPart (part, p)) {
+         val o = val::object ();
+         o.set ("kind", std::string (kinds[static_cast<int> (i.kind)]));
+         o.set ("severity", static_cast<int> (i.severity));
+         o.set ("count", i.count);
+         o.set ("size", i.size);
+         val areas = val::array ();
+         for (const Ring &r : i.areas) {
+            areas.call<void> ("push", ringToJs (r));
+         }
+         o.set ("areas", areas);
+         list.call<void> ("push", o);
+      }
+      out.call<void> ("push", list);
+   }
+   return out;
+}
+
+val partsOut (const std::vector<Part> &parts)
+{
+   val out = val::array ();
+   for (const Part &p : parts) {
+      out.call<void> ("push", partToJs (p));
+   }
+   return out;
+}
+
+val regions (const val &request)
+{
+   std::vector<Ring> rings;
+   const val in = request["rings"];
+   const int n = in["length"].as<int> ();
+   for (int i = 0; i < n; ++i) {
+      rings.push_back (ringFromJs (in[i]));
+   }
+   OutlineOptions o;
+   o.nonZero = flag (request, "nonZero", true);
+   o.simplify = number (request, "simplify", 0.01) * kScale;
+   o.minArea = number (request, "minArea", 0.0) * kScale * kScale;
+   const std::vector<Polygon> found = Outline::regions (rings, o);
+   val out = val::array ();
+   for (const Polygon &g : found) {
+      Part p;
+      p.shape = g;
+      out.call<void> ("push", partToJs (p));
+   }
+   return out;
+}
+
+/// A picture (1: material, per pixel) as parts: as the desktop's ImagePartsDialog.
+val traceImage (const val &request)
+{
+   const std::vector<unsigned char> mask = emscripten::convertJSArrayToNumberVector<unsigned char> (request["mask"]);
+   const int w = static_cast<int> (number (request, "width", 0)), h = static_cast<int> (number (request, "height", 0));
+   const double perPixel = number (request, "mmPerPixel", 1.0) * kScale;
+   const double smooth = number (request, "smooth", 10.0);
+   const std::string base = text (request, "name", "image");
+   if (w <= 0 || h <= 0 || mask.size () < static_cast<size_t> (w) * static_cast<size_t> (h)) {
+      return val::array ();
+   }
+   std::vector<Ring> rings;
+   std::map<std::pair<int, int>, int> open;
+   auto close = [&] (int x0, int x1, int top, int bottom) {
+      const i64 X0 = std::llround (x0 * perPixel), X1 = std::llround (x1 * perPixel);
+      const i64 Y0 = std::llround (top * perPixel), Y1 = std::llround (bottom * perPixel);
+      rings.push_back (Ring {{X0, Y0}, {X1, Y0}, {X1, Y1}, {X0, Y1}});
+   };
+   for (int y = 0; y <= h; ++y) {
+      std::map<std::pair<int, int>, int> next;
+      if (y < h) {
+         const unsigned char *row = mask.data () + static_cast<size_t> (y) * static_cast<size_t> (w);
+         for (int x = 0; x < w;) {
+            if (!row[x]) {
+               ++x;
+               continue;
+            }
+            const int x0 = x;
+            while (x < w && row[x]) {
+               ++x;
+            }
+            const auto key = std::make_pair (x0, x);
+            const auto found = open.find (key);
+            next[key] = found != open.end () ? found->second : y;
+         }
+      }
+      for (const auto &run : open) {
+         const auto it = next.find (run.first);
+         if (it == next.end () || it->second != run.second) {
+            close (run.first.first, run.first.second, run.second, y);
+         }
+      }
+      open = std::move (next);
+   }
+   OutlineOptions o;
+   o.smooth = smooth > 0 ? 2 : 0;
+   o.smoothReach = perPixel;
+   o.simplify = smooth / 20.0 * perPixel;
+   o.minArea = 0.0005 * w * h * perPixel * perPixel;
+   std::vector<Polygon> found = Outline::regions (rings, o);
+   std::sort (found.begin (), found.end (), [] (const Polygon &a, const Polygon &b) {
+      const Box ba = Geometry::boundingBox (a.outer), bb = Geometry::boundingBox (b.outer);
+      return ba.min_y != bb.min_y ? ba.min_y < bb.min_y : ba.min_x < bb.min_x;
+   });
+   val out = val::object ();
+   val placed = val::array (); // where they are on the picture, for the preview
+   std::vector<std::string> names;
+   for (size_t i = 0; i < found.size (); ++i) {
+      names.push_back (found.size () == 1 ? base : base + " " + std::to_string (i + 1));
+      Part p;
+      p.shape = found[i];
+      placed.call<void> ("push", partToJs (p));
+   }
+   out.set ("placed", placed);
+   out.set ("parts", partsOut (Outline::toParts (found, names, base)));
    return out;
 }
 
@@ -726,6 +1306,14 @@ EMSCRIPTEN_BINDINGS (nestalis_engine)
    emscripten::function ("cutPaths", &cutPaths);
    emscripten::function ("sheetDxf", &sheetDxf);
    emscripten::function ("sheetPlan", &sheetPlan);
+   emscripten::function ("postDefinition", &postDefinition);
+   emscripten::function ("cutTables", &cutTables);
+   emscripten::function ("cutSetting", &cutSetting);
+   emscripten::function ("tableFromCsv", &tableFromCsv);
+   emscripten::function ("tableToCsv", &tableToCsv);
+   emscripten::function ("checkParts", &checkParts);
+   emscripten::function ("regions", &regions);
+   emscripten::function ("traceImage", &traceImage);
    emscripten::function ("layoutReset", &layoutReset);
    emscripten::function ("layoutState", &layoutState);
    emscripten::function ("layoutMove", &layoutMove);

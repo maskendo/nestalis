@@ -20,7 +20,7 @@ async function ensure() {
   if (synced === engine.generation && syncedLayout === n.solution) return;
   await engine.layoutReset({
     parts: n.parts,
-    sheet: { width: n.sheet.width, height: n.sheet.height },
+    sheet: { width: n.sheet.width, height: n.sheet.height, zones: n.sheet.zones },
     spacing: n.sheet.spacing,
     margin: n.sheet.margin,
     items: n.solution.items,
@@ -139,6 +139,7 @@ export async function fillSheet(part: number) {
   const n = nested.value;
   if (!n) return;
   const own = n.parts[part].rotations;
+  say(t('Filling the sheet…'), 'info', 60000);
   const st = await run(() => engine.layoutFill(part, currentSheet.value, own?.length ? own : rotations('90'), 2000));
   if (st) say(st.added ? (st.added === 1 ? t('1 copy added.') : t('%1 copies added.', st.added)) : t('There is no room for another one.'), st.added ? 'ok' : 'error');
 }
